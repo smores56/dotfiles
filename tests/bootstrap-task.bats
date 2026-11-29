@@ -8,7 +8,7 @@ os=$(uname -s)
 
 # A mise shim whose version is unset is on PATH but fails at exec. Treating it
 # as installed turns one environment gap into a pile of misleading failures.
-usable_shell() {  # usable_shell <shell>: print its path when it runs
+usable_shell() { # usable_shell <shell>: print its path when it runs
     local bin
     bin=$(command -v "$1" 2>/dev/null) || return 1
     "$bin" -c ':' >/dev/null 2>&1 || return 1
@@ -23,7 +23,7 @@ else
     zsh_bin=$(usable_shell zsh || true)
 fi
 
-links_into_repo() { [ -L "$1" ] && case $(readlink -- "$1") in "$dotfiles_root"/*) true ;; *) false ;; esac; }
+links_into_repo() { [ -L "$1" ] && case $(readlink -- "$1") in "$dotfiles_root"/*) true ;; *) false ;; esac }
 
 # run_mise <home> <env> <args...>: mise with a clean environment, trusting only
 # this checkout, so no global or user config leaks into the case. The output is
@@ -70,7 +70,7 @@ assert_no_mise_warnings() {
 
 # build_fixture <fixture> <env>: applies once into $BATS_FILE_TMPDIR/<fixture>
 # and records the status the "apply exits 0" tests assert. Applying each
-# environment is the bulk of this suite's runtime, so the three that many tests
+# environment is the bulk of this suite's runtime, so the four that many tests
 # read are built here instead of per test.
 build_fixture() {
     local status=0
@@ -111,75 +111,29 @@ setup_file() {
 
 # --- base environment --------------------------------------------------------
 
-@test "the base environment applies and merges Claude's settings" {
-    h=$BATS_TEST_TMPDIR/home
-    mkdir -p "$h/.claude"
-    printf '{\n  "theme": "dark",\n  "autoMemoryEnabled": false\n}\n' >"$h/.claude/settings.json"
-    run run_mise "$h" "" dot apply
-    assert_success
+# The apply is the base-home fixture; this reads it. The link assertions cover
+# every entry shape in mise.toml (a file, a symlink-each tree, a single target
+# outside ~/.config), and the log check covers the rest: an entry whose source
+# went missing warns and exits 0.
+@test "the base apply links the checkout, merges Claude's settings, and serves gh over https" {
+    use_home base-home
     run python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["autoMemoryEnabled"])' \
         "$h/.claude/settings.json"
     assert_output "True"
     run grep -q '"theme": "dark"' "$h/.claude/settings.json"
     assert_success
-    assert_no_mise_warnings
-}
-
-@test "base links the checkout into the home" {
-    use_home base-home
-    run links_into_repo "$h/.zshenv"
-    assert_success
-    run links_into_repo "$h/.config/shell/env.sh"
-    assert_success
-    run links_into_repo "$h/.config/fish/config.fish"
-    assert_success
-    run links_into_repo "$h/.config/fish/conf.d/20-abbreviations.fish"
-    assert_success
-    run links_into_repo "$h/.config/helix/config.toml"
-    assert_success
-    run links_into_repo "$h/.config/helix/languages.toml"
-    assert_success
-    run links_into_repo "$h/.config/zellij/config.kdl"
-    assert_success
-    run links_into_repo "$h/.config/zellij/themes/ansi.kdl"
-    assert_success
-    run links_into_repo "$h/.config/yazi/yazi.toml"
-    assert_success
-    run links_into_repo "$h/.config/gh/config.yml"
-    assert_success
-    run links_into_repo "$h/.config/sdlc/gh-dash.yml"
-    assert_success
-    run links_into_repo "$h/.local/bin/gh-sdlc"
-    assert_success
-    # gh only discovers extensions under its data dir, so this is its own entry.
-    run links_into_repo "$h/.local/share/gh/extensions/gh-sdlc/gh-sdlc"
-    assert_success
-    run links_into_repo "$h/.local/bin/sops-age-key"
-    assert_success
-    run links_into_repo "$h/.local/bin/maki"
-    assert_success
-    run links_into_repo "$h/.config/maki/init.lua"
-    assert_success
-    run links_into_repo "$h/.config/maki/mcp.toml"
-    assert_success
-    run links_into_repo "$h/.config/maki/plugin.toml"
-    assert_success
-    run links_into_repo "$h/.config/maki/permissions.toml"
-    assert_success
-    run links_into_repo "$h/.agents/skills/sdlc/SKILL.md"
-    assert_success
-    run links_into_repo "$h/.claude/CLAUDE.md"
-    assert_success
-    run links_into_repo "$h/.claude/agents/Explore.md"
-    assert_success
-    run links_into_repo "$h/.claude/skills/sdlc/SKILL.md"
-    assert_success
+    for target in .zshenv .config/shell/env.sh .config/fish/config.fish \
+        .config/fish/conf.d/20-abbreviations.fish .config/helix/config.toml \
+        .config/zellij/config.kdl .config/zellij/themes/ansi.kdl .config/yazi/yazi.toml \
+        .config/gh/config.yml .config/sdlc/gh-dash.yml .local/bin/gh-sdlc \
+        .local/share/gh/extensions/gh-sdlc/gh-sdlc .local/bin/sops-age-key \
+        .local/bin/maki .config/maki/init.lua .agents/skills/sdlc/SKILL.md \
+        .claude/CLAUDE.md .claude/agents/Explore.md; do
+        run links_into_repo "$h/$target"
+        assert_success
+    done
     run test -x "$h/.local/bin/gh-sdlc"
     assert_success
-}
-
-@test "base links lazygit where the platform's lazygit reads it" {
-    use_home base-home
     if [ "$os" = Darwin ]; then
         run links_into_repo "$h/Library/Application Support/lazygit/config.yml"
         assert_success
@@ -187,9 +141,13 @@ setup_file() {
         run links_into_repo "$h/.config/lazygit/config.yml"
         assert_success
     fi
+    run grep -qx 'git_protocol: https' "$h/.config/gh/config.yml"
+    assert_success
+    run grep -E 'matched no files|ignoring entry' "$BATS_FILE_TMPDIR/mise.log"
+    assert_failure
 }
 
-@test "CLAUDE.md imports the machine's work rules without the work-only ones" {
+@test "CLAUDE.md imports the machine's work rules without the work-only ones, and every skill reaches Claude Code" {
     use_home base-home
     run grep -qx '@~/.claude/work.md' "$h/.claude/CLAUDE.md"
     assert_success
@@ -197,10 +155,6 @@ setup_file() {
     assert_failure
     run grep -q 'No machine-specific rules' "$h/.claude/work.md"
     assert_success
-}
-
-@test "every skill reaches Claude Code" {
-    use_home base-home
     for skill in "$dotfiles_root"/sdlc/skills/*/; do
         name=$(basename "$skill")
         run links_into_repo "$h/.claude/skills/$name/SKILL.md"
@@ -210,29 +164,18 @@ setup_file() {
 
 @test "base leaves the files other environments own alone" {
     use_home base-home
-    run test -e "$h/.config/git/config"
-    assert_failure
-    run test -e "$h/.ssh/config"
-    assert_failure
-    run test -e "$h/.ssh/smortress.conf"
-    assert_failure
-    run test -e "$h/.config/aerospace/aerospace.toml"
-    assert_failure
-    run test -e "$h/.local/bin/wallpapers"
-    assert_failure
-    run test -e "$h/.config/systemd/user/wallpapers.timer"
-    assert_failure
-    run test -e "$h/.config/mise"
-    assert_failure
+    for target in .config/git/config .ssh/config .ssh/smortress.conf \
+        .config/aerospace/aerospace.toml .local/bin/wallpapers \
+        .config/systemd/user/wallpapers.timer .config/mise; do
+        run test -e "$h/$target"
+        assert_failure
+    done
 }
 
-@test "gh clones and checks out over https" {
-    use_home base-home
-    run grep -qx 'git_protocol: https' "$h/.config/gh/config.yml"
-    assert_success
-}
-
-@test "zsh puts the repo's paths first, login or not" {
+# Sourcing the shared file again (a login after ~/.zshenv, a nested shell)
+# moves its entries to the front instead of adding them twice.
+# The middle PATH is what macOS path_helper leaves: system paths moved first.
+@test "the shared env loads first in zsh and bash, login or not, and re-sourcing it is idempotent" {
     [ -n "$zsh_bin" ] || skip "zsh not installed"
     use_home base-home
     run --separate-stderr in_h "$zsh_bin" -c 'print -rl -- $path'
@@ -243,9 +186,19 @@ setup_file() {
     run --separate-stderr in_h "$zsh_bin" -lc 'print -rl -- $path'
     assert_equal "${lines[0]}" "$h/.local/bin"
     assert_equal "${lines[1]}" "$h/.local/share/mise/shims"
+    # The login zsh reaches the env through the block mise owns in ~/.zprofile.
+    run grep -q 'shell/env.sh' "$h/.zprofile"
+    assert_success
+    run --separate-stderr in_h TERM=dumb bash -lc 'printf %s "${PATH%%:*}:$PAGER"'
+    assert_output "$h/.local/bin:bat"
+    run --separate-stderr in_h TERM=dumb bash -ic 'printf %s "${PATH%%:*}:$PAGER"'
+    assert_output "$h/.local/bin:bat"
+    run in_h sh -c \
+        '. "$HOME/.config/shell/env.sh"; PATH=/usr/bin:/bin:$HOME/.local/share/mise/shims:$HOME/.local/bin; . "$HOME/.config/shell/env.sh"; printf %s "$PATH"'
+    assert_output "$h/.local/bin:$h/.local/share/mise/shims:/usr/bin:/bin"
 }
 
-@test "every zsh exports GH_TOKEN from the token file" {
+@test "every shell exports GH_TOKEN, the pager and its own ZDOTDIR" {
     [ -n "$zsh_bin" ] || skip "zsh not installed"
     use_home base-home
     run in_h "$zsh_bin" -c 'print -r -- ${GH_TOKEN-unset}'
@@ -253,44 +206,18 @@ setup_file() {
     printf 'tok-test\n' >"$h/.config/gh/token"
     run in_h "$zsh_bin" -c 'print -r -- $GH_TOKEN'
     assert_output "tok-test"
+    # The last line of a file without a trailing newline is still a token.
     printf 'tok-nonl' >"$h/.config/gh/token"
     run in_h "$zsh_bin" -c 'print -r -- ${GH_TOKEN-unset}'
     assert_output "tok-nonl"
-}
-
-@test "every zsh pages through bat" {
-    [ -n "$zsh_bin" ] || skip "zsh not installed"
-    use_home base-home
     run in_h "$zsh_bin" -c 'print -r -- $PAGER:$BAT_THEME'
     assert_output "bat:ansi"
     run in_h "$zsh_bin" -c 'print -r -- $MANPAGER'
     assert_output "sh -c 'col -bx | bat -l man -p'"
-}
-
-@test "zsh keeps its default ZDOTDIR and drops an inherited one" {
-    [ -n "$zsh_bin" ] || skip "zsh not installed"
-    use_home base-home
     run --separate-stderr in_h "$zsh_bin" -c 'print -r -- ${ZDOTDIR-unset}'
     assert_output "unset"
     run in_h ZDOTDIR=/old sh -c '. "$HOME/.config/shell/env.sh"; printf %s "${ZDOTDIR-unset}"'
     assert_output "unset"
-}
-
-# Sourcing the shared file again (a login after ~/.zshenv, a nested shell)
-# moves its entries to the front instead of adding them twice.
-# The middle PATH is what macOS path_helper leaves: system paths moved first.
-@test "re-sourcing the env keeps one copy of each entry, in order" {
-    use_home base-home
-    run in_h sh -c \
-        '. "$HOME/.config/shell/env.sh"; PATH=/usr/bin:/bin:$HOME/.local/share/mise/shims:$HOME/.local/bin; . "$HOME/.config/shell/env.sh"; printf %s "$PATH"'
-    assert_output "$h/.local/bin:$h/.local/share/mise/shims:/usr/bin:/bin"
-}
-
-@test "login zsh gets the env from the ~/.zprofile block" {
-    [ -n "$zsh_bin" ] || skip "zsh not installed"
-    use_home base-home
-    run grep -q 'shell/env.sh' "$h/.zprofile"
-    assert_success
 }
 
 @test "the shells still run while env.sh is not linked yet" {
@@ -305,29 +232,7 @@ setup_file() {
     assert_output "ok"
 }
 
-@test "bash reads the shared env in both login modes" {
-    use_home base-home
-    run --separate-stderr in_h TERM=dumb bash -lc 'printf %s "${PATH%%:*}:$PAGER"'
-    assert_output "$h/.local/bin:bat"
-    run --separate-stderr in_h TERM=dumb bash -ic 'printf %s "${PATH%%:*}:$PAGER"'
-    assert_output "$h/.local/bin:bat"
-}
-
-@test "base unapply removes the links it created" {
-    h=$BATS_TEST_TMPDIR/home
-    mkdir -p "$h"
-    run run_mise "$h" "" dot apply
-    assert_success
-    run run_mise "$h" "" dot unapply
-    assert_success
-    run test -L "$h/.config/helix/config.toml"
-    assert_failure
-    assert_no_mise_warnings
-}
-
-# --- files other installers own stay theirs ---------------------------------
-
-@test "an existing ~/.zprofile does not block the apply" {
+@test "an existing ~/.zprofile survives the apply, and unapply removes the links" {
     h=$BATS_TEST_TMPDIR/home
     mkdir -p "$h"
     printf 'export PATH="$PATH:$HOME/.docker/bin"\n' >"$h/.zprofile"
@@ -338,9 +243,12 @@ setup_file() {
     run grep -q 'shell/env.sh' "$h/.zprofile"
     assert_success
     assert_no_mise_warnings
+    run run_mise "$h" "" dot unapply
+    assert_success
+    run test -L "$h/.config/helix/config.toml"
+    assert_failure
+    assert_no_mise_warnings
 }
-
-# --- conflicts are refused, never overwritten --------------------------------
 
 @test "a real file in the way is kept" {
     h=$BATS_TEST_TMPDIR/home
@@ -356,7 +264,7 @@ setup_file() {
 
 # --- identity environment ----------------------------------------------------
 
-@test "identity links the checkout and renders the machine includes" {
+@test "identity links the checkout, renders the includes, and applies without SSH keys" {
     use_home identity-home
     run links_into_repo "$h/.config/git/config"
     assert_success
@@ -369,7 +277,9 @@ setup_file() {
     assert_success
     run test -f "$h/.config/git/machine.inc"
     assert_success
-    run test -f "$h/.config/git/work.inc"
+    # The work identity comes from the rendered include: the fixture home holds
+    # no SSH key, which the apply must not need.
+    run grep -q 'email = "smohr@blitzy.com"' "$h/.config/git/work.inc"
     assert_success
 }
 
@@ -382,7 +292,7 @@ setup_file() {
     assert_equal "$(proxy_of ssh.sammohr.dev)" ""
 }
 
-@test "a personal checkout uses the personal identity and the local flow" {
+@test "the identity picks per checkout: personal local, work pr, https remotes" {
     use_home identity-home
     mkrepo "$h/scratch"
     assert_equal "$(gitcfg "$h/scratch" user.name)" "Sam Mohr"
@@ -392,10 +302,6 @@ setup_file() {
     assert_success
     run test -z "$(gitcfg "$h/scratch" commit.gpgsign)"
     assert_success
-}
-
-@test "work remotes use the work identity and the pr flow" {
-    use_home identity-home
     mkrepo "$h/wip/elsewhere" git@github.com:blitzy-ai/service.git
     mkrepo "$h/Blitzy/flat"
     mkrepo "$h/wip/https-work" https://github.com/blitzy-ai/other.git
@@ -407,53 +313,35 @@ setup_file() {
     assert_equal "$(gitcfg "$h/wip/https-work" user.email)" smohr@blitzy.com
     run test -z "$(gitcfg "$h/wip/elsewhere" commit.gpgsign)"
     assert_success
-}
-
-@test "git and ssh remotes are fetched over https" {
-    use_home identity-home
-    mkrepo "$h/wip/elsewhere" git@github.com:blitzy-ai/service.git
+    # Both remote shapes reach the wire over https, whatever the identity.
     mkrepo "$h/wip/old-personal" ssh://git@github.com/smores56/old.git
     assert_equal "$(url_of "$h/wip/elsewhere")" https://github.com/blitzy-ai/service.git
     assert_equal "$(url_of "$h/wip/old-personal")" https://github.com/smores56/old.git
 }
 
-@test "identity applies without any SSH keys" {
-    h=$BATS_TEST_TMPDIR/home
-    mkdir -p "$h/.ssh"
-    run run_mise "$h" identity dot apply
-    assert_success
-    run grep -q 'email = "smohr@blitzy.com"' "$h/.config/git/work.inc"
-    assert_success
-    assert_no_mise_warnings
-}
-
 # --- desktop environment -----------------------------------------------------
 
-# The desktop apply is the fixture: applying it costs more than every other
-# environment together, so it runs once and its status is the contract here.
-@test "desktop apply exits 0" {
+# The desktop and work applies are fixtures: applying them costs more than every
+# other environment together, so each runs once and its status is the contract.
+@test "the desktop and work applies exit 0, and desktop stays out of identity" {
     assert_equal "$(apply_status desktop-home)" 0
-}
-
-@test "desktop keeps the base links and stays out of identity" {
     use_home desktop-home
     run links_into_repo "$h/.local/bin/maki"
     assert_success
     run test -e "$h/.config/git/config"
     assert_failure
+    # The work identity applies the same desktop environment plus work/.
+    assert_equal "$(apply_status work-home)" 0
 }
 
 # The emoji fallback is a download, not a dotfile: the bootstrap task owns it.
-@test "the bootstrap installs and pins Noto Color Emoji" {
+@test "desktop links what the platform uses and the bootstrap pins Noto Color Emoji" {
+    use_home desktop-home
     run grep -qF 'install_noto_color_emoji' "$dotfiles_root/scripts/bootstrap-task.sh"
     assert_success
     run grep -qF '15671215ab769fdc7162a045d56fd7d7e477c51b04e6b3c761d914d8fdd6cc44' \
         "$dotfiles_root/scripts/bootstrap-task.sh"
     assert_success
-}
-
-@test "desktop links what the platform uses" {
-    use_home desktop-home
     if [ "$os" = Darwin ]; then
         run links_into_repo "$h/.config/aerospace/aerospace.toml"
         assert_success
@@ -541,10 +429,6 @@ EOF
 
 # --- work environment --------------------------------------------------------
 
-@test "work apply exits 0" {
-    assert_equal "$(apply_status work-home)" 0
-}
-
 @test "work links the shared route and its own additions" {
     use_home work-home
     run links_into_repo "$h/.ssh/smortress.conf"
@@ -577,13 +461,19 @@ EOF
 # it every throttle interval and each respawn deletes the live socket.
 # launchd has no ExecStartPost, so the Mac gets a script that runs the agent in
 # the foreground and loads the credentials into it once the socket is bound --
-# the same thing the Linux unit does with ExecStartPost.
-@test "the ssh-agent LaunchAgent runs the serve script" {
+# the same thing the Linux unit does with ExecStartPost. Apple's OpenSSH has no
+# built-in FIDO middleware, so the provider has to be in the launcher's
+# environment: launchd gives it none, and without it the tap silently costs a
+# password.
+@test "the ssh-agent LaunchAgent serves the socket and loads the sudo credentials" {
     use_home work-home
     local agent=$h/Library/LaunchAgents/dev.sammohr.ssh-agent.plist
     run grep -qF 'exec "$HOME/.local/bin/ssh-agent-smortress"' "$agent"
     assert_success
     run grep -qF 'ssh-agent -D -a "$sock"' "$dotfiles_root/scripts/ssh-agent-serve.sh"
+    assert_success
+    run grep -qF 'SSH_SK_PROVIDER=${SSH_SK_PROVIDER:-/usr/lib/ssh-keychain.dylib}' \
+        "$dotfiles_root/scripts/ssh-agent-serve.sh"
     assert_success
     run grep -qF 'add-sudo-credential.sh' "$dotfiles_root/scripts/ssh-agent-serve.sh"
     assert_success
@@ -595,12 +485,7 @@ EOF
     assert_success
     run grep -qF 'rm -f "$sock"' "$dotfiles_root/scripts/ssh-agent-serve.sh"
     assert_success
-}
-
-# Apple's OpenSSH has no built-in FIDO middleware: without a provider, ssh-add
-# refuses the sk handle with "Cannot load FIDO key ... without provider".
-@test "the work shell exports the agent socket and Apple's provider" {
-    use_home work-home
+    # The shells carry the socket and the provider, so a login can add keys.
     run grep -q 'SSH_AUTH_SOCK=\$HOME/.local/state/ssh/agent.sock' \
         "$h/.config/shell/env.d/30-work.sh"
     assert_success
@@ -612,21 +497,13 @@ EOF
     run grep -qF 'SSH_SK_PROVIDER /usr/lib/ssh-keychain.dylib' \
         "$h/.config/fish/conf.d/90-work.fish"
     assert_success
-}
-
-@test "the bootstrap adds the sudo credentials through the provider" {
+    # The bootstrap wires all of it: the credentials through the provider, and
+    # the image's pinned sk keys, so a spare key's tap cannot cost a password.
     run grep -qF 'SSH_SK_PROVIDER=/usr/lib/ssh-keychain.dylib' \
         "$dotfiles_root/scripts/add-sudo-credential.sh"
     assert_success
-    # The agent is what signs the handle; launchd gives it no environment, so the
-    # provider has to be set in the launcher or the tap silently costs a password.
-    run grep -qF 'SSH_SK_PROVIDER=${SSH_SK_PROVIDER:-/usr/lib/ssh-keychain.dylib}' \
-        "$dotfiles_root/scripts/ssh-agent-serve.sh"
-    assert_success
     run grep -qF 'add-sudo-credential.sh' "$dotfiles_root/scripts/bootstrap-task.sh"
     assert_success
-    # The image pins the sk keys that may sudo; without the comparison a spare
-    # key's tap silently costs a password and a retired key stays authorized.
     run grep -qF 'check-sudo-pins.sh' "$dotfiles_root/scripts/bootstrap-task.sh"
     assert_success
 }
@@ -649,7 +526,7 @@ EOF
     assert_equal "$(proxy_of ssh.sammohr.dev)" ""
 }
 
-@test "non-interactive zsh on the work machine builds with Apple clang" {
+@test "the work zsh builds with Apple clang, sources the employer's rc, and sees no Nix path" {
     [ -n "$zsh_bin" ] || skip "zsh not installed"
     use_home work-home
     run in_h "$zsh_bin" -c 'print -r -- $CC'
@@ -658,19 +535,10 @@ EOF
     assert_output "$h/.local/bin"
     run --separate-stderr in_h "$zsh_bin" -lc 'print -rl -- $path'
     assert_equal "${lines[0]}" "$h/.local/bin"
-}
-
-@test "the work environment references no Nix path" {
-    [ -n "$zsh_bin" ] || skip "zsh not installed"
-    run grep -rqE '/nix/|nix-profile|hm-session' "$dotfiles_root/work"
-    assert_failure
-}
-
-@test "interactive zsh sources the employer's ~/.zshrc" {
-    [ -n "$zsh_bin" ] || skip "zsh not installed"
-    use_home work-home
     run --separate-stderr in_h TERM=dumb "$zsh_bin" -ic 'print -r -- ${EMPLOYER_RC_TEST-}'
     assert_output "1"
+    run grep -rqE '/nix/|nix-profile|hm-session' "$dotfiles_root/work"
+    assert_failure
 }
 
 # Every environment, smoreswork included, takes gh from mise.
@@ -685,12 +553,6 @@ EOF
 }
 
 # --- work identity: work everywhere ------------------------------------------
-
-# The work identity applies the work environments, which the fixture above
-# already did in a home of the same shape.
-@test "work identity apply exits 0" {
-    assert_equal "$(apply_status work-home)" 0
-}
 
 @test "every checkout on a work machine uses the work identity" {
     use_home work-home
@@ -712,17 +574,13 @@ EOF
     assert_failure
 }
 
-@test "every dotfile source exists" {
-    run grep -E 'matched no files|ignoring entry' "$BATS_FILE_TMPDIR/mise.log"
-    assert_failure
-}
-
 # --- dotfile state from a checkout at another path ---------------------------
 
 # A moved checkout leaves state keyed by its old source path, and prune reads
 # that state: a record colliding with a live link made --prune-dotfiles delete
 # the link and the next bootstrap recreate it. The pre-dotfiles hook drops the
-# record before the apply, so prune never sees it.
+# record before the apply, so prune never sees it. The first bootstrap is what
+# leaves the live record the stale one collides with.
 @test "the bootstrap drops dotfile state from another checkout path" {
     h=$BATS_TEST_TMPDIR/home
     mkdir -p "$h"

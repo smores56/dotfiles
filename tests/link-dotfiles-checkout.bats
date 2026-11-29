@@ -39,127 +39,61 @@ unwritable_parent() {
     chmod 555 "$ro"
 }
 
-@test "creating the link exits 0" {
+@test "a new link points at the worktree and exits 0" {
     link "$home/.dotfiles"
     assert_success
-}
-
-@test "creates the link to the worktree" {
-    link "$home/.dotfiles"
     run readlink "$home/.dotfiles"
     assert_output "$checkout"
 }
 
-@test "a correct link exits 0" {
+@test "a correct link is left alone, silently, with exit 0" {
     link_twice
     assert_success
-}
-
-@test "leaves a correct link alone" {
-    link_twice
-    run readlink "$home/.dotfiles"
-    assert_output "$checkout"
-}
-
-@test "a correct link is not relinked" {
-    link_twice
     assert_output ""
+    run readlink "$home/.dotfiles"
+    assert_output "$checkout"
 }
 
-@test "a foreign link exits 1" {
+@test "a foreign link is reported, kept, and exits 1" {
     foreign_link
     link "$home/foreign"
     assert_failure
-}
-
-@test "a foreign link is not replaced" {
-    foreign_link
-    link "$home/foreign"
+    assert_output --partial 'points at'
     run readlink "$home/foreign"
     assert_output "$BATS_TEST_TMPDIR/other"
 }
 
-@test "a foreign link is reported" {
-    foreign_link
-    link "$home/foreign"
-    assert_output --partial 'points at'
-}
-
-@test "a directory in the way exits 1" {
+@test "a directory in the way is reported, kept, and exits 1" {
     directory_in_the_way
     link "$home/real"
     assert_failure
-}
-
-@test "a directory in the way is untouched" {
-    directory_in_the_way
-    link "$home/real"
+    assert_output --partial 'not a symlink'
     assert [ -d "$home/real" ]
     refute [ -L "$home/real" ]
 }
 
-@test "a directory in the way is reported" {
-    directory_in_the_way
-    link "$home/real"
-    assert_output --partial 'not a symlink'
-}
-
-@test "an absent worktree exits 0" {
+@test "an absent worktree is reported, links nothing, and exits 0" {
     checkout=$BATS_TEST_TMPDIR/missing/main
     link "$home/absent"
     assert_success
-}
-
-@test "nothing is linked when the worktree is absent" {
-    checkout=$BATS_TEST_TMPDIR/missing/main
-    link "$home/absent"
+    assert_output --partial 'nothing to link'
     refute [ -e "$home/absent" ]
 }
 
-@test "an absent worktree is reported" {
-    checkout=$BATS_TEST_TMPDIR/missing/main
-    link "$home/absent"
-    assert_output --partial 'nothing to link'
-}
-
-@test "a target that is not a checkout exits 0" {
+@test "a target that is not a checkout is reported, links nothing, and exits 0" {
     checkout=$BATS_TEST_TMPDIR/empty/main
     mkdir -p "$checkout"
     link "$home/empty"
     assert_success
-}
-
-@test "nothing is linked when the target is not a checkout" {
-    checkout=$BATS_TEST_TMPDIR/empty/main
-    mkdir -p "$checkout"
-    link "$home/empty"
+    assert_output --partial 'no checkout'
     refute [ -e "$home/empty" ]
 }
 
-@test "a target that is not a checkout is reported" {
-    checkout=$BATS_TEST_TMPDIR/empty/main
-    mkdir -p "$checkout"
-    link "$home/empty"
-    assert_output --partial 'no checkout'
-}
-
-@test "an unwritable parent exits 1" {
+@test "an unwritable parent is reported, creates nothing, and exits 1" {
     unwritable_parent
     link "$ro/.dotfiles"
     chmod 755 "$ro"
     assert_failure
-}
-
-@test "nothing is created under an unwritable parent" {
-    unwritable_parent
-    link "$ro/.dotfiles"
-    chmod 755 "$ro"
-    refute [ -e "$ro/.dotfiles" ]
-}
-
-@test "an unwritable parent is reported" {
-    unwritable_parent
-    link "$ro/.dotfiles"
-    chmod 755 "$ro"
     assert_output --partial 'not writable'
+    refute [ -e "$ro/.dotfiles" ]
 }

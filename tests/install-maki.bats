@@ -70,26 +70,17 @@ maki: $secrets:3: skipped (no =)"
     assert_stderr --partial 'is mode 644, expected 600'
 }
 
-@test "a missing secrets file still starts maki" {
+@test "a missing secrets file is reported and maki still starts" {
     run --separate-stderr maki
     assert_success
     assert_output "child:unset:unset:"
-}
-
-@test "a missing secrets file is reported" {
-    run --separate-stderr maki
     assert_stderr --partial 'secrets.env is missing'
 }
 
-@test "a missing binary fails with 127" {
-    rm "$h/.local/libexec/maki"
-    run -127 maki
-    assert_equal "$status" 127
-}
-
-@test "the failure names the installer" {
+@test "a missing binary fails with 127 and names the installer" {
     rm "$h/.local/libexec/maki"
     run -127 --separate-stderr maki
+    assert_equal "$status" 127
     assert_stderr --partial install-maki.sh
 }
 

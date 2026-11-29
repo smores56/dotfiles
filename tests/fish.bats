@@ -12,7 +12,7 @@ os=$(uname -s)
 
 # The real binary, not a mise shim: a shim would read this checkout's config.
 # Debian and Ubuntu ship fd as fdfind.
-real_bin() {  # real_bin <tool>: print its path when it runs
+real_bin() { # real_bin <tool>: print its path when it runs
     if [ -n "$mise_bin" ] && "$mise_bin" which "$1" 2>/dev/null; then
         return 0
     fi
@@ -24,7 +24,7 @@ real_bin() {  # real_bin <tool>: print its path when it runs
 
 # A mise shim whose version is unset is on PATH but fails at exec. Treating it
 # as installed turns one environment gap into a pile of misleading failures.
-usable_shell() {  # usable_shell <shell>: print its path when it runs
+usable_shell() { # usable_shell <shell>: print its path when it runs
     local bin
     bin=$(command -v "$1" 2>/dev/null) || return 1
     "$bin" -c ':' >/dev/null 2>&1 || return 1
@@ -45,7 +45,7 @@ fi
 
 # mise with a clean environment, trusting only this checkout, so no global or
 # user config leaks into the case.
-mise_in() {  # mise_in <home> <env set> <args...>
+mise_in() { # mise_in <home> <env set> <args...>
     local home=$1 env=$2
     shift 2
     env -i HOME="$home" PATH="$base_path" TERM=dumb MISE_ENV="$env" \
@@ -131,7 +131,7 @@ picker_root() { printf '%s/pickers\n' "$(cd -P -- "$BATS_FILE_TMPDIR" && pwd -P)
 # What the pickers see: one repo with two worktrees under the repositories root
 # those abbreviations render, and a project to search. The bare repo is cloned
 # from a local path, so nothing here is remote.
-picker_fixtures() {  # picker_fixtures <root>
+picker_fixtures() { # picker_fixtures <root>
     local root=$1
     mkdir -p "$root/up" "$root/proj/src"
     git init -q -b main "$root/up"
@@ -177,17 +177,17 @@ use_home() {
 # environment: a stale ZDOTDIR, or names fish cannot hold. Empty everywhere else.
 fish_extra=()
 
-fish_run() {  # fish_run <home> <fish args...>
+fish_run() { # fish_run <home> <fish args...>
     local home=$1
     shift
     (cd "$home" && env -i HOME="$home" PATH="$base_path" TERM=xterm-256color \
         "${fish_extra[@]}" "$home/.local/bin/fish" "$@" </dev/null)
 }
 
-fish_at() {  # fish_at <home> <fish args...>: stderr lands in $BATS_TEST_TMPDIR/fish.err
+fish_at() { # fish_at <home> <fish args...>: stderr lands in $BATS_TEST_TMPDIR/fish.err
     local home=$1
     shift
-    fish_run "$home" 2>"$BATS_TEST_TMPDIR/fish.err" "$@"
+    fish_run "$home" "$@" 2>"$BATS_TEST_TMPDIR/fish.err"
 }
 
 # The same run with stderr merged into the output, for the cases where the noise
@@ -195,7 +195,7 @@ fish_at() {  # fish_at <home> <fish args...>: stderr lands in $BATS_TEST_TMPDIR/
 fish_merged() {
     local home=$1
     shift
-    fish_run "$home" 2>&1 "$@"
+    fish_run "$home" "$@" 2>&1
 }
 
 fi_() { fish_at "$h" -i -c "$1"; }
@@ -210,7 +210,7 @@ assert_no_fish_noise() {
 
 # --- the applies --------------------------------------------------------------
 
-@test "dotfiles apply exits 0 on a personal machine" {
+@test "dotfiles apply exits 0 on a personal and on a work machine" {
     use_home personal-home
     assert_equal "$(apply_status personal-home)" 0
     # The repos step is not what ran here: the plugin tree is the staged fixture,
@@ -219,10 +219,6 @@ assert_no_fish_noise() {
     assert_failure
     run test -d "$h/.local/share/fish-plugins/pure/functions"
     assert_success
-}
-
-@test "dotfiles apply exits 0 on a work machine" {
-    use_home work-home
     assert_equal "$(apply_status work-home)" 0
 }
 
@@ -295,17 +291,13 @@ assert_no_fish_noise() {
 # into the checkout: writing a stand-in there would edit the repository.
 zellij_namer() { printf 'function zellij-tab-name; echo $argv[1] >>%s/tab-name; end' "$BATS_TEST_TMPDIR"; }
 
-@test "a zellij pane names its tab once, after its folder" {
+@test "a zellij pane names its tab once, and nothing is named outside zellij" {
     use_home personal-home
     : >"$BATS_TEST_TMPDIR/tab-name"
     run fi_ "set -gx ZELLIJ 0; $(zellij_namer); emit fish_prompt; emit fish_prompt"
     run cat "$BATS_TEST_TMPDIR/tab-name"
     assert_output "~"
     assert_no_fish_noise
-}
-
-@test "no tab is named outside zellij" {
-    use_home personal-home
     : >"$BATS_TEST_TMPDIR/tab-name"
     run fi_ "$(zellij_namer); emit fish_prompt"
     run cat "$BATS_TEST_TMPDIR/tab-name"
@@ -314,12 +306,12 @@ zellij_namer() { printf 'function zellij-tab-name; echo $argv[1] >>%s/tab-name; 
 
 # --- abbreviations ------------------------------------------------------------
 
-exp_() {  # exp_ <name>: an abbreviation's expansion, or nothing
+exp_() { # exp_ <name>: an abbreviation's expansion, or nothing
     fish_at "$h" -i -c "abbr --show | string match -- 'abbr -a -- $1 *' \
         | string replace -- 'abbr -a -- $1 ' 'printf %s\\n ' | source"
 }
 
-@test "the tool abbreviations expand to what they name" {
+@test "the tool, sdlc and update abbreviations expand to what they name" {
     use_home personal-home
     run --separate-stderr exp_ e
     assert_output hx
@@ -335,16 +327,8 @@ exp_() {  # exp_ <name>: an abbreviation's expansion, or nothing
     assert_output 'zellij a -c main'
     run --separate-stderr exp_ a
     assert_output maki
-}
-
-@test "s opens the sdlc picker" {
-    use_home personal-home
     run --separate-stderr exp_ s
     assert_output 'sdlc pick'
-}
-
-@test "d pulls, bootstraps, and fails when a dotfile ends up unapplied" {
-    use_home personal-home
     run --separate-stderr exp_ d
     assert_output "git -C ~/.dotfiles pull --ff-only --no-rebase --autostash && mise -C ~/.dotfiles bootstrap --prune-dotfiles && begin; mise -C ~/.dotfiles dot status --missing --json >/dev/null; or mise -C ~/.dotfiles dot status --missing; end"
 }
@@ -361,16 +345,12 @@ exp_() {  # exp_ <name>: an abbreviation's expansion, or nothing
     assert_output 'ssh -t root@smoresnet bash -lc fish'
 }
 
-@test "copy and paste are fish's clipboard functions" {
+@test "copy and paste are fish's clipboard functions, and ct empties the trash where gtrash exists" {
     use_home personal-home
     run --separate-stderr exp_ copy
     assert_output fish_clipboard_copy
     run --separate-stderr exp_ paste
     assert_output fish_clipboard_paste
-}
-
-@test "ct empties the trash where gtrash exists" {
-    use_home personal-home
     run --separate-stderr exp_ ct
     if [ "$os" = Linux ]; then
         assert_output 'gtrash find --rm --force'
@@ -398,24 +378,18 @@ pick_() {
 }
 
 have_pickers() {
-    [ -e "$h/.local/bin/fzf" ] && [ -e "$h/.local/bin/fd" ] && [ -e "$h/.local/bin/rg" ] \
-        || skip "fzf, fd or rg not installed"
+    [ -e "$h/.local/bin/fzf" ] && [ -e "$h/.local/bin/fd" ] && [ -e "$h/.local/bin/rg" ] ||
+        skip "fzf, fd or rg not installed"
 }
 
 # identity's r lists every checkout under the repositories root, which the
-# fixture stands in for.
-@test "r lists every worktree of every repo" {
+# fixture stands in for; w jumps within this repo and never offers the bare gitdir.
+@test "r lists every worktree and w jumps to one, never the bare gitdir" {
     use_home personal-home
     have_pickers
     pickers=$(picker_root)
     run --separate-stderr pick_ r feat "$h" /srv/git "$pickers"
     assert_output "JUMP $pickers/github.com/o/r/feat"
-}
-
-@test "w jumps to a worktree of this repo, never the bare gitdir" {
-    use_home personal-home
-    have_pickers
-    pickers=$(picker_root)
     run --separate-stderr pick_ w feat "$pickers/github.com/o/r/main"
     assert_output "JUMP $pickers/github.com/o/r/feat"
     # The bare gitdir's line is the only one a `(bare)` query can match; the
@@ -424,18 +398,12 @@ have_pickers() {
     assert_output ""
 }
 
-@test "ef opens the picked file" {
+@test "ef opens the picked file and et opens it at the matching line" {
     use_home personal-home
     have_pickers
     pickers=$(picker_root)
     run --separate-stderr pick_ ef hay "$pickers/proj"
     assert_output "OPEN src/hay.txt"
-}
-
-@test "et opens Helix at the matching line" {
-    use_home personal-home
-    have_pickers
-    pickers=$(picker_root)
     run --separate-stderr pick_ et needle "$pickers/proj"
     assert_output "OPEN src/hay.txt:2"
 }
@@ -466,29 +434,16 @@ have_pickers() {
     assert_output 'ssh -t root@smoresnet bash -lc fish'
 }
 
-@test "the employer toolchains follow the mise shims, newest node first" {
+@test "the employer shell shapes hold: the toolchains follow the mise shims, newest node first" {
     use_home work-home
     run --separate-stderr fi_ \
         'set -l i (contains -i -- ~/.local/share/mise/shims $PATH); echo $PATH[$i..(math $i + 2)]'
     assert_output "$h/.local/share/mise/shims $h/.pyenv/shims $h/.nvm/versions/node/v24.1.0/bin"
-}
-
-@test "1Password unlocks with biometrics" {
-    use_home work-home
-    run --separate-stderr fi_ 'echo $OP_BIOMETRIC_UNLOCK_ENABLED'
-    assert_output true
-}
-
-@test "a nested work fish adds each toolchain entry once" {
-    use_home work-home
+    # A nested fish re-reads the employer's file without adding the entries again.
     run --separate-stderr fi_ 'fish -i -c "count (string match -- ~/.pyenv/shims \$PATH)"'
     assert_output 1
-}
-
-@test "pyenv and nvm find their roots" {
-    use_home work-home
-    run --separate-stderr fi_ 'echo $PYENV_ROOT $NVM_DIR'
-    assert_output "$h/.pyenv $h/.nvm"
+    run --separate-stderr fi_ 'echo $PYENV_ROOT $NVM_DIR $OP_BIOMETRIC_UNLOCK_ENABLED'
+    assert_output "$h/.pyenv $h/.nvm true"
 }
 
 # The helpers are zsh functions run through a wrapper, so no zsh means no

@@ -113,12 +113,9 @@ if os.waitstatus_to_exitcode(status) != 0:
 PY
 }
 
-@test "the gh sdlc wrapper is executable" {
+@test "gh sdlc launches gh-dash" {
     run test -x "$wrapper"
     assert_success
-}
-
-@test "gh sdlc launches gh-dash" {
     run gh_sdlc
     assert_success
 }
@@ -130,32 +127,17 @@ PY
         "dash --config $h/.config/sdlc/gh-dash.yml"
 }
 
-# The config's section filters name this repo, so the wrapper decides the
-# registry and the transport instead of inheriting a work environment's.
-@test "the registry is pinned" {
+# The config's section filters name this repo, the fixed keymap snippets are
+# POSIX, and update notices would paint over the dashboard, so the wrapper
+# decides all four instead of inheriting a work environment's.
+@test "the registry, transport, shell and update notices are pinned" {
     run gh_sdlc
     assert_success
     run grep -F -- 'SDLC_REPO=smores56/sdlc' "$state/dash-env"
     assert_success
-}
-
-@test "the transport is pinned to gh" {
-    run gh_sdlc
-    assert_success
     run grep -F -- 'SDLC_TRANSPORT=gh' "$state/dash-env"
     assert_success
-}
-
-# SHELL=/bin/sh is what makes the fixed keymap snippets POSIX.
-@test "the custom-command shell is POSIX" {
-    run gh_sdlc
-    assert_success
     run grep -F -- 'SHELL=/bin/sh' "$state/dash-env"
-    assert_success
-}
-
-@test "update notices stay out of the dashboard" {
-    run gh_sdlc
     assert_success
     run grep -F -- 'GH_NO_UPDATE_NOTIFIER=1' "$state/dash-env"
     assert_success
@@ -177,14 +159,12 @@ PY
     assert_equal "$(cat "$state/dash-args")" "dash --config $alt"
 }
 
-@test "a missing gh-dash fails" {
+@test "a missing or newer gh-dash is refused" {
     : >"$state/no-gh-dash"
     run -127 --separate-stderr gh_sdlc
     assert_failure 127
     assert_stderr --partial 'smores56 fork'
-}
-
-@test "a newer gh-dash is refused" {
+    rm "$state/no-gh-dash"
     : >"$state/wrong-version"
     run -127 --separate-stderr gh_sdlc
     assert_failure 127
@@ -205,22 +185,12 @@ PY
     assert_success
 }
 
-@test "the table hides the repo column" {
+@test "the table hides the repo, creator and state columns" {
     need_yq
-    run yq -e '.defaults.layout.issues.repo.hidden == true' "$config"
-    assert_success
-}
-
-@test "the table hides the creator column" {
-    need_yq
-    run yq -e '.defaults.layout.issues.creator.hidden == true' "$config"
-    assert_success
-}
-
-@test "the table hides the state column" {
-    need_yq
-    run yq -e '.defaults.layout.issues.state.hidden == true' "$config"
-    assert_success
+    for column in repo creator state; do
+        run yq -e ".defaults.layout.issues.$column.hidden == true" "$config"
+        assert_success
+    done
 }
 
 @test "the config has six sections" {
@@ -245,62 +215,28 @@ PY
 
 # --- act dispatcher: type and state guards, confirmations, exit codes ---------
 
-@test "act status routes a feature" {
+@test "act routes every feature verb without the dashboard config" {
     meta 824 "OPEN type:feature status:approved"
-    clear_calls
-    run gh_sdlc act status 824 smores56/sdlc
-    assert_success
-    assert_equal "$(sdlc_calls)" "status 824"
-    # No tty here, so the action must not print the wait prompt.
-    refute_output --partial 'Press Enter'
+    rm "$h/.config/sdlc/gh-dash.yml"
+    for verb in status next review approve; do
+        clear_calls
+        run gh_sdlc act "$verb" 824 smores56/sdlc
+        assert_success
+        assert_equal "$(sdlc_calls)" "$verb 824"
+        # No tty here, so the action must not print the wait prompt.
+        refute_output --partial 'Press Enter'
+    done
     # The guard reads the labels of the pinned registry, not of the row's repo.
     run grep -F -- 'issue view 824 --repo smores56/sdlc --json labels,state' "$state/calls"
     assert_success
 }
 
-@test "act does not need the dashboard config" {
-    meta 824 "OPEN type:feature status:approved"
-    rm "$h/.config/sdlc/gh-dash.yml"
-    clear_calls
-    run gh_sdlc act next 824 smores56/sdlc
-    assert_success
-    assert_equal "$(sdlc_calls)" "next 824"
-}
-
-@test "act next routes a feature" {
-    meta 824 "OPEN type:feature status:approved"
-    clear_calls
-    run gh_sdlc act next 824 smores56/sdlc
-    assert_success
-    assert_equal "$(sdlc_calls)" "next 824"
-}
-
-@test "act review routes a feature" {
-    meta 824 "OPEN type:feature status:approved"
-    clear_calls
-    run gh_sdlc act review 824 smores56/sdlc
-    assert_success
-    assert_equal "$(sdlc_calls)" "review 824"
-}
-
-@test "act approve routes a feature" {
-    meta 824 "OPEN type:feature status:approved"
-    clear_calls
-    run gh_sdlc act approve 824 smores56/sdlc
-    assert_success
-    assert_equal "$(sdlc_calls)" "approve 824"
-}
-
-@test "act complete needs a y" {
+@test "act complete needs a y, and n is a no-op" {
     meta 824 "OPEN type:feature status:approved"
     clear_calls
     run gh_sdlc_input y act complete 824 smores56/sdlc
     assert_success
     assert_equal "$(sdlc_calls)" "complete 824"
-}
-
-@test "act complete treats n as a no-op" {
-    meta 824 "OPEN type:feature status:approved"
     clear_calls
     run --separate-stderr gh_sdlc_input n act complete 824 smores56/sdlc
     assert_success
@@ -324,66 +260,47 @@ PY
     assert_equal "$(sdlc_calls)" "task start 831"
 }
 
-@test "act finish needs a y" {
+@test "the task verbs finish and abandon after a y" {
     meta 831 "OPEN status:todo"
     clear_calls
     run gh_sdlc_input y act finish 831 smores56/sdlc
     assert_success
     assert_equal "$(sdlc_calls)" "task done 831"
-}
-
-@test "act abandon needs a y" {
-    meta 831 "OPEN status:todo"
     clear_calls
     run gh_sdlc_input y act abandon 831 smores56/sdlc
     assert_success
     assert_equal "$(sdlc_calls)" "task cancel 831"
 }
 
-@test "a row from another repo is refused" {
+@test "a row from another repo, or no repo at all, is refused" {
     meta 824 "OPEN type:feature status:approved"
     clear_calls
     run --separate-stderr gh_sdlc act status 824 smores56/dotfiles
     assert_failure
     assert_stderr --partial 'expected smores56/sdlc'
     assert_equal "$(sdlc_calls)" ""
-}
-
-@test "a missing repo is refused" {
-    meta 824 "OPEN type:feature status:approved"
     run --separate-stderr gh_sdlc act status 824
     assert_failure
     assert_stderr --partial 'expected smores56/sdlc'
 }
 
-@test "a non-numeric issue is refused" {
+@test "an issue argument that is not a plain number is refused" {
+    for issue in '824;id' -1 8-24; do
+        run gh_sdlc act status "$issue" smores56/sdlc
+        assert_failure
+    done
     run --separate-stderr gh_sdlc act status '824;id' smores56/sdlc
-    assert_failure
     assert_stderr --partial 'expected an issue number'
 }
 
-@test "a flag-like issue is refused" {
-    run gh_sdlc act status -1 smores56/sdlc
-    assert_failure
-}
-
-@test "a range is refused" {
-    run gh_sdlc act status 8-24 smores56/sdlc
-    assert_failure
-}
-
-@test "a feature verb refuses a task" {
+@test "a feature verb refuses a task and a task verb refuses a feature" {
     meta 831 "OPEN status:todo"
     clear_calls
     run --separate-stderr gh_sdlc act status 831 smores56/sdlc
     assert_failure
     assert_stderr --partial 'not a feature'
     assert_equal "$(sdlc_calls)" ""
-}
-
-@test "a task verb refuses a feature" {
     meta 824 "OPEN type:feature status:approved"
-    clear_calls
     run --separate-stderr gh_sdlc act start 824 smores56/sdlc
     assert_failure
     assert_stderr --partial 'not a task'
@@ -411,14 +328,11 @@ PY
     assert_stderr --partial 'unknown action: explode'
 }
 
-@test "missing issue metadata fails" {
+@test "missing or empty issue metadata fails" {
     rm -f "$state/issue-824"
     run --separate-stderr gh_sdlc act status 824 smores56/sdlc
     assert_failure
     assert_stderr --partial 'cannot read #824'
-}
-
-@test "empty issue metadata fails" {
     : >"$state/issue-824"
     run --separate-stderr gh_sdlc act status 824 smores56/sdlc
     assert_failure
@@ -439,26 +353,23 @@ PY
 
 # --- fixed keymap -------------------------------------------------------------
 
-@test "the keymap has nine verbs" {
+@test "nine verbs, each calling gh sdlc act with a help name" {
     need_yq
     assert_equal "$(yq '.keybindings.issues | length' "$config" 2>/dev/null)" 9
+    assert_equal "$(yq '[.keybindings.issues[] | select(.command | contains("gh sdlc act"))] | length' "$config" 2>/dev/null)" 9
+    assert_equal "$(yq '[.keybindings.issues[] | select(.name != "")] | length' "$config" 2>/dev/null)" 9
 }
 
-@test "the verbs are the expected keys" {
+@test "the verbs are the expected keys, and only x overrides a default" {
     need_yq
     assert_equal \
         "$(yq -r '.keybindings.issues[].key' "$config" | sort | tr '\n' ' ')" \
         "$(printf '%s\n' S N v V x D T d ctrl+x | sort | tr '\n' ' ')"
-}
-
-@test "every verb calls gh sdlc act" {
-    need_yq
-    assert_equal "$(yq '[.keybindings.issues[] | select(.command | contains("gh sdlc act"))] | length' "$config" 2>/dev/null)" 9
-}
-
-@test "every verb has a help name" {
-    need_yq
-    assert_equal "$(yq '[.keybindings.issues[] | select(.name != "")] | length' "$config" 2>/dev/null)" 9
+    defaults="up down k j g G home end p P o r R ctrl+s / y Y ctrl+d ctrl+u h l left right ? q esc ctrl+c L a A c C x X t s"
+    collisions=$(for key in $(yq -r '.keybindings.issues[].key' "$config"); do
+        case " $defaults " in *" $key "*) printf '%s ' "$key" ;; esac
+    done | tr -s ' ')
+    assert_equal "$collisions" "x "
 }
 
 @test "templates are IssueNumber and RepoName" {
@@ -466,15 +377,6 @@ PY
     assert_equal \
         "$(yq -r '.keybindings.issues[].command' "$config" | grep -oE '\{\{[^}]+\}\}' | sort -u | tr '\n' ' ')" \
         "{{.IssueNumber}} {{.RepoName}} "
-}
-
-@test "only x overrides a default key" {
-    need_yq
-    defaults="up down k j g G home end p P o r R ctrl+s / y Y ctrl+d ctrl+u h l left right ? q esc ctrl+c L a A c C x X t s"
-    collisions=$(for key in $(yq -r '.keybindings.issues[].key' "$config"); do
-        case " $defaults " in *" $key "*) printf '%s ' "$key" ;; esac
-    done | tr -s ' ')
-    assert_equal "$collisions" "x "
 }
 
 @test "every snippet parses as sh" {

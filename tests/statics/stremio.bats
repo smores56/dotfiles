@@ -3,29 +3,20 @@
 # digest, and its state lives in a volume.
 load ../helpers
 
+unit=$dotfiles_root/desktop/.config/containers/systemd/stremio-server.container
+containerfile=$dotfiles_root/desktop/.config/containers/systemd/Containerfile
+
 # A hard Requires on the build would keep the server down whenever a rebuild
 # fails, even with a usable image still tagged locally.
-@test "the Stremio container wants, not requires, its image build" {
-    run grep -qE '^Wants=.* stremio-server-build\.service' "$dotfiles_root/desktop/.config/containers/systemd/stremio-server.container"
+@test "the Stremio quadlet wants its build, pins its image, and keeps state in a volume" {
+    run grep -qE '^Wants=.* stremio-server-build\.service' "$unit"
     assert_success
-}
-
-@test "the Stremio container has no hard build dependency" {
-    run grep -q '^Requires=' "$dotfiles_root/desktop/.config/containers/systemd/stremio-server.container"
+    run grep -q '^Requires=' "$unit"
     assert_failure
-}
-
-@test "the Stremio image copies server.js from a pinned vendor digest" {
-    run grep -q 'docker.io/stremio/server@sha256:' "$dotfiles_root/desktop/.config/containers/systemd/Containerfile"
+    run grep -q 'docker.io/stremio/server@sha256:' "$containerfile"
     assert_success
-}
-
-@test "the Stremio image asserts the ffmpeg argument rewrites" {
-    run sh -c 'grep -qF "\"-fps_mode\"," "$1" && grep -qF "\"-bsf:v\"," "$1"' sh "$dotfiles_root/desktop/.config/containers/systemd/Containerfile"
+    run sh -c 'grep -qF "\"-fps_mode\"," "$1" && grep -qF "\"-bsf:v\"," "$1"' sh "$containerfile"
     assert_success
-}
-
-@test "the Stremio unit keeps its state in a volume" {
-    run grep -qx 'Volume=stremio-state.volume:/root/.stremio-server' "$dotfiles_root/desktop/.config/containers/systemd/stremio-server.container"
+    run grep -qx 'Volume=stremio-state.volume:/root/.stremio-server' "$unit"
     assert_success
 }
