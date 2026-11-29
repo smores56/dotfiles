@@ -111,10 +111,12 @@ setup_file() {
 
 # --- base environment --------------------------------------------------------
 
-# The apply is the base-home fixture; this reads it. The link assertions cover
-# every entry shape in mise.toml (a file, a symlink-each tree, a single target
-# outside ~/.config), and the log check covers the rest: an entry whose source
-# went missing warns and exits 0.
+# The apply is the base-home fixture; this reads it. The list covers every entry
+# shape in mise.toml: a file, a symlink-each tree, a target outside ~/.config. A
+# symlink-each entry exits 0 when only part of its source matched, so a missing
+# or renamed file inside one of those trees links less silently -- asserting a
+# few members of every tree is what catches it. The log check only catches an
+# entry whose whole source went missing: those warn and still exit 0.
 @test "the base apply links the checkout, merges Claude's settings, and serves gh over https" {
     use_home base-home
     run python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["autoMemoryEnabled"])' \
@@ -124,10 +126,13 @@ setup_file() {
     assert_success
     for target in .zshenv .config/shell/env.sh .config/fish/config.fish \
         .config/fish/conf.d/20-abbreviations.fish .config/helix/config.toml \
+        .config/helix/languages.toml \
         .config/zellij/config.kdl .config/zellij/themes/ansi.kdl .config/yazi/yazi.toml \
         .config/gh/config.yml .config/sdlc/gh-dash.yml .local/bin/gh-sdlc \
         .local/share/gh/extensions/gh-sdlc/gh-sdlc .local/bin/sops-age-key \
-        .local/bin/maki .config/maki/init.lua .agents/skills/sdlc/SKILL.md \
+        .local/bin/maki .config/maki/init.lua .config/maki/mcp.toml \
+        .config/maki/plugin.toml .config/maki/permissions.toml \
+        .agents/skills/sdlc/SKILL.md \
         .claude/CLAUDE.md .claude/agents/Explore.md; do
         run links_into_repo "$h/$target"
         assert_success
@@ -172,10 +177,7 @@ setup_file() {
     done
 }
 
-# Sourcing the shared file again (a login after ~/.zshenv, a nested shell)
-# moves its entries to the front instead of adding them twice.
-# The middle PATH is what macOS path_helper leaves: system paths moved first.
-@test "the shared env loads first in zsh and bash, login or not, and re-sourcing it is idempotent" {
+@test "zsh puts the repo's paths first, login or not" {
     [ -n "$zsh_bin" ] || skip "zsh not installed"
     use_home base-home
     run --separate-stderr in_h "$zsh_bin" -c 'print -rl -- $path'
@@ -189,10 +191,23 @@ setup_file() {
     # The login zsh reaches the env through the block mise owns in ~/.zprofile.
     run grep -q 'shell/env.sh' "$h/.zprofile"
     assert_success
+}
+
+# Bash is on every machine and zsh is not, so the bash half of the env has to
+# hold with no zsh anywhere.
+@test "bash reads the shared env in both login modes" {
+    use_home base-home
     run --separate-stderr in_h TERM=dumb bash -lc 'printf %s "${PATH%%:*}:$PAGER"'
     assert_output "$h/.local/bin:bat"
     run --separate-stderr in_h TERM=dumb bash -ic 'printf %s "${PATH%%:*}:$PAGER"'
     assert_output "$h/.local/bin:bat"
+}
+
+# Sourcing the shared file again (a login after ~/.zshenv, a nested shell)
+# moves its entries to the front instead of adding them twice.
+# The middle PATH is what macOS path_helper leaves: system paths moved first.
+@test "re-sourcing the env keeps one copy of each entry, in order" {
+    use_home base-home
     run in_h sh -c \
         '. "$HOME/.config/shell/env.sh"; PATH=/usr/bin:/bin:$HOME/.local/share/mise/shims:$HOME/.local/bin; . "$HOME/.config/shell/env.sh"; printf %s "$PATH"'
     assert_output "$h/.local/bin:$h/.local/share/mise/shims:/usr/bin:/bin"
@@ -247,6 +262,11 @@ setup_file() {
     assert_success
     run test -L "$h/.config/helix/config.toml"
     assert_failure
+    # Unapply takes back the block it added and nothing else: the user's line stays.
+    run grep -q 'shell/env.sh' "$h/.zprofile"
+    assert_failure
+    run grep -qF '.docker/bin' "$h/.zprofile"
+    assert_success
     assert_no_mise_warnings
 }
 
@@ -265,6 +285,7 @@ setup_file() {
 # --- identity environment ----------------------------------------------------
 
 @test "identity links the checkout, renders the includes, and applies without SSH keys" {
+    assert_equal "$(apply_status identity-home)" 0
     use_home identity-home
     run links_into_repo "$h/.config/git/config"
     assert_success
@@ -280,6 +301,10 @@ setup_file() {
     # The work identity comes from the rendered include: the fixture home holds
     # no SSH key, which the apply must not need.
     run grep -q 'email = "smohr@blitzy.com"' "$h/.config/git/work.inc"
+    assert_success
+    # The fish identity is a rendered template too, and no other test reads it:
+    # the path the repo root var feeds has to have interpolated.
+    run grep -qF 'path dirname /srv/git/*/*/*/*/.git' "$h/.config/fish/conf.d/85-identity.fish"
     assert_success
 }
 
