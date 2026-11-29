@@ -52,11 +52,11 @@ load ../helpers
     assert_failure
 }
 
-@test "maki/pin.env pins version, target, and checksum" {
+@test "maki/pins.env pins version, target, and checksum" {
     run sh -c \
-        "grep -qE '^MAKI_VERSION=v[0-9]+\.[0-9]+\.[0-9]+\$' '$dotfiles_root/maki/pin.env' \
-            && grep -qE '^MAKI_SHA256=[0-9a-f]{64}\$' '$dotfiles_root/maki/pin.env' \
-            && grep -qE '^MAKI_TARGET=[A-Za-z0-9_-]+\$' '$dotfiles_root/maki/pin.env'"
+        "grep -qE '^MAKI_VERSION=v[0-9]+\.[0-9]+\.[0-9]+\$' '$dotfiles_root/maki/pins.env' \
+            && grep -qE '^MAKI_SHA256=[0-9a-f]{64}\$' '$dotfiles_root/maki/pins.env' \
+            && grep -qE '^MAKI_TARGET=[A-Za-z0-9_-]+\$' '$dotfiles_root/maki/pins.env'"
     assert_success
 }
 

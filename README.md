@@ -35,7 +35,7 @@ because they need a hand, a password or a token that no repository may hold:
 
 - copy the SOPS identity from another machine or the offline kit to
   `~/.config/sops/fido2-identity.txt` (or `keys.age`) **before** the bootstrap.
-  Without it `scripts/secrets.sh` says `no usable SOPS identity`, writes no
+  Without it `scripts/decrypt-secrets.sh` says `no usable SOPS identity`, writes no
   `~/.config/gh/token` and no `~/.ssh/id_smortress`, and the bootstrap still
   succeeds -- `gh` and `ssh smortress` would simply have nothing to use
 - `scripts/install-homebrew.sh` is the one step that asks for an admin password
@@ -130,7 +130,7 @@ and treat the handle file as sensitive metadata. It holds one block per key, a
 `SOPS_CONFIG` points at `~/.config/sops/sops.yaml`, the one canonical reader set
 (admin, the shared machine key, and the three YubiKeys). A repository needs no
 `.sops.yaml` of its own; a copy there is only a fallback for a shell that does
-not source the dotfiles env. `mise run sops-audit` checks every tracked
+not source the dotfiles env. `mise run check:sops` checks every tracked
 ciphertext in the known checkouts against that file.
 
 ## Rebuild a machine
@@ -232,7 +232,7 @@ MISE_ENV=work mise lock --platform macos-arm64
 The `go:` backend builds from source, so its lock entries carry the version and
 no checksum; the toolchain it builds with is the tool that does.
 
-Maki is pinned in `maki/pin.env`; bump it and re-run `scripts/install-maki.sh`.
+Maki is pinned in `maki/pins.env`; bump it and re-run `scripts/install-maki.sh`.
 
 Run the gate with `mise run check` (every suite in parallel); `mise run check:changed`
 narrows it to the suites the changed paths select, and `mise run test <suite>` runs one.

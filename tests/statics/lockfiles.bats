@@ -9,8 +9,10 @@ root = pathlib.Path(sys.argv[1])
 all_platforms = {"linux-x64", "linux-arm64", "macos-arm64"}
 os_platforms = {"linux": {"linux-x64", "linux-arm64"}, "macos": {"macos-arm64"}}
 missing = []
-for config in sorted(root.glob("config*.toml")):
-    env = config.stem.removeprefix("config").lstrip(".")
+# Each global config pairs with mise.<env>.lock; the base config and lock carry
+# no environment, and mise reads both the config.* and mise.* spellings.
+for config in sorted(set(root.glob("config*.toml")) | set(root.glob("mise*.toml"))):
+    env = config.stem.removeprefix("config").removeprefix("mise").lstrip(".")
     lock_path = root / (f"mise.{env}.lock" if env else "mise.lock")
     tools = tomllib.loads(config.read_text()).get("tools", {})
     locked = tomllib.loads(lock_path.read_text()).get("tools", {}) if lock_path.exists() else {}

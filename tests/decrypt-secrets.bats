@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
-# scripts/secrets.sh against a fake sops: one decrypt into the Maki provider
-# keys, the machine's GitHub token, and the smortress ssh key.
+# scripts/decrypt-secrets.sh against a fake sops: one decrypt into the Maki
+# provider keys, the machine's GitHub token, and the smortress ssh key.
 load helpers
 
 setup() {
@@ -72,7 +72,7 @@ secrets() {
         FAKE_PAT="$fake_pat" FAKE_WORK_PAT="$fake_work_pat" \
         FAKE_SMORTRESS_SSH_KEY="$fake_key" \
         DOTFILES_SECRETS="$cipher" \
-        sh "$dotfiles_root/scripts/secrets.sh" "$@"
+        sh "$dotfiles_root/scripts/decrypt-secrets.sh" "$@"
 }
 
 # decrypts: how many times the fake sops has run in this test.
@@ -409,5 +409,5 @@ mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
     run secrets
     assert_failure
     assert_equal "$(cat "$token" 2>/dev/null)" ghp_test
-    assert_output --partial 'mise exec -- sh scripts/secrets.sh'
+    assert_output --partial 'mise exec -- sh scripts/decrypt-secrets.sh'
 }

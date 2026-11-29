@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Install the Maki release pinned in maki/pin.env into ~/.local/libexec, off
+# Install the Maki release pinned in maki/pins.env into ~/.local/libexec, off
 # PATH, behind the ~/.local/bin/maki key wrapper. The tarball must match both
 # the pin and the release's sha256sums.txt, or nothing is installed.
 set -euo pipefail
@@ -35,12 +35,12 @@ done
 [ -n "$prefix" ] || { printf 'install-maki: no prefix: set HOME or pass --prefix\n' >&2; exit 2; }
 
 # shellcheck source=/dev/null
-. "$repo/maki/pin.env"
+. "$repo/maki/pins.env"
 
-: "${MAKI_VERSION:?pin.env must set MAKI_VERSION}"
-: "${MAKI_TARGET:?pin.env must set MAKI_TARGET}"
-: "${MAKI_SHA256:?pin.env must set MAKI_SHA256}"
-: "${MAKI_REPO:?pin.env must set MAKI_REPO}"
+: "${MAKI_VERSION:?pins.env must set MAKI_VERSION}"
+: "${MAKI_TARGET:?pins.env must set MAKI_TARGET}"
+: "${MAKI_SHA256:?pins.env must set MAKI_SHA256}"
+: "${MAKI_REPO:?pins.env must set MAKI_REPO}"
 
 case $(uname -s)-$(uname -m) in
     Linux-x86_64) ;;

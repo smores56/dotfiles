@@ -549,7 +549,7 @@ EOF
     use_home work-home
     run links_into_repo "$h/.ssh/smortress.conf"
     assert_success
-    run links_into_repo "$h/.config/shell/env.d/work.sh"
+    run links_into_repo "$h/.config/shell/env.d/30-work.sh"
     assert_success
     run links_into_repo "$h/.config/fish/conf.d/90-work.fish"
     assert_success
@@ -602,12 +602,12 @@ EOF
 @test "the work shell exports the agent socket and Apple's provider" {
     use_home work-home
     run grep -q 'SSH_AUTH_SOCK=\$HOME/.local/state/ssh/agent.sock' \
-        "$h/.config/shell/env.d/work.sh"
+        "$h/.config/shell/env.d/30-work.sh"
     assert_success
     run grep -q 'SSH_AUTH_SOCK' "$h/.config/fish/conf.d/90-work.fish"
     assert_success
     run grep -qF 'SSH_SK_PROVIDER=/usr/lib/ssh-keychain.dylib' \
-        "$h/.config/shell/env.d/work.sh"
+        "$h/.config/shell/env.d/30-work.sh"
     assert_success
     run grep -qF 'SSH_SK_PROVIDER /usr/lib/ssh-keychain.dylib' \
         "$h/.config/fish/conf.d/90-work.fish"

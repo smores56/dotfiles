@@ -48,7 +48,7 @@ if [ -z "${MISE_ENV+x}" ]; then
     # shellcheck disable=SC2016 # the inner shell expands it, under mise
     MISE_ENV=$(cd "$root" && MISE_EXEC_AUTO_INSTALL=false \
         mise exec -- sh -c 'printf %s "${MISE_ENV-}"') || {
-        log "cannot read the environment set from mise; run: mise exec -- sh scripts/secrets.sh"
+        log "cannot read the environment set from mise; run: mise exec -- sh scripts/decrypt-secrets.sh"
         exit 1
     }
 fi

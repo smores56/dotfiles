@@ -13,7 +13,7 @@ end
 if set -q shims[1]; and set -q extra[1]
     set -gx PATH $PATH[1..$shims] $extra $PATH[(math $shims + 1)..]
 end
-# Same socket as work/.config/shell/env.d/work.sh: the LaunchAgent's agent is
+# Same socket as work/.config/shell/env.d/30-work.sh: the LaunchAgent's agent is
 # what smortress's pam_rssh asks for a touch, and fish must not start without it.
 if not set -q SSH_AUTH_SOCK; and test -S "$HOME/.local/state/ssh/agent.sock"
     set -gx SSH_AUTH_SOCK "$HOME/.local/state/ssh/agent.sock"
