@@ -3,8 +3,10 @@
 My setup for three machines, managed entirely by mise: tools, dotfiles,
 desktop apps, and the bootstrap.
 
-This repository is the human-interactive environment. Machine configuration is
-`homelab-platform`, it never depends on a checkout here, and
+The human-interaction-only rule holds this repository together: it is the
+human-interactive environment, and a script or a config here is something a
+person runs or edits by hand, never something a machine depends on. Machine
+configuration is `homelab-platform`, it never depends on a checkout here, and
 [its conventions page](https://github.com/smores56/homelab-platform/blob/main/docs/conventions.md)
 is the boundary between the two.
 
