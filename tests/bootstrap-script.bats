@@ -229,3 +229,21 @@ rewrite_origin() {
     run test -e "$marker"
     assert_failure
 }
+
+# --- a root the machine layer already provisions
+
+@test "an unwritable root is refused instead of adopted" {
+    chmod 0555 "$repos"
+    run run_bootstrap "$home" "$repos" "$home/.dotfiles"
+    chmod 0755 "$repos"
+    assert_failure
+    assert_output --partial "$repos exists but is not writable"
+}
+
+@test "the refused bootstrap clones nothing into the machine's root" {
+    chmod 0555 "$repos"
+    run run_bootstrap "$home" "$repos" "$home/.dotfiles"
+    chmod 0755 "$repos"
+    run test -e "$repos/github.com"
+    assert_failure
+}
