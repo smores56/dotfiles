@@ -121,14 +121,27 @@ agent_home() {
     assert_stderr --partial 'no handle'
 }
 
-# The work Mac has no homelab-platform checkout, so the pins are unknowable
-# there and the bootstrap must not fail.
-@test "a machine without the pinned file exits 0" {
+# The work Mac has no homelab-platform checkout; macOS is the one platform that
+# skips rather than fails, because work access there is https and its handles
+# arrive with enrollment. Every Linux host must name the authority it checked.
+@test "a macOS machine without the pinned file exits 0" {
     home=$(new_home mac)
     handle "$home" 1
-    run --separate-stderr route "$home" "$BATS_TEST_TMPDIR/absent.pins"
+    run --separate-stderr route "$home" "$BATS_TEST_TMPDIR/absent.pins" \
+        PATH="$bin:/usr/bin:/bin" SSH_TEST_OS=Darwin
     assert_success
     assert_stderr --partial 'not checking'
+}
+
+@test "a Linux machine without the pinned file fails" {
+    home=$(new_home linux)
+    handle "$home" 1
+    run --separate-stderr route "$home" "$BATS_TEST_TMPDIR/absent.pins" \
+        PATH="$bin:/usr/bin:/bin" SSH_TEST_OS=Linux
+    assert_failure
+    assert_equal "$status" 2
+    assert_stderr --partial 'no pins at'
+    assert_stderr --partial 'checkout is missing or the path is wrong'
 }
 
 # A machine that never enrolled is the loader's no-op too: the password is the
@@ -292,8 +305,8 @@ agent_home() {
     home=$(new_home route)
     handle "$home" 1
     repo=$BATS_TEST_TMPDIR/repo
-    mkdir -p "$repo/image/rootfs/etc/ssh"
-    pins "$repo/image/rootfs/etc/ssh/sudo_authorized_keys" 1 >/dev/null
+    mkdir -p "$repo/bootc/server/rootfs/etc/ssh"
+    pins "$repo/bootc/server/rootfs/etc/ssh/sudo_authorized_keys" 1 >/dev/null
     run --separate-stderr route "$home" '' HOMELAB_REPO="$repo"
     assert_success
     assert_silent

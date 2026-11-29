@@ -12,8 +12,18 @@ log() { printf 'check-sudo-pins: %s\n' "$*" >&2; }
 # homelab-platform checkout through the knob the SOPS audit already uses. The
 # work Mac has none: work access there is https, and its own handles arrive
 # with enrollment.
-pins=${SUDO_PINS_FILE:-${HOMELAB_REPO:-/srv/git/github.com/smores56/homelab-platform/main}/image/rootfs/etc/ssh/sudo_authorized_keys}
-[ -f "$pins" ] || { log "no pins at $pins; not checking"; exit 0; }
+pins=${SUDO_PINS_FILE:-${HOMELAB_REPO:-/srv/git/github.com/smores56/homelab-platform/main}/bootc/server/rootfs/etc/ssh/sudo_authorized_keys}
+if [ ! -f "$pins" ]; then
+    # The work Mac has no platform checkout: work access is https, and its own
+    # handles arrive with enrollment. Every Linux host must name the authority it
+    # checked, so a missing checkout or a moved path fails instead of passing.
+    if [ "$(uname -s)" = Darwin ]; then
+        log "no pins at $pins; no platform checkout on macOS, not checking"
+        exit 0
+    fi
+    log "no pins at $pins; the platform checkout is missing or the path is wrong"
+    exit 2
+fi
 [ -r "$pins" ] || { log "cannot read $pins"; exit 2; }
 
 # Comments, blanks and the duplicate lines a re-run of the enrollment command
@@ -117,7 +127,7 @@ report_missing "$served" "$pin" "$pinned_but_unserved" || drift=1
 report_missing "$pin" "$served" "$unpinned" || drift=1
 
 [ "${drift:-0}" -eq 0 ] || {
-    log 'fix the drift: fetch the resident handles with ssh-keygen -K and rename them id_smortress_sudo_<n>, or pin/retire the key in image/rootfs/etc/ssh/sudo_authorized_keys (fetch that checkout first)'
+    log 'fix the drift: fetch the resident handles with ssh-keygen -K and rename them id_smortress_sudo_<n>, or pin/retire the key in bootc/server/rootfs/etc/ssh/sudo_authorized_keys (fetch that checkout first)'
     exit 1
 }
 exit 0
