@@ -75,6 +75,16 @@ secrets() {
         sh "$dotfiles_root/scripts/decrypt-secrets.sh" "$@"
 }
 
+# secrets_default: the same run with DOTFILES_SECRETS unset, so the script's own
+# default cipher is what it reads.
+secrets_default() {
+    env -i HOME="$home" PATH="$bin:/usr/bin:/bin" SECRETS_LOG="$log" \
+        FAKE_NEURALWATT="$fake_neuralwatt" FAKE_TINYFISH="$fake_tinyfish" \
+        FAKE_PAT="$fake_pat" FAKE_WORK_PAT="$fake_work_pat" \
+        FAKE_SMORTRESS_SSH_KEY="$fake_key" \
+        sh "$dotfiles_root/scripts/decrypt-secrets.sh" "$@"
+}
+
 # decrypts: how many times the fake sops has run in this test.
 decrypts() { grep -c '^sops$' "$log" || true; }
 
@@ -410,4 +420,13 @@ mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
     assert_failure
     assert_equal "$(cat "$token" 2>/dev/null)" ghp_test
     assert_output --partial 'mise exec -- sh scripts/decrypt-secrets.sh'
+}
+
+@test "the default cipher is the repository's secrets/dotfiles.json" {
+    run secrets_default
+    assert_success
+    run decrypts
+    assert_output 1
+    run grep -qx 'NEURALWATT_API_KEY=nw-test' "$secrets_env"
+    assert_success
 }

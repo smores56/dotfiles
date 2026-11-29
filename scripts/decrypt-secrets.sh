@@ -1,10 +1,11 @@
 #!/bin/sh
-# Decrypt sops.yaml once (one passphrase prompt) into three mode-600 files: the
-# Maki provider keys, the machine's GitHub token, and the smortress ssh key.
+# Decrypt secrets/dotfiles.json once (one passphrase prompt) into three
+# mode-600 files: the Maki provider keys, the machine's GitHub token, and the
+# smortress ssh key.
 set -eu
 
 root=$(cd -- "$(dirname -- "$0")/.." && pwd)
-cipher=${DOTFILES_SECRETS:-$root/sops.yaml}
+cipher=${DOTFILES_SECRETS:-$root/secrets/dotfiles.json}
 config=${XDG_CONFIG_HOME:-$HOME/.config}
 secrets=$config/maki/secrets.env
 token=$config/gh/token
