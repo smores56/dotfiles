@@ -6,7 +6,7 @@ set -eu
 log() { printf 'bootstrap: %s\n' "$*" >&2; }
 
 # A fresh machine's caller has neither ~/.local/bin (mise) nor the shims (gh,
-# for secrets.sh) on PATH.
+# for decrypt-secrets.sh) on PATH.
 PATH=$HOME/.local/bin:${XDG_DATA_HOME:-$HOME/.local/share}/mise/shims:$PATH
 export PATH
 
@@ -14,8 +14,8 @@ export PATH
 repo_root=$(CDPATH='' cd -- "$(dirname "$0")/.." && pwd)
 
 # mise creates ~/.ssh 0755 and copies files 0644; ssh refuses both. The key
-# itself is a sops secret, so scripts/secrets.sh owns its mode; this only holds
-# the directory and repairs a key delivered under an older mode.
+# itself is a sops secret, so scripts/decrypt-secrets.sh owns its mode; this only
+# holds the directory and repairs a key delivered under an older mode.
 tighten_ssh_dir() {
     [ -d "$HOME/.ssh" ] && chmod 700 "$HOME/.ssh"
     [ -f "$HOME/.ssh/id_smortress" ] && chmod 600 "$HOME/.ssh/id_smortress"
@@ -168,8 +168,8 @@ install_noto_color_emoji() {
 
 link_dotfiles_checkout
 tighten_ssh_dir
-sh "$(dirname "$0")/secrets.sh" \
-    || log "secrets refresh failed; run scripts/secrets.sh by hand to see why"
+sh "$(dirname "$0")/decrypt-secrets.sh" \
+    || log "secrets refresh failed; run scripts/decrypt-secrets.sh by hand to see why"
 # Before the agent: its plist and the smortress ProxyCommand both exec a wrapper.
 install_tailscale_wrappers \
     || log "the tailscaled agent and the smortress ProxyCommand have no wrapper to run"

@@ -7,6 +7,9 @@
 #        tests/tags.sh --changed [--base <ref>]
 #        ... | tests/tags.sh
 #
+# --run hands the selection to bats with the static checks instead of printing
+# it, so the gate, the hook, and CI select suites the same way.
+#
 # Rows live in tests/tags.tsv: a tag names tests/<tag>.bats, and `all` runs
 # every suite while `none` runs none. Every row a path matches counts, in any
 # order, so one path can select several suites.
@@ -16,13 +19,15 @@ root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 tab=$(printf '\t')
 base=origin/main
 changed=false
+run=false
 paths=''
 
 while [ $# -gt 0 ]; do
     case $1 in
         --changed) changed=true ;;
         --base) base=${2:?--base needs a ref}; shift ;;
-        -*) printf 'usage: %s [--changed [--base <ref>]] [<path>...]\n' "$0" >&2; exit 2 ;;
+        --run) run=true ;;
+        -*) printf 'usage: %s [--changed [--base <ref>]] [--run] [<path>...]\n' "$0" >&2; exit 2 ;;
         *) paths="$paths$1
 " ;;
     esac
@@ -99,11 +104,27 @@ while IFS= read -r path; do
     $claimed || all=true
 done <"$work"
 
-if $all; then
-    printf 'all\n'
-    exit 0
+# listing: the selection as tags.sh prints it, one suite path per line.
+listing() {
+    if $all; then
+        printf 'all\n'
+        return
+    fi
+    for tag in $tags; do
+        [ -f "$root/tests/$tag.bats" ] || continue
+        printf 'tests/%s.bats\n' "$tag"
+    done
+}
+
+if $run; then
+    set +f # the suite glob below expands
+    if $all; then
+        set -- "$root"/tests/*.bats
+    else
+        # shellcheck disable=SC2046 # one suite path per line
+        set -- $(listing)
+    fi
+    exec bats --jobs "$(nproc)" "$@" "$root"/tests/statics/*.bats
 fi
-for tag in $tags; do
-    [ -f "$root/tests/$tag.bats" ] || continue
-    printf 'tests/%s.bats\n' "$tag"
-done
+
+listing

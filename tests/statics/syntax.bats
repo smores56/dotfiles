@@ -1,6 +1,7 @@
 #!/usr/bin/env bats
 # Every shell script in the tree parses, along with the zsh, fish, and python entry points.
 load ../helpers
+load ../shell-scripts-lib
 
 # A mise shim whose version is unset is on PATH but fails at exec. Treating it
 # as installed turns one environment gap into a pile of misleading failures.
@@ -9,20 +10,6 @@ usable_shell() {  # usable_shell <shell>: print its path when it runs
     bin=$(command -v "$1" 2>/dev/null) || return 1
     "$bin" -c ':' >/dev/null 2>&1 || return 1
     printf '%s\n' "$bin"
-}
-
-shell_scripts() {
-    for script in "$dotfiles_root"/home/.config/shell/env.sh "$dotfiles_root"/work/.config/shell/env.d/*.sh \
-            "$dotfiles_root"/home/.local/bin/* "$dotfiles_root"/desktop/.local/bin/* \
-            "$dotfiles_root"/scripts/*.sh "$dotfiles_root"/tests/*.sh "$dotfiles_root"/tests/*.bash \
-            "$dotfiles_root"/.githooks/*; do
-        [ -f "$script" ] || continue
-        case $(head -n 1 "$script") in
-            *python*) ;;
-            *bash*) printf 'bash %s\n' "$script" ;;
-            *) printf 'sh %s\n' "$script" ;;
-        esac
-    done
 }
 
 @test "every shell script parses" {

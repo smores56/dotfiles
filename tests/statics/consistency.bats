@@ -33,7 +33,7 @@ load ../helpers
 }
 
 @test "the work SDLC registry is hardcoded" {
-    run grep -q 'SDLC_REPO=smohr-blitzy/sdlc' "$dotfiles_root/work/.config/shell/env.d/work.sh"
+    run grep -q 'SDLC_REPO=smohr-blitzy/sdlc' "$dotfiles_root/work/.config/shell/env.d/30-work.sh"
     assert_success
 }
 

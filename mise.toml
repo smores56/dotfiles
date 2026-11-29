@@ -61,9 +61,7 @@ run = 'bats --jobs "$(nproc)" tests/ tests/statics/'
 
 [tasks."check:changed"]
 description = "Run the suites the changed paths select against origin/main"
-run = '''selected=$(sh tests/tags.sh --changed --base origin/main) || exit 1
-if [ "$selected" = all ]; then selected=$(ls tests/*.bats); fi
-exec bats --jobs "$(nproc)" $selected tests/statics/*.bats'''
+run = 'sh tests/tags.sh --changed --base origin/main --run'
 
 # mise appends the arguments to the script as words, so the selection has to run
 # in a shell whose positional parameters are the appended ones.
@@ -88,14 +86,14 @@ run = "git config core.hooksPath .githooks"
 
 [tasks.bootstrap]
 description = "Install the pieces mise does not manage declaratively"
-depends = ["cbonsai"]
+depends = ["build:cbonsai"]
 run = "sh scripts/bootstrap-task.sh"
 
-[tasks.cbonsai]
+[tasks."build:cbonsai"]
 description = "Build the vendored cbonsai screensaver"
 run = "MISE_ENV=build mise -C . run cbonsai-build"
 
-[tasks.sops-audit]
+[tasks."check:sops"]
 description = "check the SOPS readers in the known checkouts"
 run = '''python3 scripts/sops-policy.py check --repo "$PWD"
 for repo in "${HOMELAB_REPO:-/srv/git/github.com/smores56/homelab-platform/main}" \

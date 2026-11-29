@@ -1,6 +1,6 @@
 #!/bin/sh
-# Builds the vendored cbonsai into ~/.local/bin. Runs as the `cbonsai` task, so
-# mise has already put its task-scoped tools (zig and ncurses headers) on PATH.
+# Builds the vendored cbonsai into ~/.local/bin. Runs as the `build:cbonsai` task,
+# so mise has already put its task-scoped tools (zig and ncurses headers) on PATH.
 set -eu
 
 root=$(CDPATH='' cd -- "$(dirname "$0")/.." && pwd)
