@@ -3,6 +3,11 @@
 My setup for three machines, managed entirely by mise: tools, dotfiles,
 desktop apps, and the bootstrap.
 
+This repository is the human-interactive environment. Machine configuration is
+`homelab-platform`, it never depends on a checkout here, and
+[its conventions page](https://github.com/smores56/homelab-platform/blob/main/docs/conventions.md)
+is the boundary between the two.
+
 | Machine | What it is | Environments |
 | --- | --- | --- |
 | `smortress` | Fedora CoreOS server | `identity` |
@@ -14,8 +19,10 @@ desktop apps, and the bootstrap.
 You need `curl`, `git`, `tar` and `gzip`. On macOS, also install the Command
 Line Tools and run `scripts/install-homebrew.sh` once.
 
-On a personal Linux machine, one command does everything; it asks for sudo once
-to create `/srv/git`:
+On a personal Linux machine, one command does everything. It asks for sudo once
+to create `/srv/git` when the machine layer has not: on `smortress` that path is
+the `raw/git` dataset created and owned by the image, so no prompt appears and
+the bootstrap never takes the tree over.
 
 ```sh
 curl -fsSL https://bootstrap.sammohr.dev | sh
@@ -63,7 +70,9 @@ git get owner/repo   # clone a repository (also `gc`)
 ```
 
 Personal repositories live under `/srv/git/<host>/<owner>/<repo>`, with the
-default branch at `<repo>/main` and task worktrees beside it:
+default branch at `<repo>/main` and task worktrees beside it. The root is the
+machine's on a host that provisions it, and otherwise this repository creates
+it once, owned by the invoking user:
 
 ```sh
 git -C "$repo" worktree add "$repo/<slug>" -b smores/<slug> origin/main

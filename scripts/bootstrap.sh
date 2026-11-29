@@ -53,8 +53,10 @@ if [ ! -d "$ROOT" ]; then
     command -v sudo >/dev/null 2>&1 || die "sudo is required to create $ROOT"
     sudo install -d -o "$(id -un)" -g "$(id -gn)" "$ROOT" || die "could not create $ROOT"
 elif [ ! -w "$ROOT" ]; then
-    command -v sudo >/dev/null 2>&1 || die "$ROOT is not writable and sudo is missing"
-    sudo chown "$(id -un):$(id -gn)" "$ROOT" || die "could not take ownership of $ROOT"
+    # A machine that provisions the root owns it (on smortress it is the
+    # `raw/git` dataset). Take the root over only when creating it from
+    # nothing; never adopt a tree someone else owns.
+    die "$ROOT exists but is not writable; its owner provisions it"
 fi
 
 # The refspec at clone time fills origin/* in the same pass, so main can track it.
