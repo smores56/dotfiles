@@ -135,7 +135,8 @@ off the machine:
 cp -a ~/.ssh ~/.config/sops /media/<usb>/
 ```
 
-Then install the OS ([smorespro-image](https://github.com/smores56/smorespro-image/blob/main/docs/switch.md)
+Then install the OS ([the laptop image switch
+runbook](https://github.com/smores56/homelab-platform/blob/main/hosts/laptop/switch.md)
 for the desktop), restore those two directories, and run the setup above.
 
 On a new machine or after a YubiKey reset, add that key's block and re-encrypt.
