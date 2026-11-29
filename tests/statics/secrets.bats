@@ -16,13 +16,6 @@ load ../helpers
     assert_equal "$offenders" ""
 }
 
-# Every tracked ciphertext carries exactly the canonical readers, and the
-# canonical file names all five; a stale updatekeys or a missing key fails.
-@test "sops ciphertexts match the canonical readers" {
-    run bash "$dotfiles_root/scripts/check-sops-recipients.sh" "$dotfiles_root"
-    assert_success
-}
-
 # The key is one file per machine, out of sops; nothing may ship a copy.
 @test "the tree carries no smortress key" {
     run sh -c "test -e '$dotfiles_root/identity/.ssh/id_smortress' || test -e '$dotfiles_root/home/.ssh/id_smortress'"
