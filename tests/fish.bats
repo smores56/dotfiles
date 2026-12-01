@@ -487,6 +487,7 @@ have_pickers() {
 
 @test "the work machine starts cleanly" {
     use_home work-home
+    [ -n "$zsh_bin" ] || skip "zsh not installed"
     run fi_ true
     assert_success
     assert_no_fish_noise
