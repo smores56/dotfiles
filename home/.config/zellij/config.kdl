@@ -18,9 +18,9 @@ ui {
     }
 }
 
-// The standalone `zellij terminal` window, matching kitty. Its palette comes
-// from themes/ansi.kdl's terminal_colors; `background` overrides the ansi
-// theme's index-0 bar fill, which kitty sessions keep painting over #232136.
+// The standalone `zellij terminal` window. Its palette comes from
+// themes/ansi.kdl's terminal_colors; `background` overrides the ansi theme's
+// index-0 bar fill, which sessions in another terminal keep over #232136.
 terminal {
     font "Google Sans Code"
     opacity 0.95

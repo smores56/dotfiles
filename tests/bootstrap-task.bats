@@ -359,6 +359,19 @@ setup_file() {
     assert_equal "$(apply_status work-home)" 0
 }
 
+# The setup screen's permanent copy is not a dotfile: the bootstrap task owns it.
+@test "the bootstrap removes the zellij copy and the Linux mise install" {
+    run grep -qF 'remove_zellij_copy()' "$dotfiles_root/scripts/bootstrap-task.sh"
+    assert_success
+    run grep -qF '[ ! -L "$f" ]' "$dotfiles_root/scripts/bootstrap-task.sh"
+    assert_success
+    run grep -qF 'mise uninstall aqua:zellij-org/zellij --all' \
+        "$dotfiles_root/scripts/bootstrap-task.sh"
+    assert_success
+    run grep -qF 'remove_mise_zellij()' "$dotfiles_root/scripts/bootstrap-task.sh"
+    assert_success
+}
+
 # The emoji fallback is a download, not a dotfile: the bootstrap task owns it.
 @test "desktop links what the platform uses and the bootstrap pins Noto Color Emoji" {
     use_home desktop-home
@@ -374,7 +387,7 @@ setup_file() {
         assert_success
         run test -f "$h/Library/Fonts/GoogleSansCode-Italic-MONO-VF.ttf"
         assert_success
-        run links_into_repo "$h/.config/kitty/macos.conf"
+        run links_into_repo "$h/.config/zellij/config.kdl"
         assert_success
         run test -e "$h/.local/bin/wallpapers"
         assert_failure
@@ -385,7 +398,7 @@ setup_file() {
     else
         run links_into_repo "$h/.local/bin/wallpapers"
         assert_success
-        run links_into_repo "$h/.config/kitty/kitty.conf"
+        run test -f "$h/.local/share/applications/dev.zellij.Zellij.desktop"
         assert_success
         run test -f "$h/.config/mimeapps.list"
         assert_success

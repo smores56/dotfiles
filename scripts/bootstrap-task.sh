@@ -22,6 +22,26 @@ tighten_ssh_dir() {
     return 0
 }
 
+# The setup screen's "Copy Zellij to a Permanent Folder" leaves a regular file
+# in ~/.local/bin. The image owns /usr/bin/zellij on Linux and mise does on
+# macOS, so a copy only shadows them; keep it when neither exists, and never
+# remove a symlink (mise's shim or the dotfiles checkout own those).
+remove_zellij_copy() {
+    f=$HOME/.local/bin/zellij
+    [ -f "$f" ] && [ ! -L "$f" ] || return 0
+    [ -x /usr/bin/zellij ] || [ -d "$HOME/Applications/Zellij.app" ] || return 0
+    rm -f "$f"
+    log "removed the setup screen's zellij copy from ~/.local/bin"
+}
+
+# The global config pins zellij for macOS only; on Linux the image binary is
+# the terminal. Drop the install and its shim so neither shadows /usr/bin.
+remove_mise_zellij() {
+    [ "$(uname -s)" = Linux ] && [ -x /usr/bin/zellij ] || return 0
+    mise uninstall aqua:zellij-org/zellij --all >/dev/null 2>&1 || return 0
+    mise reshim >/dev/null 2>&1 || true
+}
+
 # mise resolves a tool version from the invocation cwd upward, so a shim works
 # only inside this checkout with MISE_ENV=work set. launchd runs at `/` and ssh
 # runs a ProxyCommand outside any checkout, so neither can use one: these
@@ -168,6 +188,8 @@ install_noto_color_emoji() {
 
 link_dotfiles_checkout
 tighten_ssh_dir
+remove_zellij_copy || log "could not remove the setup screen's zellij copy"
+remove_mise_zellij || log "could not drop the Linux mise zellij install"
 sh "$(dirname "$0")/decrypt-secrets.sh" \
     || log "secrets refresh failed; run scripts/decrypt-secrets.sh by hand to see why"
 # Before the agent: its plist and the smortress ProxyCommand both exec a wrapper.

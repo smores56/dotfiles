@@ -6,7 +6,6 @@
 # Quadlet units: the Stremio server builds its image from the Containerfile in
 # the same directory, so the server and its GPU passthrough survive a reinstall.
 "~/.config/containers/systemd" = { source = "desktop/.config/containers/systemd", mode = "symlink-each", variants = [{ os = "linux" }] }
-"~/.config/kitty" = { source = "desktop/.config/kitty", mode = "symlink-each" }
 "~/.config/fish/conf.d/80-desktop.fish" = { source = "desktop/.config/fish/conf.d/80-desktop.fish", variants = [{ os = "linux" }] }
 "~/.config/mimeapps.list" = { source = "desktop/.config/mimeapps.list", mode = "copy", variants = [{ os = "linux" }] }
 "~/.config/niri" = { source = "desktop/.config/niri", mode = "symlink-each", variants = [{ os = "linux" }] }
@@ -60,9 +59,4 @@ bundled=$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' \
     "$bundle/Contents/Info.plist" 2>/dev/null || true)
 if [ -z "$current" ] || [ "$bundled" != "$current" ]; then
     "$bin" setup --install-desktop-entry
-    # The install leaves a permanent copy in ~/.local/bin; the mise tool stays
-    # the one source of truth, so remove a regular-file copy and leave a link.
-    if [ -f "$HOME/.local/bin/zellij" ] && [ ! -L "$HOME/.local/bin/zellij" ]; then
-        rm -f "$HOME/.local/bin/zellij"
-    fi
 fi'''

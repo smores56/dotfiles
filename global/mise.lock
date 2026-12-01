@@ -390,18 +390,6 @@ version = "0.46.1"
 backend = "aqua:zellij-org/zellij"
 specifiers = ["0.46.1"]
 
-[tools."aqua:zellij-org/zellij"."platforms.linux-arm64"]
-checksum = "sha256:f2ff1bc9dddda79d7c019dfb17f95b3c8a180b1fb2011ee339c6882711ae9bbd"
-checksum_source = "mise-versions"
-url = "https://github.com/zellij-org/zellij/releases/download/v0.46.1/zellij-aarch64-unknown-linux-gnu.tar.gz"
-url_api = "https://api.github.com/repos/zellij-org/zellij/releases/assets/786102743"
-
-[tools."aqua:zellij-org/zellij"."platforms.linux-x64"]
-checksum = "sha256:5bbfb977f383b78e9c3cc9342511f9a84d05f2283fb53f158737dcea2d59e2a6"
-checksum_source = "mise-versions"
-url = "https://github.com/zellij-org/zellij/releases/download/v0.46.1/zellij-x86_64-unknown-linux-gnu.tar.gz"
-url_api = "https://api.github.com/repos/zellij-org/zellij/releases/assets/786116478"
-
 [tools."aqua:zellij-org/zellij"."platforms.macos-arm64"]
 checksum = "sha256:97ace8e179b98576debd963870424cf208e1ef4fc9bd6180e3c73ff1d798087d"
 checksum_source = "mise-versions"

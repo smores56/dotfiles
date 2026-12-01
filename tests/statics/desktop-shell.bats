@@ -1,16 +1,9 @@
 #!/usr/bin/env bats
-# Every flatpak id is reverse-DNS, kitty and zellij start fish, the layouts hold, and no config calls exec().
+# Every flatpak id is reverse-DNS, zellij starts fish, the layouts hold, and no config calls exec().
 load ../helpers
 
-@test "the terminal, the multiplexer and the screensaver agree on fish" {
-    for kitty_conf in "$dotfiles_root"/desktop/.config/kitty/linux.conf \
-        "$dotfiles_root"/desktop/.config/kitty/macos.conf; do
-        run grep -qxF 'shell ${HOME}/.local/share/mise/shims/fish' "$kitty_conf"
-        assert_success
-    done
+@test "the multiplexer and the screensaver agree on fish" {
     run grep -qx 'default_shell "fish"' "$dotfiles_root/home/.config/zellij/config.kdl"
-    assert_success
-    run test -f "$dotfiles_root/home/.terminfo/x/xterm-kitty"
     assert_success
     run grep -qE '^[[:space:]]*pane size=120 focus=true$' \
         "$dotfiles_root/home/.config/zellij/layouts/focus.kdl"

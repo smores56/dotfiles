@@ -55,7 +55,6 @@ absent() { [ ! -e "$1" ] || fail "$1 should not exist"; }
 
 link "$HOME/.config/fish/config.fish"
 link "$HOME/.config/helix/config.toml"
-link "$HOME/.config/kitty/kitty.conf"
 present "$HOME/.config/mimeapps.list"
 present "$HOME/.local/share/applications/dev.zellij.Zellij.desktop"
 link "$HOME/.claude/CLAUDE.md"
@@ -72,7 +71,6 @@ esac
 
 case $(uname -s) in
     Linux)
-        link "$HOME/.terminfo/x/xterm-kitty"
         grep -q 'shell/env.sh' "$HOME/.bash_profile" \
             || fail "a bash login does not read the shared env"
         grep -q 'shell/env.sh' "$HOME/.bashrc" \
@@ -87,7 +85,7 @@ case $(uname -s) in
         ;;
 esac
 
-# kitty and zellij start fish through its shim, from the lockfile. This lane
+# zellij starts fish through its shim, from the lockfile. This lane
 # clones the plugins for real, so it is also where the plugins' own behaviour is
 # checked: tests/fish.bats runs on staged fixtures and never loads them.
 fish=$HOME/.local/share/mise/shims/fish

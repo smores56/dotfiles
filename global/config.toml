@@ -34,7 +34,7 @@ shellcheck = "0.11.0"
 "aqua:junegunn/fzf" = "0.75.0"
 "aqua:helix-editor/helix" = "25.07.1"
 "aqua:jesseduffield/lazygit" = "0.66.3"
-"aqua:zellij-org/zellij" = "0.46.1"
+"aqua:zellij-org/zellij" = { version = "0.46.1", os = ["macos"] }
 "aqua:sxyazi/yazi" = "26.9.1"
 "aqua:ajeetdsouza/zoxide" = "0.10.0"
 "aqua:dandavison/delta" = "0.20.1"
