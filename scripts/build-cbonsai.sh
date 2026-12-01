@@ -1,6 +1,8 @@
 #!/bin/sh
 # Builds the vendored cbonsai into ~/.local/bin. Runs as the `build:cbonsai` task,
 # so mise has already put its task-scoped tools (zig and ncurses headers) on PATH.
+# macOS compiles with the Command Line Tools cc instead: zig 0.17.1's Mach-O
+# linker corrupts the heap on macOS 27 and libmalloc traps most links.
 set -eu
 
 root=$(CDPATH='' cd -- "$(dirname "$0")/.." && pwd)
@@ -11,7 +13,16 @@ version=1.4.2
 log() { printf 'cbonsai-build: %s\n' "$*" >&2; }
 die() { log "$*"; exit 1; }
 
-command -v zig >/dev/null 2>&1 || die "zig is not on PATH; run this through mise"
+case $(uname -s) in
+Darwin)
+    compiler=cc
+    command -v cc >/dev/null 2>&1 || die "cc is not on PATH; install the Command Line Tools"
+    ;;
+*)
+    compiler="zig cc"
+    command -v zig >/dev/null 2>&1 || die "zig is not on PATH; run this through mise"
+    ;;
+esac
 command -v ncursesw6-config >/dev/null 2>&1 || die "ncurses headers are not on PATH; run this through mise"
 
 # The conda ncurses package installs its config script into $prefix/.mise-bins.
@@ -23,8 +34,8 @@ trap 'rm -f "$tmp"' EXIT HUP INT TERM
 
 flags="-O2 -Wall -Wextra -Wshadow -Wpointer-arith -Wcast-qual -pedantic -D_GNU_SOURCE -DNCURSES_WIDECHAR"
 build() {
-    # shellcheck disable=SC2086 # flags is a deliberate word list
-    zig cc $flags \
+    # shellcheck disable=SC2086 # compiler and flags are deliberate word lists
+    $compiler $flags \
         -I"$prefix/include/ncursesw" -I"$prefix/include" \
         "$source" "$@" -o "$tmp"
 }
