@@ -100,8 +100,9 @@ imports too.
 
 Git commits as `Sam Mohr <sam@sammohr.dev>` on personal checkouts and
 `<smohr@blitzy.com>` on work ones; the work Mac is work everywhere. Each
-machine has one GitHub token, exported as `GH_TOKEN` and used by git over
-https.
+machine has one GitHub token, used by git over https through `gh`: on personal
+machines it is `~/.config/gh/token`, exported as `GH_TOKEN`; on the work Mac it
+is set by hand with `gh auth login` and never comes from the cipher.
 
 ## Secrets
 
@@ -113,7 +114,6 @@ files that only their one consumer reads.
 | --- | --- | --- |
 | `NEURALWATT_API_KEY`, `TINYFISH_API_KEY` | from Bitwarden | `~/.config/maki/secrets.env`, for Maki only |
 | `GITHUB_PERSONAL_PAT` | fine-grained: Contents read/write on my repos, Issues read/write on `smores56/sdlc` | `~/.config/gh/token` on personal machines |
-| `GITHUB_WORK_PAT` | `smohr-blitzy` classic, `repo` scope, at most 366 days (fine-grained can't reach both work orgs) | `~/.config/gh/token` on the work Mac |
 | `SMORTRESS_SSH_KEY` | one ed25519 private key for `ssh smortress`; revoking a laptop is a tailnet change, rotating the key one sops edit | `~/.ssh/id_smortress`, mode 600 |
 
 `NEURALWATT_API_KEY`, `TINYFISH_API_KEY` and `SMORTRESS_SSH_KEY` are required:

@@ -159,14 +159,41 @@ mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
     assert_equal "$(decrypts)" 2
 }
 
-@test "a work machine gets only the work PAT, even with an unchanged file" {
-    run secrets
-    assert_success
+# The work token is set by hand (gh auth login or the token file), never from the
+# cipher, even one that still carries GITHUB_WORK_PAT.
+@test "a work machine writes no token" {
     mise_env=desktop,work
     run secrets
     assert_success
-    assert_equal "$(cat "$token" 2>/dev/null)" ghp_work
-    assert_equal "$(decrypts)" 2
+    refute [ -e "$token" ]
+}
+
+@test "a work machine keeps a token set by hand" {
+    mkdir -p "$(dirname "$token")"
+    printf 'ghp_hand\n' >"$token"
+    mise_env=desktop,work
+    run secrets
+    assert_success
+    assert_equal "$(cat "$token")" ghp_hand
+}
+
+@test "--prune on a work machine keeps a token set by hand" {
+    mkdir -p "$(dirname "$token")"
+    printf 'ghp_hand\n' >"$token"
+    mise_env=work
+    run secrets --prune
+    assert_success
+    assert_equal "$(cat "$token")" ghp_hand
+}
+
+@test "switching to work leaves the token alone" {
+    run secrets
+    assert_success
+    printf 'ghp_hand\n' >"$token"
+    mise_env=desktop,work
+    run secrets
+    assert_success
+    assert_equal "$(cat "$token")" ghp_hand
 }
 
 @test "a work machine skips the second decrypt" {
@@ -234,14 +261,14 @@ mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
     assert_equal "$(decrypts)" "$before"
 }
 
-@test "switching to work picks up the work PAT despite the empty personal one" {
-    fake_pat=
-    run secrets
-    assert_success
+@test "switching back from work writes the personal PAT" {
     mise_env=work
     run secrets
     assert_success
-    assert_equal "$(cat "$token" 2>/dev/null)" ghp_work
+    mise_env=
+    run secrets
+    assert_success
+    assert_equal "$(cat "$token" 2>/dev/null)" ghp_test
 }
 
 # --- the smortress ssh key
@@ -379,12 +406,12 @@ mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
 # A hand run outside mise has no MISE_ENV; the set must come from mise, or a work
 # machine silently gets the personal PAT.
 
-@test "a hand run on a work machine gets the work PAT" {
+@test "a hand run on a work machine writes no token" {
     by_hand=1
     fake_mise_env=desktop,work
     run secrets
     assert_success
-    assert_equal "$(cat "$token" 2>/dev/null)" ghp_work
+    refute [ -e "$token" ]
 }
 
 @test "a hand run asks mise for the environment set" {

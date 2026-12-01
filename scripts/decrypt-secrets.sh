@@ -1,7 +1,7 @@
 #!/bin/sh
 # Decrypt secrets/dotfiles.json once (one passphrase prompt) into three
-# mode-600 files: the Maki provider keys, the machine's GitHub token, and the
-# smortress ssh key.
+# mode-600 files: the Maki provider keys, a personal machine's GitHub token, and
+# the smortress ssh key. A work machine's token is set by hand and never touched.
 set -eu
 
 root=$(cd -- "$(dirname -- "$0")/.." && pwd)
@@ -55,7 +55,7 @@ if [ -z "${MISE_ENV+x}" ]; then
 fi
 
 case ",${MISE_ENV-}," in
-    *,work,*) pat_name=GITHUB_WORK_PAT ;;
+    *,work,*) pat_name= ;;
     *) pat_name=GITHUB_PERSONAL_PAT ;;
 esac
 
@@ -78,6 +78,7 @@ if ! $prune && [ "$want" = "$have" ] && [ -s "$secrets" ]; then
     chmod 600 "$secrets"
     token_ok=no
     case $token_marker in
+        hand) [ -z "$pat_name" ] && token_ok=yes ;;
         "$pat_name:none") token_ok=yes ;;
         "$pat_name") [ -s "$token" ] && { chmod 600 "$token"; token_ok=yes; } ;;
     esac
@@ -114,7 +115,8 @@ tinyfish=$(value_of TINYFISH_API_KEY)
 # sops writes a multi-line dotenv value on one double-quoted line with \n
 # escapes; ssh needs the real newlines back.
 ssh_key_value=$(printf '%b' "$(value_of SMORTRESS_SSH_KEY)")
-pat=$(value_of "$pat_name")
+pat=
+[ -z "$pat_name" ] || pat=$(value_of "$pat_name")
 
 if [ -z "$neuralwatt" ] || [ -z "$tinyfish" ] || [ -z "$ssh_key_value" ]; then
     log "$cipher needs NEURALWATT_API_KEY, TINYFISH_API_KEY and SMORTRESS_SSH_KEY; leaving the secrets alone"
@@ -136,7 +138,9 @@ write_private "$ssh_key" "$ssh_key_value"
 ssh_key_marker=yes
 
 token_marker=$pat_name:none
-if [ -n "$pat" ]; then
+if [ -z "$pat_name" ]; then
+    token_marker=hand
+elif [ -n "$pat" ]; then
     write_private "$token" "$pat"
     token_marker=$pat_name
 elif $prune; then
