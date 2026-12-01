@@ -32,8 +32,6 @@
 "flatpak-user:com.valvesoftware.Steam" = { version = "latest", os = ["linux"] }
 "flatpak-user:com.bitwarden.desktop" = { version = "latest", os = ["linux"] }
 "flatpak-user:com.tutanota.Tutanota" = { version = "latest", os = ["linux"] }
-# Linux has kitty from the image. mise refuses the group-writable /Applications.
-"brew-cask:kitty" = { version = "latest", os = ["macos"], appdir = "~/Applications" }
 
 [bootstrap.hooks.pre-packages]
 description = "add the user Flathub remote"
@@ -46,4 +44,24 @@ description = "refresh the font cache"
 run = '''if [ "$(uname -s)" = Linux ] && [ -d "$HOME/.local/share/fonts" ] \
         && command -v fc-cache >/dev/null 2>&1; then
     fc-cache -f >/dev/null 2>&1 || true
+fi'''
+
+# Zellij.app embeds a copy of the binary, so a mise upgrade leaves the window
+# on the old one. Probe the mise-installed binary, never PATH: the setup
+# screen's ~/.local/bin copy would shadow it and freeze the app at one version.
+[bootstrap.hooks.post-tools]
+description = "install or refresh Zellij.app after a zellij upgrade"
+run = '''[ "$(uname -s)" = Darwin ] || exit 0
+bin=$(mise which zellij 2>/dev/null) || exit 0
+current=$("$bin" --version 2>/dev/null | awk '{print $2}')
+bundle=$HOME/Applications/Zellij.app
+bundled=$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' \
+    "$bundle/Contents/Info.plist" 2>/dev/null || true)
+if [ -z "$current" ] || [ "$bundled" != "$current" ]; then
+    "$bin" setup --install-desktop-entry
+    # The install leaves a permanent copy in ~/.local/bin; the mise tool stays
+    # the one source of truth, so remove a regular-file copy and leave a link.
+    if [ -f "$HOME/.local/bin/zellij" ] && [ ! -L "$HOME/.local/bin/zellij" ]; then
+        rm -f "$HOME/.local/bin/zellij"
+    fi
 fi'''
