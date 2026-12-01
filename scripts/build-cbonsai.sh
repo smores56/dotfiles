@@ -63,8 +63,9 @@ Darwin)
     ;;
 esac
 
-TERM=xterm-256color "$tmp" -p -L 4 >/dev/null 2>&1 || die "the built binary does not render"
+# zig's linker writes into the existing file, keeping mktemp's 0600.
 chmod 0755 "$tmp"
+TERM=xterm-256color "$tmp" -p -L 4 >/dev/null 2>&1 || die "the built binary does not render"
 mv -f "$tmp" "$destdir/cbonsai"
 trap - EXIT HUP INT TERM
 log "installed $destdir/cbonsai ($version)"

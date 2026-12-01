@@ -26,3 +26,4 @@ wallpapers	desktop/.local/bin/wallpapers
 gh-sdlc	home/.local/bin/gh-sdlc home/.config/sdlc/*
 sdlc	sdlc/*
 bootstrap-task	mise.toml mise.*.toml mise.*.lock global/* desktop/* identity/* work/* scripts/bootstrap-task.sh scripts/ssh-agent-serve.sh scripts/install-*.sh home/.claude* home/.local/bin/*
+build-cbonsai	scripts/build-cbonsai.sh mise.build.toml mise.build.lock vendor/cbonsai/*

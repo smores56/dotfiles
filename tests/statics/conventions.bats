@@ -22,7 +22,7 @@ declare -gA suite_of=(
     [install-mise.sh]=bootstrap-task
     [ssh-agent-serve.sh]=bootstrap-task
 )
-no_suite='build-cbonsai.sh install-bats-libs.sh install-homebrew.sh'
+no_suite='install-bats-libs.sh install-homebrew.sh'
 
 # Every file in the tree, or about to be, that sh or bash runs: a .sh or .bash
 # name, or a shell shebang.
