@@ -205,7 +205,7 @@ A few things are set once per host, outside the repository:
   and warn on each); loading asks for no touch, and the touch happens at the
   next `sudo`
 - smortress authorizes root only for the keys pinned in homelab-platform's
-  `image/rootfs/etc/ssh/sudo_authorized_keys`, and the bootstrap's
+  `hosts/server/rootfs/etc/ssh/sudo_authorized_keys`, and the bootstrap's
   `scripts/check-sudo-pins.sh` compares them with this machine's handles and
   with what its agent holds. A handle the image does not pin authenticates
   nothing, and a pin no handle answers leaves a retired key authorized, so

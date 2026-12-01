@@ -305,8 +305,8 @@ agent_home() {
     home=$(new_home route)
     handle "$home" 1
     repo=$BATS_TEST_TMPDIR/repo
-    mkdir -p "$repo/bootc/server/rootfs/etc/ssh"
-    pins "$repo/bootc/server/rootfs/etc/ssh/sudo_authorized_keys" 1 >/dev/null
+    mkdir -p "$repo/hosts/server/rootfs/etc/ssh"
+    pins "$repo/hosts/server/rootfs/etc/ssh/sudo_authorized_keys" 1 >/dev/null
     run --separate-stderr route "$home" '' HOMELAB_REPO="$repo"
     assert_success
     assert_silent
