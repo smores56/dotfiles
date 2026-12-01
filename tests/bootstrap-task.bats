@@ -397,6 +397,10 @@ setup_file() {
         assert_success
         run grep -qF -- '-a %h/.local/state/ssh/agent.sock' "$h/.config/systemd/user/ssh-agent.service"
         assert_success
+        # A socket file outlives the boot that made it, and ssh-agent will not
+        # bind over one: without the cleanup every start after a reboot fails.
+        run grep -qF 'rm -f %h/.local/state/ssh/agent.sock' "$h/.config/systemd/user/ssh-agent.service"
+        assert_success
         # A resident handle loads without a touch, so the agent can come up
         # holding the credentials: without this every reboot leaves it empty and
         # every sudo afterwards is a password prompt.
