@@ -10,6 +10,7 @@
 "~/.config/fish/conf.d/80-desktop.fish" = { source = "desktop/.config/fish/conf.d/80-desktop.fish", variants = [{ os = "linux" }] }
 "~/.config/mimeapps.list" = { source = "desktop/.config/mimeapps.list", mode = "copy", variants = [{ os = "linux" }] }
 "~/.config/niri" = { source = "desktop/.config/niri", mode = "symlink-each", variants = [{ os = "linux" }] }
+"~/.local/share/applications/dev.zellij.Zellij.desktop" = { source = "desktop/.local/share/applications/dev.zellij.Zellij.desktop", mode = "copy", variants = [{ os = "linux" }] }
 "~/.config/noctalia" = { source = "desktop/.config/noctalia", mode = "symlink-each", variants = [{ os = "linux" }] }
 # Google Sans Code v7.001 (googlefonts/googlesans-code, GoogleSansCode-v7.001.zip
 # sha256 eebba2a438882396e8530cad6d6cb80182b0afb6e9e0ad07b7340359a53ba2e9),

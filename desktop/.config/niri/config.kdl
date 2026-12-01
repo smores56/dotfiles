@@ -91,7 +91,7 @@ binds {
     Mod+Alt+S hotkey-overlay-title=null { spawn-sh "pkill orca || exec orca"; }
 
     // Applications.
-    Mod+T hotkey-overlay-title="Open a Terminal: kitty" { spawn "kitty"; }
+    Mod+T hotkey-overlay-title="Open a Terminal: Zellij" { spawn "zellij" "terminal" "-c" "main"; }
     Mod+B hotkey-overlay-title="Open the Browser: Brave Origin" { spawn "brave-origin"; }
     Mod+D hotkey-overlay-title="Open the Files: Dolphin" { spawn "dolphin"; }
 

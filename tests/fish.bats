@@ -324,7 +324,7 @@ exp_() { # exp_ <name>: an abbreviation's expansion, or nothing
     run --separate-stderr exp_ m
     assert_output 'mkdir -p'
     run --separate-stderr exp_ t
-    assert_output 'zellij a -c main'
+    assert_output ''
     run --separate-stderr exp_ a
     assert_output maki
     run --separate-stderr exp_ s

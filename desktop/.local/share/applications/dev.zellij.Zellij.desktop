@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=Zellij
+GenericName=Terminal
+Comment=Terminal workspace
+Exec=zellij terminal -c main
+TryExec=zellij
+Icon=utilities-terminal
+Terminal=false
+StartupNotify=true
+StartupWMClass=dev.zellij.Zellij
+Categories=System;TerminalEmulator;
+MimeType=application/x-terminal-emulator;x-scheme-handler/terminal;
+X-TerminalArgExec=-e

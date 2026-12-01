@@ -7,7 +7,6 @@ abbr -a f yazi
 abbr -a g lazygit
 abbr -a l eza --icons --group-directories-first -lh
 abbr -a m mkdir -p
-abbr -a t zellij a -c main
 abbr -a a maki
 abbr -a s 'sdlc pick'
 abbr -a sv screensavers
