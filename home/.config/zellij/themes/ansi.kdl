@@ -131,5 +131,25 @@ themes {
             player_9 0
             player_10 0
         }
+        // Read only by the standalone `zellij terminal` window; inside kitty
+        // the sixteen come from kitty's own Rose Pine Moon palette.
+        terminal_colors {
+            black "#393552"
+            red "#eb6f92"
+            green "#3e8fb0"
+            yellow "#f6c177"
+            blue "#9ccfd8"
+            magenta "#c4a7e7"
+            cyan "#ea9a97"
+            white "#e0def4"
+            bright_black "#6e6a86"
+            bright_red "#eb6f92"
+            bright_green "#3e8fb0"
+            bright_yellow "#f6c177"
+            bright_blue "#9ccfd8"
+            bright_magenta "#c4a7e7"
+            bright_cyan "#ea9a97"
+            bright_white "#e0def4"
+        }
     }
 }
