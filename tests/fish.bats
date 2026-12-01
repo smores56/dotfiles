@@ -342,7 +342,7 @@ exp_() { # exp_ <name>: an abbreviation's expansion, or nothing
     run --separate-stderr exp_ sm
     assert_output 'ssh smortress -t fish'
     run --separate-stderr exp_ sn
-    assert_output 'ssh -t root@smoresnet bash -lc fish'
+    assert_output 'ssh root@smoresnet -t fish'
 }
 
 @test "copy and paste are fish's clipboard functions, and ct empties the trash where gtrash exists" {
@@ -431,7 +431,7 @@ have_pickers() {
     run --separate-stderr exp_ sm
     assert_output 'ssh smortress -t fish'
     run --separate-stderr exp_ sn
-    assert_output 'ssh -t root@smoresnet bash -lc fish'
+    assert_output 'ssh root@smoresnet -t fish'
 }
 
 @test "the employer shell shapes hold: the toolchains follow the mise shims, newest node first" {
