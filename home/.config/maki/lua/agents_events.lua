@@ -9,6 +9,7 @@
 local WATCH = "agents-watch"
 local DEBOUNCE_MS = 700
 local RESTART_MS = 10000
+local MAX_PENDING = 20
 
 local running = false
 local pending = {}
@@ -20,14 +21,26 @@ local function flush(wake)
   if #pending == 0 then return end
   local text = table.concat(pending, "\n")
   local first = text:match("[^\n]+") or text
-  pending = {}
+  -- notify has no focused-session default, unlike prompt; name it every time.
+  local session = maki.session.current()
+  if not session then
+    maki.log.warn("agents_events: notify: no live session")
+    return
+  end
   local ok, err = maki.session.notify(text, {
+    session = session,
     wake = wake,
     display = "agents: " .. first,
   })
-  if not ok then
-    maki.log.warn("agents_events: notify: " .. tostring(err))
+  if ok then
+    pending = {}
+    return
   end
+  -- Keep the batch for the next flush, but never let a wedged notify grow it.
+  while #pending > MAX_PENDING do
+    table.remove(pending, 1)
+  end
+  maki.log.warn("agents_events: notify: " .. tostring(err))
 end
 
 local function enqueue(line)
