@@ -304,12 +304,15 @@ def shortstat(base, head, worktree):
     files = insertions = deletions = 0
     if numbers.returncode == 0:
         for line in numbers.stdout.splitlines():
+            # numstat columns are additions, deletions, path; binaries are "-".
             parts = line.split("\t")
-            if len(parts) != 3 or parts[0] == "-":
+            if len(parts) != 3:
                 continue
             files += 1
-            insertions += int(parts[1])
-            deletions += int(parts[2])
+            if parts[0] == "-" or parts[1] == "-":
+                continue
+            insertions += int(parts[0])
+            deletions += int(parts[1])
     return {"base": base, "head": head, "files": files, "insertions": insertions, "deletions": deletions, "shortstat": stat}
 
 

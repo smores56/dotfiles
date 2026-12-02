@@ -260,3 +260,23 @@ CHILD
     run grep -q 'blocked' <<<"$report"
     assert_success
 }
+
+@test "collect counts the committed diff" {
+    start_thing
+    assert_success
+    cat >"$BATS_TEST_TMPDIR/child" <<'CHILD'
+#!/bin/sh
+printf 'done\n' >FOO.txt
+git add FOO.txt
+git commit -q -m "feat: add FOO"
+printf '%s\n' '{"result":"added it","num_turns":2,"total_cost_usd":0}'
+CHILD
+    chmod +x "$BATS_TEST_TMPDIR/child"
+    run "$agent" exec --task-dir "$run_dir/tasks/thing" --child "$BATS_TEST_TMPDIR/child"
+    assert_success
+
+    run "$agent" collect --task-dir "$run_dir/tasks/thing"
+    assert_success
+    run python3 -c 'import json,sys; d=json.load(open(sys.argv[1]))["diff"]; assert (d["files"], d["insertions"], d["deletions"]) == (1, 1, 0), d' "$run_dir/tasks/thing/verdict.json"
+    assert_success
+}
