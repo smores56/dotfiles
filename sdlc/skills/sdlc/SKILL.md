@@ -18,9 +18,9 @@ trivially obvious.
 
 In `pr`-flow repos, never write to the personal registry (`smores56/sdlc`):
 run the same phases in the conversation, the human approves design and plan
-in chat, and the work lands as a PR. AGENTS.md owns the `smores.flow`,
-clone, worktree, branch, and commit rules; this skill adds only the
-design/plan/gate layer.
+in chat, and the work lands as a PR. AGENTS.md owns the landing rule (by
+repo category), clone, worktree, branch, and commit rules; this skill adds
+only the design/plan/gate layer.
 
 ## Lifecycle
 
