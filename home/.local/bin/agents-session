@@ -1,0 +1,12 @@
+#!/bin/sh
+# Keep the agents session alive with a pty client. The first pane is the stable
+# maki orchestrator; attach --create runs it only when the session is new, so an
+# existing session is merely attached and its conversation is never duplicated.
+set -u
+
+zellij=${ZELLIJ_BIN:-$(command -v zellij || true)}
+[ -n "$zellij" ] || zellij=$HOME/Applications/Zellij.app/Contents/MacOS/zellij
+[ -x "$zellij" ] || { printf 'agents-session: zellij not found\n' >&2; exit 127; }
+command -v socat >/dev/null 2>&1 || { printf 'agents-session: socat not found\n' >&2; exit 127; }
+
+exec socat EXEC:"$zellij attach --create agents -- $HOME/.local/bin/agents-orchestrator",pty,raw,echo=0 /dev/null

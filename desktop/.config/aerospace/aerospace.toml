@@ -44,6 +44,7 @@ outer.bottom = [{ monitor.built-in = 6 }, 12]
 [mode.main.binding]
 # Apps
 cmd-ctrl-t = 'exec-and-forget "$HOME/Applications/Zellij.app/Contents/MacOS/zellij" terminal -c main'
+cmd-ctrl-a = 'exec-and-forget "$HOME/.local/bin/agents-attach"'
 cmd-ctrl-b = "exec-and-forget /usr/bin/open -b com.brave.Browser"
 cmd-q = "close --quit-if-last-window"
 # Lock the screen; fall back to display sleep if System Events is slow.

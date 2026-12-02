@@ -1,0 +1,18 @@
+#!/bin/sh
+# The stable maki conversation that runs the agents session. One fixed 16-byte
+# base58 id, so the pane can always resume the same conversation. The pane id is
+# recorded for the global hotkey, which focuses this pane after attaching.
+set -u
+
+state=${XDG_STATE_HOME:-$HOME/.local/state}/agents-mcp
+mkdir -p "$state"
+id=D8ji69XbVZJDpber7Mt5G1
+
+[ -n "${ZELLIJ_PANE_ID:-}" ] && printf '%s\n' "$ZELLIJ_PANE_ID" > "$state/orchestrator.pane"
+
+if maki session list --global --json 2>/dev/null | grep -q "\"$id\""; then
+    exec maki -r "$id"
+fi
+
+exec maki --session-id "$id" \
+    "You are the primary orchestration agent for this machine's agents Zellij session. Use the agents MCP tools to spawn, inspect, focus, and close worker panes, and to open and update documents in helix. Prefer no_focus spawns. Steering an existing worker is manual: focus its pane and the human will type. Do not start work until the human asks; ask before irreversible actions."

@@ -95,6 +95,7 @@ binds {
 
     // Applications.
     Mod+T hotkey-overlay-title="Open a Terminal: Zellij" { spawn "zellij" "terminal" "-c" "main"; }
+    Mod+A hotkey-overlay-title="Agents: Orchestrator" { spawn "sh" "-c" "exec $HOME/.local/bin/agents-attach"; }
     Mod+B hotkey-overlay-title="Open the Browser: Brave Origin" { spawn "brave-origin"; }
     Mod+D hotkey-overlay-title="Open the Files: Dolphin" { spawn "dolphin"; }
 

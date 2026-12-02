@@ -157,6 +157,8 @@ load_agents_mcp_linux() {
     systemctl --user daemon-reload >/dev/null 2>&1 || true
     ensure_user_unit agents-mcp.service \
         "could not start agents-mcp.service; maki's agents MCP will be unavailable"
+    ensure_user_unit agents-session.service \
+        "could not start agents-session.service; the agents session is not running"
 }
 
 # The systemd timers `start` installs run `for-each-repo` over the registered
