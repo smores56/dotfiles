@@ -26,6 +26,15 @@ load ../helpers
     assert_success
 }
 
+# nym is provisioned as the Flathub GUI alone: the sudo-wrapped CLI it replaced
+# is not installed any more, so an abbreviation that drove it would fail.
+@test "nym is a Flathub app and no CLI wrapper comes back" {
+    run grep -q '^"flatpak-user:net.nymtech.NymVPN" =' "$dotfiles_root/mise.desktop.toml"
+    assert_success
+    run grep -rn 'nym-vpnc' "$dotfiles_root"/home "$dotfiles_root"/desktop
+    assert_failure
+}
+
 # `mise dot status` renders templates and hooks, so an exec() there would run.
 # `--config-dir global` links ~/.config/mise to global/; a copy under home/
 # would drift. And zsh gets no interactive config at all.

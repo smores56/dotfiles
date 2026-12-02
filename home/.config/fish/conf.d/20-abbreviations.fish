@@ -7,6 +7,8 @@ abbr -a f yazi
 abbr -a g lazygit
 abbr -a l eza --icons --group-directories-first -lh
 abbr -a m mkdir -p
+# The todo list is one file on the Syncthing file plane; tuxedo takes the path.
+abbr -a td tuxedo /srv/files/todos/todo.txt
 abbr -a a maki
 abbr -a s 'sdlc pick'
 # pull.rebase is on, so --no-rebase keeps this a fast-forward or nothing. The

@@ -333,6 +333,14 @@ exp_() { # exp_ <name>: an abbreviation's expansion, or nothing
     assert_output "git -C ~/.dotfiles pull --ff-only --no-rebase --autostash && mise -C ~/.dotfiles bootstrap --prune-dotfiles && begin; mise -C ~/.dotfiles dot status --missing --json >/dev/null; or mise -C ~/.dotfiles dot status --missing; end"
 }
 
+# The todo list is one file on the Syncthing plane, so the abbreviation names it
+# and the TODO_FILE indirection has no reader left.
+@test "the todo abbreviation names the shared list" {
+    use_home personal-home
+    run --separate-stderr exp_ td
+    assert_output 'tuxedo /srv/files/todos/todo.txt'
+}
+
 @test "the clone and remote abbreviations" {
     use_home personal-home
     run --separate-stderr exp_ gw
