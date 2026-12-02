@@ -333,9 +333,9 @@ exp_() { # exp_ <name>: an abbreviation's expansion, or nothing
     assert_output 'sdlc tui'
 }
 
-# `d` pulls ~/.dotfiles and applies only what the pull changed. The fixture repo
-# has a local origin, so nothing here touches the network, and a mise stub
-# records the bootstrap `d` would have run.
+# `dotfiles-sync` (abbreviated `d`) pulls ~/.dotfiles and applies only what the
+# pull changed. The fixture repo has a local origin, so nothing here touches the
+# network, and a mise stub records the bootstrap it would have run.
 dotfiles_repo() {
     repo=$h/.dotfiles
     upstream=$BATS_TEST_TMPDIR/dotfiles-upstream
@@ -373,7 +373,7 @@ mise_calls() { cat "$BATS_TEST_TMPDIR/mise.calls" 2>/dev/null || true; }
 @test "d does nothing when the pull is already up to date" {
     use_home personal-home
     dotfiles_repo
-    run --separate-stderr fi_ d
+    run --separate-stderr fi_ dotfiles-sync
     assert_success
     # fish startup asks mise for a tool, so the file exists; assert on the
     # bootstrap, not on the file.
@@ -389,7 +389,7 @@ mise_calls() { cat "$BATS_TEST_TMPDIR/mise.calls" 2>/dev/null || true; }
     use_home personal-home
     dotfiles_repo
     printf 'local\n' >"$repo/local-edit"
-    run --separate-stderr fi_ d
+    run --separate-stderr fi_ dotfiles-sync
     assert_success
     run mise_calls
     assert_output --partial 'bootstrap --prune-dotfiles'
@@ -400,7 +400,7 @@ mise_calls() { cat "$BATS_TEST_TMPDIR/mise.calls" 2>/dev/null || true; }
     use_home personal-home
     dotfiles_repo
     push_change home/.config/fish/extra.fish '# change'
-    run --separate-stderr fi_ d
+    run --separate-stderr fi_ dotfiles-sync
     assert_success
     run mise_calls
     assert_output --partial 'bootstrap --prune-dotfiles --skip repos,tools'
@@ -410,7 +410,7 @@ mise_calls() { cat "$BATS_TEST_TMPDIR/mise.calls" 2>/dev/null || true; }
     use_home personal-home
     dotfiles_repo
     push_change mise.toml '# change'
-    run --separate-stderr fi_ d
+    run --separate-stderr fi_ dotfiles-sync
     assert_success
     run mise_calls
     assert_output --partial 'bootstrap --prune-dotfiles'
@@ -422,19 +422,19 @@ mise_calls() { cat "$BATS_TEST_TMPDIR/mise.calls" 2>/dev/null || true; }
     use_home personal-home
     dotfiles_repo
     push_change global/config.toml '# change'
-    run --separate-stderr fi_ d
+    run --separate-stderr fi_ dotfiles-sync
     assert_success
     run mise_calls
     assert_output --partial 'bootstrap --prune-dotfiles'
     refute_output --partial '--skip'
 }
 
-@test "d is a function, not an abbreviation" {
+@test "d abbreviates dotfiles-sync, which is a function" {
     use_home personal-home
-    run --separate-stderr fi_ 'functions -q d; and echo yes'
-    assert_output yes
     run --separate-stderr exp_ d
-    assert_output ''
+    assert_output dotfiles-sync
+    run --separate-stderr fi_ 'functions -q dotfiles-sync; and echo yes'
+    assert_output yes
 }
 
 # The todo list is one file on the Syncthing plane, so the abbreviation names it

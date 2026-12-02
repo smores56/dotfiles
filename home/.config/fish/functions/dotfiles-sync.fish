@@ -1,4 +1,4 @@
-function d --description 'pull the dotfiles, then apply what the pull changed'
+function dotfiles-sync --description 'pull the dotfiles, then apply what the pull changed'
     set -l repo ~/.dotfiles
     set -l before (git -C $repo rev-parse --verify HEAD)
     test -n "$before"; or return 1

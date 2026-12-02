@@ -11,6 +11,9 @@ abbr -a m mkdir -p
 abbr -a td tuxedo /srv/files/todos/todo.txt
 abbr -a a maki
 abbr -a s 'sdlc tui'
+# The update itself is a function so it can skip a no-op pull; the abbreviation
+# keeps the command legible.
+abbr -a d dotfiles-sync
 abbr -a gw git worktree
 abbr -a sm ssh smortress -t fish
 abbr -a sn ssh root@smoresnet -t fish
