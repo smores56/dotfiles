@@ -21,6 +21,7 @@ from collections import namedtuple
 from contextlib import redirect_stderr, redirect_stdout
 
 DEFAULT_REPO = "smores56/sdlc"
+DEFAULT_REGISTRY_DIR = "sdlc/registry"
 PAGE_SIZE = 100
 HASH_RE = re.compile(r"(?m)^[ \t]*Approved design sha256:([0-9a-f]{64})[ \t]*$")
 TERMINAL = ("done", "canceled")
@@ -1073,6 +1074,37 @@ def cmd_comment(args):
     GH.comment(repo, feature["number"], editor=True)
 
 
+# --- file registry ------------------------------------------------------------
+
+
+def cmd_graph(args):
+    """Render the file registry; the renderer is optional, so import it here."""
+    import sdlc_graph
+
+    try:
+        import sdlc_render
+    except ImportError as exc:
+        raise CliError("sdlc graph needs sdlc_render: %s" % exc)
+    graph = sdlc_graph.load(args.dir)
+    if args.format == "ascii":
+        print(sdlc_render.to_ascii(graph))
+    else:
+        print(sdlc_render.to_mermaid(graph, style=not args.no_style))
+
+
+def cmd_check(args):
+    import sdlc_graph
+
+    graph = sdlc_graph.load(args.dir)
+    findings = sdlc_graph.check(graph, args.dir)
+    for finding in findings:
+        print("%s  %s  %s: %s" % (finding.level, finding.code, finding.path, one_line(finding.message)))
+    errors = sum(finding.level == "error" for finding in findings)
+    if errors:
+        raise CliError("%d error(s), %d finding(s) in %s" % (errors, len(findings), args.dir))
+    print("ok: %d nodes, %d edges" % (len(graph.nodes), len(graph.edges)))
+
+
 # --- persistent fzf dashboard -------------------------------------------------
 
 
@@ -1476,6 +1508,14 @@ def feature_arg(parser, required=True, help_text="issue number or title substrin
     parser.add_argument("feature", nargs=None if required else "?", help=help_text)
 
 
+def registry_dir_arg(parser):
+    parser.add_argument(
+        "--dir",
+        default=DEFAULT_REGISTRY_DIR,
+        help="registry root (default %(default)s)",
+    )
+
+
 def build_parser():
     parser = argparse.ArgumentParser(
         prog="sdlc",
@@ -1553,6 +1593,17 @@ def build_parser():
     p = sub.add_parser("comment", help="comment on a feature in $EDITOR")
     feature_arg(p)
     p.set_defaults(fn=cmd_comment)
+
+    p = sub.add_parser("graph", help="render the file registry")
+    registry_dir_arg(p)
+    p.add_argument("--format", choices=("mermaid", "ascii"), default="mermaid")
+    # Terminal renderers treat `class` lines as nodes; drop them for a clean picture.
+    p.add_argument("--no-style", action="store_true", help="omit classDef/class lines")
+    p.set_defaults(fn=cmd_graph)
+
+    p = sub.add_parser("check", help="report findings in the file registry")
+    registry_dir_arg(p)
+    p.set_defaults(fn=cmd_check)
 
     return parser
 

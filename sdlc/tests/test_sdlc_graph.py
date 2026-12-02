@@ -1,0 +1,371 @@
+"""File-registry graph and `sdlc check` tests over throwaway registry roots."""
+
+import os
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+from support import run_cli
+
+import sdlc_graph
+
+
+def invariant_md(slug, body="Claim body.\n"):
+    return '+++\nid = "inv:%s"\ntitle = "Claim"\n+++\n%s' % (slug, body)
+
+
+def feature_md(slug, pins=(), status="in-progress"):
+    lines = [
+        "+++",
+        'id = "feature:%s"' % slug,
+        'title = "A feature"',
+        'status = "%s"' % status,
+    ]
+    if pins:
+        lines.append(
+            "invariants = { %s }"
+            % ", ".join('"%s" = "%s"' % (ref, sha) for ref, sha in pins)
+        )
+    lines.append("+++")
+    return "\n".join(lines) + "\nprose\n"
+
+
+def task_md(slug, feature="feature:owned", blocked_by=(), status="todo"):
+    lines = [
+        "+++",
+        'id = "task:%s"' % slug,
+        'title = "A task"',
+        'status = "%s"' % status,
+    ]
+    if feature:
+        lines.append('feature = "%s"' % feature)
+    if blocked_by:
+        lines.append("blocked_by = [%s]" % ", ".join('"%s"' % ref for ref in blocked_by))
+    lines.append("+++")
+    return "\n".join(lines) + "\nprose\n"
+
+
+class RegistryTest(unittest.TestCase):
+    """A throwaway registry root, plus the writers that lay one out."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = self.tmp.name
+
+    def write(self, relative, text):
+        path = os.path.join(self.root, relative)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as handle:
+            handle.write(text)
+        return relative
+
+    def add_invariant(self, slug="claims", body="Claim body.\n"):
+        relative = self.write("invariants/%s.md" % slug, invariant_md(slug, body))
+        return relative, sdlc_graph.invariant_sha(self.root, relative)
+
+    def add_feature(self, slug="owned", pins=(), status="in-progress"):
+        return self.write("features/%s/feature.md" % slug, feature_md(slug, pins, status))
+
+    def add_task(self, slug, feature="feature:owned", blocked_by=(), status="todo"):
+        return self.write(
+            "features/owned/tasks/%s.md" % slug, task_md(slug, feature, blocked_by, status)
+        )
+
+    def parse(self):
+        graph = sdlc_graph.load(self.root)
+        return graph, sdlc_graph.check(graph, self.root)
+
+
+class LoadTest(RegistryTest):
+    def test_parses_nodes_edges_and_pins(self):
+        invariant, sha = self.add_invariant()
+        self.add_feature(pins=[("inv:claims", sha)])
+        self.add_task("renderer")
+        self.add_task("graph-check", blocked_by=["task:renderer"])
+
+        graph = sdlc_graph.load(self.root)
+
+        self.assertEqual(
+            sorted(graph.nodes),
+            ["feature:owned", "inv:claims", "task:graph-check", "task:renderer"],
+        )
+        pinned = graph.nodes["inv:claims"]
+        self.assertEqual(
+            (pinned.kind, pinned.status, pinned.path), ("invariant", "n/a", invariant)
+        )
+        self.assertEqual(graph.nodes["task:renderer"].status, "todo")
+        self.assertEqual(graph.nodes["feature:owned"].status, "in-progress")
+        self.assertEqual(
+            graph.nodes["task:graph-check"].path, "features/owned/tasks/graph-check.md"
+        )
+        edges = {(edge.src, edge.dst, edge.kind, edge.expect) for edge in graph.edges}
+        self.assertEqual(
+            edges,
+            {
+                ("feature:owned", "inv:claims", "pins", sha),
+                ("task:renderer", "feature:owned", "belongs_to", None),
+                ("task:graph-check", "feature:owned", "belongs_to", None),
+                ("task:graph-check", "task:renderer", "blocked_by", None),
+            },
+        )
+
+    def test_clean_registry_has_no_findings(self):
+        _, sha = self.add_invariant()
+        self.add_feature(pins=[("inv:claims", sha)])
+        self.add_task("renderer")
+        _, findings = self.parse()
+        self.assertEqual(findings, [])
+
+    def test_sha_is_the_git_blob_address(self):
+        # Pinning and checking share this one function, so it has to be git's own
+        # address; `printf 'x\n' | git hash-object --stdin` gives this constant.
+        self.assertEqual(sdlc_graph.blob_sha(b"x\n"), "587be6b4c3f93f93c489c0111bba5596147a26cb")
+
+    @unittest.skipUnless(shutil.which("git"), "git is not installed")
+    def test_invariant_sha_matches_git_hash_object_without_filters(self):
+        relative = self.write("invariants/claims.md", invariant_md("claims"))
+        expected = subprocess.run(
+            ["git", "hash-object", "--no-filters", os.path.join(self.root, relative)],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.strip()
+        self.assertEqual(sdlc_graph.invariant_sha(self.root, relative), expected)
+
+    def test_each_pin_carries_the_address_load_computed(self):
+        relative, sha = self.add_invariant()
+        self.add_feature(pins=[("inv:claims", sha)])
+        graph = sdlc_graph.load(self.root)
+        pins = [edge for edge in graph.edges if edge.kind == sdlc_graph.PINS]
+        self.assertEqual([(edge.expect, edge.actual) for edge in pins], [(sha, sha)])
+
+        self.write(relative, invariant_md("claims", body="Edited.\n"))
+        edited = sdlc_graph.load(self.root)
+        pins = [edge for edge in edited.edges if edge.kind == sdlc_graph.PINS]
+        self.assertNotEqual(pins[0].actual, pins[0].expect)
+        self.assertEqual(pins[0].actual, sdlc_graph.invariant_sha(self.root, relative))
+
+    def test_transitive_blockers_follow_the_closure(self):
+        self.add_feature()
+        self.add_task("a", blocked_by=["task:b"])
+        self.add_task("b", blocked_by=["task:c"])
+        self.add_task("c")
+
+        graph = sdlc_graph.load(self.root)
+
+        self.assertEqual(
+            sdlc_graph.transitive_blockers(graph, "task:a"), ("task:b", "task:c")
+        )
+        self.assertEqual(sdlc_graph.transitive_blockers(graph, "task:c"), ())
+
+
+class CheckTest(RegistryTest):
+    def test_dangling_ref_is_an_error(self):
+        self.add_feature()
+        self.add_task("graph-check", blocked_by=["task:missing"])
+        _, findings = self.parse()
+        self.assertEqual([(item.code, item.level) for item in findings], [("dangling-ref", "error")])
+        self.assertIn("task:missing", findings[0].message)
+        self.assertEqual(findings[0].path, "features/owned/tasks/graph-check.md")
+
+    def test_pin_to_a_missing_invariant_is_dangling(self):
+        self.add_feature(pins=[("inv:missing", "0" * 40)])
+        _, findings = self.parse()
+        self.assertEqual([(item.code, item.level) for item in findings], [("dangling-ref", "error")])
+        self.assertIn("inv:missing", findings[0].message)
+
+    def test_task_without_a_feature_is_a_warning(self):
+        self.write("features/owned/tasks/lone.md", task_md("lone", feature=None))
+        _, findings = self.parse()
+        self.assertEqual([(item.code, item.level) for item in findings], [("orphan-task", "warning")])
+        self.assertEqual(findings[0].path, "features/owned/tasks/lone.md")
+
+    def test_cycle_is_reported_once_per_cycle(self):
+        self.add_feature()
+        self.add_task("a", blocked_by=["task:b"])
+        self.add_task("b", blocked_by=["task:a"])
+        self.add_task("c")
+        _, findings = self.parse()
+        cycles = [item for item in findings if item.code == "cycle"]
+        self.assertEqual(len(cycles), 1)
+        self.assertEqual(cycles[0].level, "error")
+        self.assertIn("task:a", cycles[0].message)
+        self.assertIn("task:b", cycles[0].message)
+
+    def test_self_blocked_task_is_a_cycle(self):
+        self.add_feature()
+        self.add_task("a", blocked_by=["task:a"])
+        _, findings = self.parse()
+        self.assertEqual([item.code for item in findings], ["cycle"])
+        self.assertIn("task:a", findings[0].message)
+
+    def test_invariant_drift_after_the_body_changes(self):
+        relative, sha = self.add_invariant()
+        self.add_feature(pins=[("inv:claims", sha)])
+        graph = sdlc_graph.load(self.root)
+        self.assertEqual(sdlc_graph.check(graph, self.root), [])
+
+        self.write(relative, invariant_md("claims", body="Claim body, edited.\n"))
+
+        findings = sdlc_graph.check(graph, self.root)
+        self.assertEqual([item.code for item in findings], ["invariant-drift"])
+        self.assertIn(sha, findings[0].message)
+        self.assertEqual(findings[0].path, "features/owned/feature.md")
+
+    def test_duplicate_id_names_the_first_file(self):
+        self.add_feature()
+        self.add_task("one")
+        self.write("features/owned/tasks/two.md", task_md("one"))
+        _, findings = self.parse()
+        self.assertEqual(
+            [(item.code, item.path) for item in findings],
+            [("duplicate-id", "features/owned/tasks/two.md")],
+        )
+        self.assertIn("tasks/one.md", findings[0].message)
+
+    def test_bad_toml_is_a_finding_not_a_crash(self):
+        self.add_feature()
+        self.write("invariants/broken.md", '+++\nid = "inv:broken"\ntitle = \n+++\n')
+        graph, findings = self.parse()
+        self.assertIn("feature:owned", graph.nodes)
+        self.assertEqual([(item.code, item.level) for item in findings], [("bad-frontmatter", "error")])
+        self.assertEqual(findings[0].path, "invariants/broken.md")
+
+    def test_unfenced_file_is_a_finding(self):
+        self.add_feature()
+        self.write("invariants/plain.md", "just prose\n")
+        _, findings = self.parse()
+        self.assertEqual([item.code for item in findings], ["bad-frontmatter"])
+        self.assertIn("fence", findings[0].message)
+
+    def test_belongs_to_a_non_feature_is_an_error(self):
+        _, sha = self.add_invariant()
+        self.add_feature(pins=[("inv:claims", sha)])
+        self.add_task("mislaid", feature="inv:claims")
+        _, findings = self.parse()
+        self.assertEqual([(item.code, item.level) for item in findings], [("bad-parent", "error")])
+        self.assertEqual(findings[0].path, "features/owned/tasks/mislaid.md")
+        self.assertIn("task:mislaid", findings[0].message)
+        self.assertIn("inv:claims", findings[0].message)
+
+    def test_a_task_may_live_under_one_feature_and_belong_to_another(self):
+        self.add_feature()
+        self.write("features/other/feature.md", feature_md("other"))
+        self.add_task("shared", feature="feature:other")
+        _, findings = self.parse()
+        self.assertEqual(findings, [])
+
+    def test_mixed_blocked_by_keeps_the_valid_entries_and_fails(self):
+        self.add_feature()
+        self.add_task("blocker")
+        self.write(
+            "features/owned/tasks/mixed.md",
+            '+++\nid = "task:mixed"\ntitle = "A task"\nstatus = "todo"\n'
+            'feature = "feature:owned"\nblocked_by = ["task:blocker", 7, ""]\n+++\nprose\n',
+        )
+        graph, findings = self.parse()
+        self.assertEqual({(item.code, item.level) for item in findings}, {("bad-frontmatter", "error")})
+        self.assertIn("blocked_by[1]", " ".join(item.message for item in findings))
+        self.assertIn("blocked_by[2]", " ".join(item.message for item in findings))
+        self.assertEqual(sdlc_graph.transitive_blockers(graph, "task:mixed"), ("task:blocker",))
+
+    def test_undecodable_file_is_a_finding_not_a_traceback(self):
+        self.add_feature()
+        path = os.path.join(self.root, "invariants", "binary.md")
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "wb") as handle:
+            handle.write(b'+++\nid = "inv:binary"\n\xff\xfe\n+++\n')
+        graph, findings = self.parse()
+        self.assertIn("feature:owned", graph.nodes)
+        self.assertEqual([(item.code, item.level) for item in findings], [("bad-frontmatter", "error")])
+        self.assertEqual(findings[0].path, "invariants/binary.md")
+
+    def test_a_three_node_cycle_is_one_finding(self):
+        self.add_feature()
+        self.add_task("a", blocked_by=["task:b"])
+        self.add_task("b", blocked_by=["task:a", "task:d"])
+        self.add_task("d", blocked_by=["task:a", "task:d"])
+        _, findings = self.parse()
+        cycles = [item for item in findings if item.code == "cycle"]
+        self.assertEqual(len(cycles), 1)
+        self.assertEqual(cycles[0].level, "error")
+        self.assertEqual(cycles[0].message, "blocked_by cycle: task:a, task:b, task:d")
+
+    def test_missing_required_key_is_a_finding(self):
+        self.add_feature()
+        self.write("features/owned/tasks/broken.md", '+++\nid = "task:broken"\n+++\n')
+        _, findings = self.parse()
+        self.assertEqual({item.code for item in findings}, {"bad-frontmatter"})
+        self.assertIn("title", " ".join(item.message for item in findings))
+
+
+class EmptyRegistryTest(RegistryTest):
+    def test_missing_root_is_an_error_not_a_traceback(self):
+        missing = os.path.join(self.root, "absent")
+        graph = sdlc_graph.load(missing)
+        self.assertEqual(graph.nodes, {})
+        findings = sdlc_graph.check(graph, missing)
+        self.assertEqual([(item.code, item.level) for item in findings], [("empty-registry", "error")])
+        self.assertIn(missing, findings[0].message)
+
+    def test_root_that_is_a_file_is_an_error_not_a_traceback(self):
+        relative = self.write("registry.md", "+++\n+++\n")
+        root = os.path.join(self.root, relative)
+        graph = sdlc_graph.load(root)
+        self.assertEqual(graph.nodes, {})
+        findings = sdlc_graph.check(graph, root)
+        self.assertEqual([item.code for item in findings], ["empty-registry"])
+        self.assertIn("not a directory", findings[0].message)
+
+    def test_root_with_no_nodes_is_an_error(self):
+        os.makedirs(os.path.join(self.root, "features"))
+        graph = sdlc_graph.load(self.root)
+        findings = sdlc_graph.check(graph, self.root)
+        self.assertEqual([item.code for item in findings], ["empty-registry"])
+        self.assertIn("no nodes", findings[0].message)
+
+
+class CheckCliTest(RegistryTest):
+    def run_check(self):
+        return run_cli(("check", "--dir", self.root), dict(os.environ))
+
+    def test_exit_zero_and_counts_when_clean(self):
+        _, sha = self.add_invariant()
+        self.add_feature(pins=[("inv:claims", sha)])
+        self.add_task("renderer")
+        proc = self.run_check()
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(proc.stdout.strip(), "ok: 3 nodes, 2 edges")
+
+    def test_warnings_alone_still_exit_zero(self):
+        self.write("features/owned/tasks/lone.md", task_md("lone", feature=None))
+        proc = self.run_check()
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("warning  orphan-task", proc.stdout)
+        self.assertIn("ok: 1 nodes", proc.stdout)
+
+    def test_a_missing_dir_exits_one_with_empty_registry(self):
+        missing = os.path.join(self.root, "absent")
+        proc = run_cli(("check", "--dir", missing), dict(os.environ))
+        self.assertEqual(proc.returncode, 1)
+        self.assertIn("error  empty-registry", proc.stdout)
+        self.assertIn("empty-registry", proc.stdout)
+
+    def test_errors_exit_one_with_one_line_per_finding(self):
+        self.add_feature()
+        self.add_task("graph-check", blocked_by=["task:missing"])
+        proc = self.run_check()
+        self.assertEqual(proc.returncode, 1)
+        self.assertEqual(
+            proc.stdout.strip(),
+            "error  dangling-ref  features/owned/tasks/graph-check.md: "
+            "task:graph-check blocked_by task:missing, which is not in the registry",
+        )
+        self.assertIn("not in the registry", proc.stdout)
+        self.assertIn("1 error(s)", proc.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

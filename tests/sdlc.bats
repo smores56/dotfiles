@@ -18,3 +18,19 @@ setup() {
     run python3 -m unittest test_skills
     assert_success
 }
+
+@test "the file graph" {
+    run python3 -m unittest test_sdlc_graph
+    assert_success
+}
+
+@test "the graph renderer" {
+    run python3 -m unittest test_sdlc_render
+    assert_success
+}
+
+@test "the checked-in registry is consistent" {
+    run python3 ../sdlc_issues.py check --dir ../registry
+    assert_success
+    assert_output --partial "ok:"
+}
