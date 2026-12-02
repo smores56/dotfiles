@@ -11,9 +11,8 @@ abbr -a m mkdir -p
 abbr -a td tuxedo /srv/files/todos/todo.txt
 abbr -a a maki
 abbr -a s 'sdlc tui'
-# pull.rebase is on, so --no-rebase keeps this a fast-forward or nothing. The
-# status guard catches bootstrap exiting 0 with dotfiles left unapplied.
-abbr -a d 'git -C ~/.dotfiles pull --ff-only --no-rebase --autostash && mise -C ~/.dotfiles bootstrap --prune-dotfiles && begin; mise -C ~/.dotfiles dot status --missing --json >/dev/null; or mise -C ~/.dotfiles dot status --missing; end'
+# pull.rebase is on, so --no-rebase keeps this a fast-forward or nothing.
+abbr -a d 'git -C ~/.dotfiles pull --ff-only --no-rebase --autostash && mise -C ~/.dotfiles bootstrap --prune-dotfiles'
 abbr -a gw git worktree
 abbr -a sm ssh smortress -t fish
 abbr -a sn ssh root@smoresnet -t fish

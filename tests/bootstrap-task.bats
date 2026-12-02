@@ -791,3 +791,30 @@ teardown() { [ -z "${serve_pid:-}" ] || kill "$serve_pid" 2>/dev/null || true; }
     run mode_of "$h/.local/state/ssh/agent.sock"
     assert_output 600
 }
+
+# mise bootstrap can exit 0 with dotfiles left unapplied; the task runs after the
+# dotfiles on every bootstrap, so drift fails the run here, for every caller.
+@test "the bootstrap fails and shows the table when dotfiles drift" {
+    task_home drift FreeBSD
+    rm "$h/.local/bin/mise"
+    cat >"$h/.local/bin/mise" <<'EOF'
+#!/bin/sh
+case $* in
+    *'dot status --missing --json'*) exit 1 ;;
+    *'dot status --missing'*) printf 'differs ~/.config/fish\n'; exit 1 ;;
+esac
+exit 0
+EOF
+    chmod 755 "$h/.local/bin/mise"
+    run --separate-stderr run_task
+    assert_failure
+    assert_stderr --partial 'differs ~/.config/fish'
+}
+
+@test "the bootstrap checks its own checkout's dotfiles" {
+    task_home clean FreeBSD
+    run run_task
+    assert_success
+    run grep -qxF "mise -C $dotfiles_root dot status --missing --json" "$calls"
+    assert_success
+}

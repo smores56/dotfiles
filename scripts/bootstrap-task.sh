@@ -212,3 +212,9 @@ sh "$(dirname "$0")/add-sudo-credential.sh"
 # through to the password, and a pin no handle here answers stays authorized.
 sh "$(dirname "$0")/check-sudo-pins.sh" \
     || log "the sudo pin check needs attention; see the lines above"
+# Last, and fatal: mise bootstrap exits 0 with dotfiles left unapplied. The
+# --json probe keeps a clean run silent; only drift prints the table.
+mise -C "$repo_root" dot status --missing --json >/dev/null 2>&1 || {
+    mise -C "$repo_root" dot status --missing >&2
+    exit 1
+}
