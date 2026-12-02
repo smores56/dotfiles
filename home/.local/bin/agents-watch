@@ -20,10 +20,10 @@ import time
 UNIT = "agents-events"
 SESSION = "agents"
 STATE = os.path.expanduser("~/.local/state/agents/watch.cursor")
+# Pane churn from hand-opened shells is noise; these are the changes that mean
+# work started, ended, or a client came and went. --type replaces this list.
 TYPES = (
     "pane_renamed",
-    "pane_opened",
-    "pane_closed",
     "pane_exited",
     "client_attached",
     "client_detached",
