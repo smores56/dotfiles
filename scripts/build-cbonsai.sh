@@ -47,6 +47,9 @@ command -v git >/dev/null 2>&1 || die "git is not on PATH"
 [ -f "$patch" ] || die "the cbonsai patch is missing: $patch"
 
 tmpdir=$(mktemp -d "${TMPDIR:-/tmp}/cbonsai-build.XXXXXX")
+# Physical: git apply refuses a path beyond a symlink, and macOS's TMPDIR is
+# under /var, a link to /private/var.
+tmpdir=$(cd "$tmpdir" && pwd -P)
 mkdir -p "$destdir"
 tmp=$(mktemp "$destdir/.cbonsai.XXXXXX")
 trap 'rm -rf -- "$tmpdir"; rm -f -- "$tmp"' EXIT HUP INT TERM
