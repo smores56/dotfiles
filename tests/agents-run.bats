@@ -235,3 +235,28 @@ CHILD
     assert_success
     assert_equal "$(cat "$run_dir/tasks/thing/status")" killed
 }
+
+@test "a blocked child keeps its status and collect surfaces the question" {
+    start_thing
+    assert_success
+    export TASK_DIR="$run_dir/tasks/thing"
+    cat >"$BATS_TEST_TMPDIR/child" <<'CHILD'
+#!/bin/sh
+printf '%s\n' '{"question":"which branch?","options":["main","smores/x"]}' >"$TASK_DIR/inbox/orchestrator.json"
+printf 'blocked\n' >"$TASK_DIR/status"
+printf '%s\n' '{"result":"need a decision","num_turns":1,"total_cost_usd":0}'
+CHILD
+    chmod +x "$BATS_TEST_TMPDIR/child"
+
+    run "$agent" exec --task-dir "$TASK_DIR" --child "$BATS_TEST_TMPDIR/child"
+    assert_success
+    assert_equal "$(cat "$TASK_DIR/status")" blocked
+
+    run "$agent" collect --task-dir "$TASK_DIR"
+    assert_failure
+    report=$output
+    run python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["verdict"] == "blocked", d; assert d["question"]["question"] == "which branch?"' "$TASK_DIR/verdict.json"
+    assert_success
+    run grep -q 'blocked' <<<"$report"
+    assert_success
+}

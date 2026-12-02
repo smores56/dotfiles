@@ -284,7 +284,14 @@ def cmd_launch(args):
         },
     }
     write_atomic(result_file, json.dumps(result, indent=2) + "\n")
-    write_atomic(os.path.join(task_dir, "status"), "exited\n")
+    # The child's own `blocked` is a stop, not a transition to overwrite.
+    try:
+        with open(os.path.join(task_dir, "status"), encoding="utf-8") as handle:
+            current = handle.read().strip()
+    except OSError:
+        current = ""
+    if current != "blocked":
+        write_atomic(os.path.join(task_dir, "status"), "exited\n")
     print(json.dumps({"task": contract["task"], "exit_code": done.returncode, "result": result_file}))
     return done.returncode
 
@@ -332,12 +339,23 @@ def cmd_collect(args):
         except ValueError:
             facts = None
 
+    inbox = os.path.join(task_dir, "inbox", "orchestrator.json")
+    question = None
+    if os.path.isfile(inbox):
+        try:
+            with open(inbox, encoding="utf-8") as handle:
+                question = json.load(handle)
+        except ValueError:
+            question = {"unreadable": inbox}
+
     head = rev(worktree)
     dirty = git(worktree, "status", "--porcelain").stdout.strip()
     diff = shortstat(base, head, worktree)
     gate = None if args.no_gate else run_gate(contract["gate"], worktree, os.path.join(task_dir, "log"))
 
     reasons = []
+    if question is not None:
+        reasons.append("blocked: the child left a question in inbox/orchestrator.json")
     if facts is None:
         reasons.append("no result.json: the child was killed before it exited")
     elif (facts.get("run"), facts.get("task")) != (contract["run"], contract["task"]):
@@ -351,7 +369,9 @@ def cmd_collect(args):
     if gate is not None and gate["exit_code"] != 0:
         reasons.append("gate exited %s" % gate["exit_code"])
 
-    if facts is None:
+    if question is not None:
+        verdict = "blocked"
+    elif facts is None:
         verdict = "killed"
     elif reasons:
         verdict = "red"
@@ -375,6 +395,7 @@ def cmd_collect(args):
                 "gate": gate,
                 "diff": diff,
                 "dirty": dirty,
+                "question": question,
                 "over_deadline": over,
                 "result": result_file if facts else None,
             },
