@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# Cross-file consistency: the checkout root, the clean-bare clone, the shared
+# Cross-file consistency: the checkout root, the plain clone, the shared
 # agent rules, the SDLC registries, and the ssh agent forwarding.
 load ../helpers
 
@@ -12,11 +12,15 @@ load ../helpers
     assert_success
 }
 
-@test "bootstrap and git get make the same clean-bare clone, on personal machines only" {
-    run sh -c "grep -qF 'git clone --bare -c remote.origin.fetch=' '$dotfiles_root/scripts/bootstrap.sh' \
-        && grep -qF 'git clone --bare -c remote.origin.fetch=' '$dotfiles_root/identity/.config/git/machine.inc.tera' \
-        && ! grep -q '{{ vars.repos_root }}' '$dotfiles_root/work/.config/git/machine.inc.tera'"
+@test "bootstrap makes a plain clone and no git get alias remains" {
+    run grep -qF 'git clone "$REMOTE" "$repo"' "$dotfiles_root/scripts/bootstrap.sh"
     assert_success
+    run grep -q 'git clone --bare' "$dotfiles_root/scripts/bootstrap.sh"
+    assert_failure
+    run grep -q 'alias.get' "$dotfiles_root/identity/.config/git/machine.inc.tera"
+    assert_failure
+    run grep -q '{{ vars.repos_root }}' "$dotfiles_root/work/.config/git/machine.inc.tera"
+    assert_failure
 }
 
 @test "CLAUDE.md imports the shared rules instead of copying them" {

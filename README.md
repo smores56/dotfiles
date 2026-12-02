@@ -59,7 +59,7 @@ The environments are picked from the machine (see the table above); set
 | --- | --- |
 | `macOS keeps a normal clone` | run `~/.dotfiles/scripts/install-mise.sh` instead |
 | `~/.dotfiles is a real directory` | move it aside and re-run |
-| `not a clean-bare clone` | remove the old checkout and re-run |
+| `not a plain clone` | remove the old checkout and re-run |
 | mise refusing to replace a file | sort out the conflict by hand, then re-run |
 
 ## Day to day
@@ -68,19 +68,19 @@ The environments are picked from the machine (see the table above); set
 d                    # pull the dotfiles and re-bootstrap
 td                   # edit the shared todo list in tuxedo
 mise dot diff        # preview what an apply would change
-git get owner/repo   # clone a repository (also `gc`)
+gc owner/repo        # clone a repository under /srv/git
 ```
 
-Personal repositories live under `/srv/git/<host>/<owner>/<repo>`, with the
-default branch at `<repo>/main` and task worktrees beside it. The root is the
-machine's on a host that provisions it, and otherwise this repository creates
-it once, owned by the invoking user:
+Personal repositories are plain clones under `/srv/git/<host>/<owner>/<repo>`,
+with the default branch checked out there; task worktrees live inside the repo
+at `.worktrees/<slug>`. The root is the machine's on a host that provisions it,
+and otherwise this repository creates it once, owned by the invoking user:
 
 ```sh
-git -C "$repo" worktree add "$repo/<slug>" -b smores/<slug> origin/main
+git -C <repo> worktree add .worktrees/<slug> -b smores/<slug> origin/main
 ```
 
-`r` jumps to any worktree, `w` to one in the current repository. Work
+`r` jumps to a repository's clone root, `w` to one of its worktrees. Work
 repositories on the Mac are plain clones in `~/Blitzy`.
 
 ## What each environment adds
@@ -90,7 +90,7 @@ Everything builds on the base; each environment only adds.
 | Environment | Adds |
 | --- | --- |
 | base | fish, helix, zellij, yazi, lazygit, gh, `sdlc`, the shared env, global mise config |
-| `identity` | personal git identity and `git get`, the tailnet `smortress` SSH route, the `r` and `gc` abbreviations |
+| `identity` | personal git identity and `gc`, the tailnet `smortress` SSH route, the `r` picker and `gc` clone helper |
 | `desktop` | Zellij terminal settings, fonts, clipboard and trash helpers, Flatpaks or casks, wallpapers |
 | `work` | work env and git identity, work remotes over https, the userspace `tailscale`, Claude work rules, macOS defaults and casks |
 

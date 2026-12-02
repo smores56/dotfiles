@@ -302,7 +302,7 @@ setup_file() {
     assert_success
     # The fish identity is a rendered template too, and no other test reads it:
     # the path the repo root var feeds has to have interpolated.
-    run grep -qF 'for g in /srv/git/*/*/*/.git' "$h/.config/fish/conf.d/85-identity.fish"
+    run grep -qF 'for d in /srv/git/*/*/*/' "$h/.config/fish/conf.d/85-identity.fish"
     assert_success
     # maki is a personal-machine tool: the profile gate deploys it here, and
     # AGENTS.md with it, while the shared base and the work Mac get neither.
@@ -329,8 +329,10 @@ setup_file() {
     assert_equal "$(gitcfg "$h/scratch" smores.flow)" local
     # d's pull carries only --ff-only; the dirty-tree stash is config.
     assert_equal "$(gitcfg "$h/scratch" rebase.autostash)" true
-    run grep -qF 'd=/srv/git/github.com/' <<<"$(gitcfg "$h/scratch" alias.get)"
+    # The clone helper is the fish gc function; the git alias is gone.
+    run test -z "$(gitcfg "$h/scratch" alias.get)"
     assert_success
+    assert_equal "$(gitcfg "$h/scratch" smores.reposRoot)" /srv/git
     run test -z "$(gitcfg "$h/scratch" commit.gpgsign)"
     assert_success
     mkrepo "$h/wip/elsewhere" git@github.com:blitzy-ai/service.git

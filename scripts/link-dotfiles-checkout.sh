@@ -1,11 +1,11 @@
 #!/bin/sh
-# Create ~/.dotfiles (DOTFILES_LINK) as a symlink to the clean-bare main
-# worktree (DOTFILES_CHECKOUT). Never replaces anything: what it refuses to
-# touch exits 1; without the worktree it is a no-op.
+# Create ~/.dotfiles (DOTFILES_LINK) as a symlink to the plain clone
+# (DOTFILES_CHECKOUT). Never replaces anything: what it refuses to touch exits 1;
+# without the clone it is a no-op.
 set -eu
 
 link=${DOTFILES_LINK:-$HOME/.dotfiles}
-checkout=${DOTFILES_CHECKOUT:-/srv/git/github.com/smores56/dotfiles/main}
+checkout=${DOTFILES_CHECKOUT:-/srv/git/github.com/smores56/dotfiles}
 
 log() { printf 'dotfiles-layout: %s\n' "$*" >&2; }
 

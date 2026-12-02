@@ -136,9 +136,9 @@ picker_fixtures() { # picker_fixtures <root>
     mkdir -p "$root/up" "$root/proj/src"
     git init -q -b main "$root/up"
     git -C "$root/up" -c user.name=t -c user.email=t@t commit -q --allow-empty -m init
-    git clone -q --bare "$root/up" "$root/github.com/o/r/.git"
-    git -C "$root/github.com/o/r" worktree add -q "$root/github.com/o/r/main" main
-    git -C "$root/github.com/o/r" worktree add -q -b feat "$root/github.com/o/r/feat" main
+    git clone -q "$root/up" "$root/github.com/o/r"
+    mkdir -p "$root/github.com/o/r/.worktrees"
+    git -C "$root/github.com/o/r" worktree add -q .worktrees/feat -b feat
     printf 'one\nneedle here\n' >"$root/proj/src/hay.txt"
 }
 
@@ -347,12 +347,25 @@ exp_() { # exp_ <name>: an abbreviation's expansion, or nothing
     use_home personal-home
     run --separate-stderr exp_ gw
     assert_output 'git worktree'
-    run --separate-stderr exp_ gc
-    assert_output 'git get'
     run --separate-stderr exp_ sm
     assert_output 'ssh smortress -t fish'
     run --separate-stderr exp_ sn
     assert_output 'ssh root@smoresnet -t fish'
+}
+
+@test "gc clones under the repositories root" {
+    use_home personal-home
+    cat >"$h/.local/bin/gh" <<'EOF'
+#!/bin/sh
+printf '%s\n' "$*"
+EOF
+    chmod +x "$h/.local/bin/gh"
+    run --separate-stderr fish_at "$h" -i -c 'gc smores56/demo'
+    assert_output 'repo clone smores56/demo /srv/git/github.com/smores56/demo'
+    run --separate-stderr fish_at "$h" -i -c 'gc demo'
+    assert_failure
+    run cat "$BATS_TEST_TMPDIR/fish.err"
+    assert_output 'usage: gc owner/repo'
 }
 
 @test "copy and paste are fish's clipboard functions, and ct empties the trash where gtrash exists" {
@@ -393,22 +406,20 @@ have_pickers() {
 }
 
 # identity's r lists every repo under the repositories root, which the fixture
-# stands in for, by name, and jumps to its default checkout; w jumps within this
-# repo and never offers the bare gitdir.
-@test "r jumps to a repo's default checkout and w to any worktree, never the bare gitdir" {
+# stands in for, by name, and jumps to the clone root; w jumps within this repo.
+@test "r jumps to a repo's clone root and w to any worktree" {
     use_home personal-home
     have_pickers
     pickers=$(picker_root)
     run --separate-stderr pick_ r r "$h" /srv/git "$pickers"
-    assert_output "JUMP $pickers/github.com/o/r/main"
+    assert_output "JUMP $pickers/github.com/o/r"
     # Names only: a worktree's branch is not something r offers.
     run --separate-stderr pick_ r feat "$h" /srv/git "$pickers"
     assert_output ""
-    run --separate-stderr pick_ w feat "$pickers/github.com/o/r/main"
-    assert_output "JUMP $pickers/github.com/o/r/feat"
-    # The bare gitdir's line is the only one a `(bare)` query can match; the
-    # parens stay quoted, or fish would read them as a command substitution.
-    run --separate-stderr pick_ w "'(bare)'" "$pickers/github.com/o/r/main"
+    run --separate-stderr pick_ w feat "$pickers/github.com/o/r"
+    assert_output "JUMP $pickers/github.com/o/r/.worktrees/feat"
+    # No bare gitdir exists in a plain clone; nothing offers that line.
+    run --separate-stderr pick_ w "'(bare)'" "$pickers/github.com/o/r"
     assert_output ""
 }
 

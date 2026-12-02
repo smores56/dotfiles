@@ -1,4 +1,16 @@
 status is-interactive; or return
 
-abbr -a r 'for g in {{ vars.repos_root }}/*/*/*/.git; set repo (path dirname $g); printf "%s\t%s\n" (path basename $repo) (string join / $repo (command git -C $g symbolic-ref --short HEAD)); end | fzf --with-nth 1 | read f; and c (string split -f2 \t $f)'
-abbr -a gc git get
+abbr -a r 'for d in {{ vars.repos_root }}/*/*/*/; set d (path normalize $d); string match -q "*.old" $d; and continue; printf "%s\t%s\n" (path basename $d) $d; end | fzf --with-nth 1 | read f; and c (string split -f2 \t $f)'
+
+function gc --description 'clone a repository under the repositories root'
+    if test (count $argv) -ne 1
+        echo 'usage: gc owner/repo' >&2
+        return 2
+    end
+    set -l parts (string split / -- $argv[1])
+    if test (count $parts) -ne 2
+        echo 'usage: gc owner/repo' >&2
+        return 2
+    end
+    gh repo clone $argv[1] {{ vars.repos_root }}/github.com/$argv[1]
+end

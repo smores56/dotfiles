@@ -1,7 +1,7 @@
 #!/bin/sh
-# Bring a fresh personal Linux machine to a clean-bare dotfiles checkout, then
-# hand off to its install-mise.sh. Served as https://bootstrap.sammohr.dev, so it
-# runs without a checkout or mise. The BOOTSTRAP_* overrides exist for the test.
+# Bring a fresh personal Linux machine to a plain dotfiles clone, then hand off
+# to its install-mise.sh. Served as https://bootstrap.sammohr.dev, so it runs
+# without a checkout or mise. The BOOTSTRAP_* overrides exist for the test.
 set -eu
 
 REMOTE=${BOOTSTRAP_REMOTE:-https://github.com/smores56/dotfiles.git}
@@ -36,7 +36,7 @@ case $host in
     *@*|*:*) die "credentials in the remote are not supported: $REMOTE" ;;
 esac
 repo=$ROOT/$host/$owner/$name
-checkout_target=$repo/main
+checkout_target=$repo
 
 if [ -e "$CHECKOUT" ] || [ -L "$CHECKOUT" ]; then
     [ -L "$CHECKOUT" ] || die "$CHECKOUT is a real directory; move it aside and re-run"
@@ -59,38 +59,30 @@ elif [ ! -w "$ROOT" ]; then
     die "$ROOT exists but is not writable; its owner provisions it"
 fi
 
-# The refspec at clone time fills origin/* in the same pass, so main can track it.
-refspec='+refs/heads/*:refs/remotes/origin/*'
+# A plain clone checks the default branch out at the repository root and fills
+# origin/* in the same pass, so main tracks origin/main with no follow-up.
 if [ ! -e "$repo/.git" ]; then
     log "cloning $REMOTE"
-    git clone --bare -c remote.origin.fetch="$refspec" "$REMOTE" "$repo/.git" \
-        || die "could not clone $REMOTE"
+    git clone "$REMOTE" "$repo" || die "could not clone $REMOTE"
 fi
-git -C "$repo" rev-parse --is-bare-repository 2>/dev/null | grep -qx true \
-    || die "$repo is not a clean-bare clone; remove the old checkout and re-run"
+git -C "$repo" rev-parse --is-bare-repository 2>/dev/null | grep -qx false \
+    || die "$repo is not a plain clone; remove the old checkout and re-run"
 
-git -C "$repo" config remote.origin.fetch "$refspec"
 git -C "$repo" fetch origin || die "could not fetch origin"
-if [ ! -e "$repo/main" ]; then
-    git -C "$repo" worktree add -B main "$repo/main" origin/main >/dev/null \
-        || die "could not add the main worktree"
-fi
-git -C "$repo/main" branch --set-upstream-to=origin/main >/dev/null \
-    || die "could not set main's upstream"
 
-# A force-push on origin (a rewritten history) leaves the deployed worktree on
-# the old history, and mise's `--update` only fast-forwards. This script owns
-# the worktree, so converge it; uncommitted edits mean someone worked here by
-# hand, so stop rather than throw them away.
-git -C "$repo/main" diff-index --quiet HEAD -- \
-    || die "$repo/main has uncommitted changes; commit or discard them and re-run"
-git -C "$repo/main" merge-base --is-ancestor HEAD origin/main \
-    || log "replacing $repo/main's diverged history with origin/main"
-git -C "$repo/main" reset --hard origin/main >/dev/null \
-    || die "could not update $repo/main to origin/main"
+# A force-push on origin (a rewritten history) leaves the checkout on the old
+# history, and mise's `--update` only fast-forwards. This script owns the
+# checkout, so converge it; uncommitted edits mean someone worked here by hand,
+# so stop rather than throw them away.
+git -C "$repo" diff-index --quiet HEAD -- \
+    || die "$repo has uncommitted changes; commit or discard them and re-run"
+git -C "$repo" merge-base --is-ancestor HEAD origin/main \
+    || log "replacing $repo's diverged history with origin/main"
+git -C "$repo" reset --hard origin/main >/dev/null \
+    || die "could not update $repo to origin/main"
 
-DOTFILES_LINK=$CHECKOUT DOTFILES_CHECKOUT=$repo/main \
-    sh "$repo/main/scripts/link-dotfiles-checkout.sh" \
+DOTFILES_LINK=$CHECKOUT DOTFILES_CHECKOUT=$repo \
+    sh "$repo/scripts/link-dotfiles-checkout.sh" \
     || die "could not link $CHECKOUT"
 
 [ -x "$CHECKOUT/scripts/install-mise.sh" ] \

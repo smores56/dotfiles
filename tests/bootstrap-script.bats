@@ -84,10 +84,12 @@ rewrite_origin() {
     assert_failure
 }
 
-@test "the bare gitdir lands under the root" {
+@test "the plain clone lands under the root" {
     bootstrapped
     run git -C "$repo" rev-parse --is-bare-repository
-    assert_output true
+    assert_output false
+    run git -C "$repo" rev-parse --show-toplevel
+    assert_output "$repo"
 }
 
 @test "origin's branches are fetched as remote-tracking refs" {
@@ -96,10 +98,12 @@ rewrite_origin() {
     assert_success
 }
 
-@test "the default worktree is created" {
+@test "the default branch is checked out at the clone root" {
     bootstrapped
-    run test -f "$repo/main/scripts/install-mise.sh"
+    run test -f "$repo/scripts/install-mise.sh"
     assert_success
+    run git -C "$repo" rev-parse --abbrev-ref HEAD
+    assert_output main
 }
 
 @test "the fetch refspec is configured" {
@@ -110,14 +114,14 @@ rewrite_origin() {
 
 @test "main tracks origin/main" {
     bootstrapped
-    run git -C "$repo/main" rev-parse --abbrev-ref --symbolic-full-name '@{u}'
+    run git -C "$repo" rev-parse --abbrev-ref --symbolic-full-name '@{u}'
     assert_output origin/main
 }
 
-@test '~/.dotfiles is a symlink to the main worktree' {
+@test '~/.dotfiles is a symlink to the clone root' {
     bootstrapped
     run readlink "$home/.dotfiles"
-    assert_output "$repo/main"
+    assert_output "$repo"
 }
 
 @test "the checkout's installer runs" {
@@ -187,7 +191,7 @@ rewrite_origin() {
     rewrite_origin
     run run_bootstrap "$home" "$repos" "$home/.dotfiles"
     assert_success
-    head=$(git -C "$repo/main" rev-parse HEAD)
+    head=$(git -C "$repo" rev-parse HEAD)
     run git -C "$repo" rev-parse refs/remotes/origin/main
     assert_output "$head"
 }
@@ -204,25 +208,25 @@ rewrite_origin() {
 
 # Uncommitted edits are the one thing a reset would silently lose.
 
-@test "a bootstrap refuses a worktree with uncommitted changes" {
+@test "a bootstrap refuses a checkout with uncommitted changes" {
     bootstrapped
-    printf '\n# local edit\n' >>"$repo/main/scripts/install-mise.sh"
+    printf '\n# local edit\n' >>"$repo/scripts/install-mise.sh"
     run run_bootstrap "$home" "$repos" "$home/.dotfiles"
     assert_failure
 }
 
 @test "the hand edit survives the refusal" {
     bootstrapped
-    printf '\n# local edit\n' >>"$repo/main/scripts/install-mise.sh"
+    printf '\n# local edit\n' >>"$repo/scripts/install-mise.sh"
     run run_bootstrap "$home" "$repos" "$home/.dotfiles"
     assert_failure
-    run grep -qF '# local edit' "$repo/main/scripts/install-mise.sh"
+    run grep -qF '# local edit' "$repo/scripts/install-mise.sh"
     assert_success
 }
 
 @test "the refused bootstrap never runs the installer" {
     bootstrapped
-    printf '\n# local edit\n' >>"$repo/main/scripts/install-mise.sh"
+    printf '\n# local edit\n' >>"$repo/scripts/install-mise.sh"
     rm -f "$marker"
     run run_bootstrap "$home" "$repos" "$home/.dotfiles"
     assert_failure
