@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
-"""Block until the agents session emits a notable Zellij event, then exit.
+"""Watch the agents Zellij session for changes this pane did not cause.
 
-agents-events keeps the session's event stream in the user journal, so this
-never misses an event between runs: the cursor is saved after every entry and
-resumed with --after-cursor. A hit prints the event lines plus one attention
-summary, so a maki background task wakes up with the state already in hand.
+Blocks on the agents-events journal unit, prints the first notable change plus
+one attention summary, and exits 0, so a maki background task wakes up with
+the state already in hand. --stream keeps printing every change instead and
+never exits, which is what the maki plugin pushes into the chat.
+
+The journal is the ring buffer: the cursor is saved after every entry and
+resumed with --after-cursor, so nothing is missed between runs.
 
 Exit codes: 0 on an event, 2 on timeout, 1 on setup failure.
 """
@@ -20,16 +23,18 @@ import time
 UNIT = "agents-events"
 SESSION = "agents"
 STATE = os.path.expanduser("~/.local/state/agents/watch.cursor")
-# Pane churn from hand-opened shells is noise; these are the changes that mean
-# work started, ended, or a client came and went. --type replaces this list.
+# The changes that mean the workspace moved under the agent's feet. Hand-opened
+# shells, focus changes, and client attach/detach are noise; --type replaces
+# this list.
 TYPES = (
     "pane_renamed",
     "pane_exited",
-    "client_attached",
-    "client_detached",
+    "tab_created",
+    "tab_closed",
+    "tab_renamed",
+    "tab_moved",
 )
 HOT = ("NeedsYou", "Failed")
-MAX_LINES = 10
 
 
 def journal(unit, *args, timeout=None):
@@ -66,8 +71,10 @@ def read_cursor():
 
 
 def write_cursor(cursor):
+    # One watcher runs per maki process and the plugin adds another; a shared
+    # temp path would have them deleting each other's file.
     os.makedirs(os.path.dirname(STATE), exist_ok=True)
-    tmp = STATE + ".tmp"
+    tmp = "%s.%d.tmp" % (STATE, os.getpid())
     with open(tmp, "w", encoding="utf-8") as handle:
         handle.write(cursor + "\n")
     os.replace(tmp, STATE)
@@ -83,16 +90,6 @@ def event_of(entry):
         return None
 
 
-def pane_id(event):
-    if "pane_id" in event:
-        return str(event["pane_id"])
-    pane = event.get("pane") or {}
-    ident = str(pane.get("pane_id", pane.get("id", "?")))
-    if ident.startswith(("terminal_", "plugin_")):
-        return ident
-    return ("plugin_" if pane.get("is_plugin") else "terminal_") + ident
-
-
 def bare(ident):
     ident = str(ident)
     for prefix in ("terminal_", "plugin_"):
@@ -101,8 +98,18 @@ def bare(ident):
     return ident
 
 
-def ignored(event, ignore):
-    return bare(pane_id(event)) in ignore
+def pane_id(event):
+    if "pane_id" in event:
+        return str(event["pane_id"])
+    pane = event.get("pane")
+    if not pane:
+        return None
+    ident = str(pane.get("pane_id", pane.get("id", "")))
+    if not ident:
+        return None
+    if ident.startswith(("terminal_", "plugin_")):
+        return ident
+    return ("plugin_" if pane.get("is_plugin") else "terminal_") + ident
 
 
 def is_plugin_event(event):
@@ -112,14 +119,26 @@ def is_plugin_event(event):
     return str(event.get("pane_id") or "").startswith("plugin_")
 
 
+def ignored(event, ignore):
+    ident = pane_id(event)
+    return ident is not None and bare(ident) in ignore
+
+
 def describe(event):
-    kind = event.get("event")
-    pane = event.get("pane") or {}
+    kind = event.get("event") or ""
+    if kind.startswith("tab_"):
+        tab = event.get("tab") or {}
+        name = tab.get("name")
+        return "tab %s %s%s" % (
+            tab.get("tab_id", event.get("tab_id")),
+            kind[4:],
+            ": " + name if name else "",
+        )
     if kind == "pane_exited":
         return "%s exited (%s)" % (pane_id(event), event.get("exit_status"))
-    if kind == "client_attached" or kind == "client_detached":
+    if kind in ("client_attached", "client_detached"):
         return "%s client %s" % (kind, event.get("client_id"))
-    title = pane.get("title") or ""
+    title = (event.get("pane") or {}).get("title") or ""
     return "%s %s%s" % (pane_id(event), kind, ": " + title if title else "")
 
 
@@ -146,14 +165,20 @@ def attention_summary(session):
         status = (pane.get("attention") or {}).get("status") or "No status"
         counts[status] = counts.get(status, 0) + 1
         if status in HOT:
-            hot.append(
-                "terminal_%s %s" % (pane.get("id"), pane.get("title"))
-            )
+            hot.append("terminal_%s %s" % (pane.get("id"), pane.get("title")))
     parts = " ".join("%s=%d" % (status.lower(), count) for status, count in sorted(counts.items()))
     line = "attention %s | exited=%d" % (parts, exited)
     if hot:
         line += " | " + "; ".join(hot)
     return line
+
+
+def wants(event, want, ignore):
+    if not isinstance(event, dict):
+        return False
+    if event.get("event") not in want:
+        return False
+    return not is_plugin_event(event) and not ignored(event, ignore)
 
 
 def drain(unit, cursor, want, ignore, limit=4):
@@ -171,22 +196,16 @@ def drain(unit, cursor, want, ignore, limit=4):
         if saved:
             write_cursor(saved)
         event = event_of(entry)
-        if not event or event.get("event") not in want:
-            continue
-        if is_plugin_event(event) or ignored(event, ignore):
-            continue
-        found.append(describe(event))
-        if len(found) >= limit:
-            break
+        if wants(event, want, ignore):
+            found.append(describe(event))
+            if len(found) >= limit:
+                break
     return found
 
 
-def follow(unit, cursor, want, ignore, session, summary, timeout):
+def follow(unit, cursor, want, ignore, session, summary, timeout, stream):
     args = ["-f"]
-    if cursor:
-        args += ["--after-cursor", cursor]
-    else:
-        args += ["-n", "0"]
+    args += ["--after-cursor", cursor] if cursor else ["-n", "0"]
     try:
         proc = subprocess.Popen(
             ["journalctl", "--user", "-u", unit, "--no-pager", "-o", "json", *args],
@@ -207,13 +226,15 @@ def follow(unit, cursor, want, ignore, session, summary, timeout):
                 entry = json.loads(line)
             except ValueError:
                 continue
-            event = event_of(entry)
             saved = entry.get("__CURSOR")
             if saved:
                 write_cursor(saved)
-            if not event or event.get("event") not in want:
+            event = event_of(entry)
+            if not wants(event, want, ignore):
                 continue
-            if is_plugin_event(event) or ignored(event, ignore):
+            if stream:
+                print(describe(event), flush=True)
+                matched = matched or ""
                 continue
             matched = describe(event)
             break
@@ -221,6 +242,8 @@ def follow(unit, cursor, want, ignore, session, summary, timeout):
         proc.terminate()
         if timer:
             timer.cancel()
+    if stream:
+        return 0
     if matched is None:
         return 2 if timeout else 1
     # A worker starting or dying writes several lines at once; one wake should
@@ -237,37 +260,39 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--session", default=SESSION)
     parser.add_argument("--unit", default=UNIT)
-    parser.add_argument("--type", action="append", dest="types", help="event type to wake on")
+    parser.add_argument("--type", action="append", dest="types", help="event type to report")
     parser.add_argument("--timeout", type=float, default=0, help="seconds before exiting 2")
     parser.add_argument("--no-summary", action="store_true")
+    parser.add_argument("--stream", action="store_true", help="print every event and keep following")
+    parser.add_argument("--status", action="store_true", help="print the attention summary and exit")
     parser.add_argument(
         "--ignore-pane",
         action="append",
         dest="ignore",
-        help="pane to never wake on (default: this pane, when ZELLIJ_PANE_ID is set)",
+        help="pane to never report (default: this pane, when ZELLIJ_PANE_ID is set)",
     )
-    parser.add_argument("--status", action="store_true", help="print the attention summary and exit")
     args = parser.parse_args()
 
     if args.status:
         print(attention_summary(args.session))
         return 0
+    ignore = {bare(pane) for pane in args.ignore or []}
+    if not args.ignore and os.environ.get("ZELLIJ_PANE_ID"):
+        ignore.add(bare(os.environ["ZELLIJ_PANE_ID"]))
     cursor = read_cursor()
     if cursor is None:
         cursor = latest_cursor(args.unit)
         if cursor:
             write_cursor(cursor)
-    ignore = {bare(pane) for pane in args.ignore or []}
-    if not args.ignore and os.environ.get("ZELLIJ_PANE_ID"):
-        ignore.add(bare(os.environ["ZELLIJ_PANE_ID"]))
     return follow(
         args.unit,
         cursor,
         set(args.types or TYPES),
         ignore,
         args.session,
-        not args.no_summary,
+        not args.no_summary and not args.stream,
         args.timeout,
+        args.stream,
     )
 
 

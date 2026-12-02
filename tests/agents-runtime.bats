@@ -31,3 +31,12 @@ load helpers
     run grep -q 'cmd-ctrl-a.*agents-attach' "$dotfiles_root/desktop/.config/aerospace/aerospace.toml"
     assert_success
 }
+
+@test "the agents event plugin is loaded with its permissions" {
+    run grep -q 'require("agents_events")' "$dotfiles_root/home/.config/maki/init.lua"
+    assert_success
+    run grep -q '^run = true' "$dotfiles_root/home/.config/maki/plugin.toml"
+    assert_success
+    run grep -q 'maki.session.notify' "$dotfiles_root/home/.config/maki/lua/agents_events.lua"
+    assert_success
+}

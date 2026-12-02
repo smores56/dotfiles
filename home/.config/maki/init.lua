@@ -292,3 +292,7 @@ maki.api.create_autocmd({ "SessionEnd", "SessionReset" }, { callback = function(
   if sid then forget(sid) end
   apply_title()
 end })
+
+-- The agents session's event stream, pushed into this chat when something moves
+-- under the orchestrator (a worker dying, a tab opened or closed).
+require("agents_events")
