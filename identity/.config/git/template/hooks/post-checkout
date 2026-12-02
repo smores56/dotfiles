@@ -1,0 +1,19 @@
+#!/bin/sh
+# Git's template hook: `git clone` copies it into the new repository and runs it
+# after the first checkout, so a plain clone joins the background maintenance
+# schedule with no second command. The repos-root guard keeps fixtures and
+# throwaway repositories out of the user's maintenance list.
+root=$(git config --get smores.reposRoot) || exit 0
+[ -n "$root" ] || exit 0
+case ${PWD%/}/ in
+    "${root%/}"/*) ;;
+    *) exit 0 ;;
+esac
+# The global config is a symlink into the dotfiles checkout, so register into the
+# untracked include instead and leave the checkout alone.
+local_cfg=$HOME/.config/git/local.inc
+mkdir -p "${local_cfg%/*}" 2>/dev/null || exit 0
+[ -e "$local_cfg" ] || : >"$local_cfg" 2>/dev/null || exit 0
+git config --get-all maintenance.repo 2>/dev/null | grep -qxF "$PWD" \
+    || GIT_CONFIG_GLOBAL=$local_cfg git maintenance register >/dev/null 2>&1
+exit 0

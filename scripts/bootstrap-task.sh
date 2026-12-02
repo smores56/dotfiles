@@ -146,6 +146,36 @@ load_wallpapers_linux() {
         || log "could not start wallpapers.timer; run wallpapers sync by hand"
 }
 
+# Background maintenance is per-user state: git's scheduler plus a registration
+# for every checkout. Registration is idempotent, so a re-run only adds clones
+# that appeared since the last bootstrap. SMORES_REPOS_ROOT lets the tests name
+# a throwaway root instead of the machine's.
+register_git_maintenance() {
+    root=${SMORES_REPOS_ROOT:-$(git config --get smores.reposRoot 2>/dev/null || true)}
+    if [ -z "$root" ] || [ ! -d "$root" ]; then
+        return 0
+    fi
+    # The global config is a symlink into the checkout; register into the
+    # untracked include so a write never dirties the dotfiles repository.
+    local_cfg=$HOME/.config/git/local.inc
+    mkdir -p "${local_cfg%/*}" 2>/dev/null || return 0
+    [ -e "$local_cfg" ] || : >"$local_cfg" 2>/dev/null || return 0
+    first=
+    for dir in "$root"/*/*/*/; do
+        dir=${dir%/}
+        [ -d "$dir/.git" ] || continue
+        GIT_CONFIG_GLOBAL=$local_cfg git -C "$dir" maintenance register 2>/dev/null \
+            || log "could not register $dir for git maintenance"
+        first=${first:-$dir}
+    done
+    [ -n "$first" ] || return 0
+    # Start from a real checkout: start writes that repository's local config and
+    # the systemd/launchd units. A host with no user bus must not fail bootstrap.
+    GIT_CONFIG_GLOBAL=$local_cfg git -C "$first" maintenance start --scheduler=auto 2>/dev/null \
+        || log "could not start the git maintenance scheduler; run it once by hand"
+    return 0
+}
+
 # Google Sans Code carries no emoji, so the terminal falls back to Noto Color
 # Emoji for them. One 10 MB file is too big to keep in the repo, so fetch it
 # here; the digest is the pin, and a mismatched download is discarded.
@@ -201,6 +231,7 @@ install_ssh_agent_serve
 load_ssh_agent
 load_ssh_agent_linux
 load_wallpapers_linux
+register_git_maintenance
 install_noto_color_emoji \
     || log "terminal emoji will not render; run scripts/bootstrap-task.sh by hand to see why"
 sh "$(dirname "$0")/install-bats-libs.sh" \

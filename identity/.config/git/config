@@ -56,5 +56,10 @@
     insteadOf = git@github.com:
     insteadOf = ssh://git@github.com/
 
+# Local, untracked settings (maintenance registrations and the like) stay out of
+# this file, so a write never changes the checkout.
+[include]
+    path = ~/.config/git/local.inc
+
 [include]
     path = ~/.config/git/machine.inc

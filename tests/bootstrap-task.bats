@@ -711,6 +711,47 @@ teardown() { [ -z "${serve_pid:-}" ] || kill "$serve_pid" 2>/dev/null || true; }
     done
 }
 
+# Background maintenance is per-user state: git's scheduler plus a registration
+# for every checkout. The bootstrap is the only step that can create both, and
+# registration is idempotent, so re-runs only pick up new clones.
+@test "the bootstrap registers every checkout for git maintenance" {
+    task_home maintenance FreeBSD
+    root=$BATS_TEST_TMPDIR/repos
+    git init -q --bare "$root/github.com/me/bare/.git"
+    git init -q "$root/github.com/me/plain"
+    run run_task SMORES_REPOS_ROOT="$root"
+    assert_success
+    run env -i HOME="$h" PATH=/usr/bin:/bin \
+        git config --file "$h/.config/git/local.inc" --get-all maintenance.repo
+    assert_success
+    assert_output --partial "$root/github.com/me/bare/.git"
+    assert_output --partial "$root/github.com/me/plain"
+}
+
+# The template hook is what makes a plain `git clone` join maintenance with no
+# second command. The root guard keeps fixture and throwaway repositories out of
+# the user's maintenance list.
+@test "the clone hook registers only checkouts under the repos root" {
+    use_home identity-home
+    hook=$h/.config/git/template/hooks/post-checkout
+    run test -x "$hook"
+    assert_success
+    root=$BATS_TEST_TMPDIR/repos
+    mkdir -p "$root/github.com/me"
+    git init -q "$root/github.com/me/repo"
+    git init -q "$BATS_TEST_TMPDIR/outside"
+    git -C "$root/github.com/me/repo" config smores.reposRoot "$root"
+    git -C "$BATS_TEST_TMPDIR/outside" config smores.reposRoot "$root"
+    (cd "$root/github.com/me/repo" &&
+        env -i HOME="$h" PATH=/usr/bin:/bin "$hook")
+    (cd "$BATS_TEST_TMPDIR/outside" &&
+        env -i HOME="$h" PATH=/usr/bin:/bin "$hook")
+    run env -i HOME="$h" PATH=/usr/bin:/bin \
+        git config --file "$h/.config/git/local.inc" --get-all maintenance.repo
+    assert_output --partial "$root/github.com/me/repo"
+    refute_output --partial "$BATS_TEST_TMPDIR/outside"
+}
+
 # Google Sans Code carries no emoji, so the terminal falls back to Noto's, which is
 # too big for the repo: the task fetches it, and the pinned digest -- not the
 # download -- decides whether it lands.

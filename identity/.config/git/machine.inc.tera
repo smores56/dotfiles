@@ -1,9 +1,15 @@
 # Rendered by mise.
+[init]
+    # Clones copy the template hooks, including the one that registers a new
+    # checkout for background maintenance.
+    templateDir = ~/.config/git/template
+
 [user]
     name = "Sam Mohr"
     email = "sam@sammohr.dev"
 [smores]
     flow = "local"
+    reposRoot = "{{ vars.repos_root }}"
 
 # The fetch refspec at clone time fills origin/* in the same pass. GIT_DIR is
 # unset because, run from a linked worktree, git exports that worktree's
