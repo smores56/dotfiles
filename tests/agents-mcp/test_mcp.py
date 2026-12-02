@@ -10,6 +10,8 @@ import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SERVER = os.environ.get("AGENTS_MCP_SERVER") or os.path.join(HERE, "mcp_server.py")
+if not os.path.exists(SERVER):
+    SERVER = os.path.abspath(os.path.join(HERE, "..", "..", "home", ".local", "bin", "agents-mcp"))
 FAKE = os.path.join(HERE, "fake_zellij")
 
 
@@ -23,32 +25,32 @@ def write_fixtures(root):
          "attention": {"status": "Idle", "counts": {"needs_you": 0, "failed": 0, "done": 0, "working": 0, "quiet": 0, "new_output": 0}, "muted": False}},
     ]
     panes = [
-        {"id": "terminal_1", "tab_id": 0, "tab_name": "control", "title": "maki", "pane_command": "maki",
+        {"id": 1, "tab_id": 0, "tab_name": "control", "title": "maki", "pane_command": "maki",
          "is_plugin": False, "is_floating": False, "is_suppressed": False, "exited": False, "exit_status": None,
          "attention": {"status": "NeedsYou", "source": "ProgramStatus", "text": "permission: bash", "seen": False,
                        "detail": {"kind": "permission", "progress": None}},
          "command_state": {"phase": "Running", "cwd": {"path": "/repo", "source": "Osc7"}}},
-        {"id": "terminal_2", "tab_id": 1, "tab_name": "agents", "title": "shell", "pane_command": "fish",
+        {"id": 2, "tab_id": 1, "tab_name": "agents", "title": "shell", "pane_command": "fish",
          "is_plugin": False, "is_floating": False, "is_suppressed": False, "exited": False, "exit_status": None,
          "attention": {"status": "Working", "source": None, "text": "", "seen": False, "detail": {"kind": None}},
          "command_state": {"phase": "Running", "cwd": {"path": "/repo", "source": "Osc7"}}},
-        {"id": "terminal_3", "tab_id": 1, "tab_name": "agents", "title": "done", "pane_command": "maki",
+        {"id": 3, "tab_id": 1, "tab_name": "agents", "title": "done", "pane_command": "maki",
          "is_plugin": False, "is_floating": False, "is_suppressed": False, "exited": False, "exit_status": None,
          "attention": {"status": "Done", "source": "ProgramStatus", "text": "done", "seen": False, "detail": {"kind": None}},
          "command_state": {"phase": "Running", "cwd": {"path": "/repo", "source": "Osc7"}}},
-        {"id": "terminal_4", "tab_id": 0, "tab_name": "control", "title": "idle", "pane_command": "fish",
+        {"id": 4, "tab_id": 0, "tab_name": "control", "title": "idle", "pane_command": "fish",
          "is_plugin": False, "is_floating": False, "is_suppressed": False, "exited": False, "exit_status": None,
          "attention": {"status": "Idle", "source": None, "text": "", "seen": False, "detail": {"kind": None}},
          "command_state": {"phase": "Idle", "cwd": {"path": "/repo", "source": "Osc7"}}},
-        {"id": "terminal_5", "tab_id": 0, "tab_name": "control", "title": "failed", "pane_command": "cargo",
+        {"id": 5, "tab_id": 0, "tab_name": "control", "title": "failed", "pane_command": "cargo",
          "is_plugin": False, "is_floating": False, "is_suppressed": False, "exited": True, "exit_status": 1,
          "attention": {"status": "Failed", "source": "CommandPane", "text": "exit 1", "seen": False, "detail": {"kind": None, "exit_code": 1}},
          "command_state": {"phase": "Exited", "cwd": {"path": "/repo", "source": "Osc7"}}},
-        {"id": "terminal_6", "tab_id": 2, "tab_name": "docs", "title": "doc: README.md", "pane_command": "hx",
+        {"id": 6, "tab_id": 2, "tab_name": "docs", "title": "doc: README.md", "pane_command": "hx",
          "is_plugin": False, "is_floating": False, "is_suppressed": False, "exited": False, "exit_status": None,
          "attention": {"status": "Idle", "source": None, "text": "", "seen": False, "detail": {"kind": None}},
          "command_state": {"phase": "Running", "cwd": {"path": "/repo", "source": "Osc7"}}},
-        {"id": "plugin_1", "tab_id": 0, "tab_name": "control", "title": "bars", "pane_command": None,
+        {"id": 1, "tab_id": 0, "tab_name": "control", "title": "bars", "pane_command": None,
          "is_plugin": True, "is_floating": False, "is_suppressed": True, "exited": False, "exit_status": None,
          "attention": {"status": "Idle", "source": None, "text": "", "seen": False, "detail": {"kind": None}},
          "command_state": None},
@@ -127,6 +129,14 @@ def unit():
         names = {tool["name"] for tool in tools}
         expect({"session_info", "pane_list", "pane_read", "attention_list"} <= names, names)
         expect("pane_spawn" in names and "doc_open" in names, names)
+        import importlib.machinery
+        import importlib.util
+        loader = importlib.machinery.SourceFileLoader("agents_mcp_under_test", SERVER)
+        spec = importlib.util.spec_from_loader(loader.name, loader)
+        module = importlib.util.module_from_spec(spec)
+        loader.exec_module(module)
+        expect({tool["name"] for tool in module.TOOLS} == set(module.HANDLERS), "TOOLS/HANDLERS drift")
+        expect(module.WRITE_TOOLS == set(module.HANDLERS) - module.READ_TOOLS, "WRITE_TOOLS drift")
 
         info = client.request("tools/call", {"name": "session_info", "arguments": {}})["result"]
         payload = json.loads(info["content"][0]["text"])
@@ -137,13 +147,13 @@ def unit():
 
         _, panes = client.call("pane_list", {})
         expect(len(panes["panes"]) == 6, panes)
-        expect(panes["panes"][0]["id"] == "terminal_1", panes)
+        expect(panes["panes"][0]["id"] == 1, panes)
 
         _, tab0 = client.call("pane_list", {"tab": 0})
-        expect({row["id"] for row in tab0["panes"]} == {"terminal_1", "terminal_4", "terminal_5"}, tab0)
+        expect({row["id"] for row in tab0["panes"]} == {1, 4, 5}, tab0)
 
         _, plugins = client.call("pane_list", {"include_plugins": True})
-        expect(any(row["id"] == "plugin_1" for row in plugins["panes"]), plugins)
+        expect(any(row["is_plugin"] for row in plugins["panes"]), plugins)
 
         _, read = client.call("pane_read", {"pane": "terminal_1", "lines": 5})
         expect(read["text"].splitlines() == ["line %d" % i for i in range(196, 201)], read)
@@ -194,7 +204,7 @@ def unit():
         result, text = client.call("tab_focus", {"name": "agents"})
         expect(result["isError"] is False, text)
 
-        result, text = client.call("layout_apply", {"layout_string": "layout { pane }"})
+        result, text = client.call("layout_apply", {"layout_string": "layout { pane }", "force": True})
         expect(result["isError"] is False and text["applied"] == "active tab", text)
 
         result, text = client.call("swap_apply", {"name": "wall4", "tab": 1})
@@ -214,7 +224,7 @@ def unit():
         expect("bat" in last and "--line-range" in last, last)
 
         result, text = client.call("doc_reveal", {"path": "README.md"})
-        expect(result["isError"] is False and text["pane"] == "terminal_6", text)
+        expect(result["isError"] is False and text["pane"] == "6", text)
 
         result, text = client.call("doc_update", {"path": "notes.md", "content": "one", "pane": "terminal_6"})
         expect(result["isError"] is False and text["bytes"] == 3 and text["reloaded"] == "terminal_6", text)
@@ -235,6 +245,82 @@ def unit():
         expect(result["isError"] is False, text)
         result, text = client.call("doc_close", {"pane": "terminal_6"})
         expect(result["isError"] is False and text["closed"] == "terminal_6", text)
+
+        _, tab_string = client.call("pane_list", {"tab": "0"})
+        expect(len(tab_string["panes"]) == 3, tab_string)
+
+        result, text = client.call("pane_read", {"pane": "terminal_1", "lines": "abc"})
+        expect(result["isError"] and "must be an integer" in text, text)
+
+        result, text = client.call("pane_read", {"pane": "terminal_999"})
+        expect(result["isError"] and "pane not found" in text, text)
+
+        result, text = client.call("pane_close", {"pane": "terminal_1", "force": "false"})
+        expect(result["isError"] and "refusing to close" in text, text)
+
+        result, text = client.call("pane_close", {"pane": "plugin_1"})
+        expect(result["isError"] and "plugin pane" in text, text)
+
+        result, text = client.call("layout_apply", {"layout_string": "layout { pane }"})
+        expect(result["isError"] and "refusing to close" in text, text)
+        result, text = client.call("layout_apply", {"layout_string": "layout { pane }", "force": True})
+        expect(result["isError"] is False and text["applied"] == "active tab", text)
+
+        result, text = client.call("doc_reload", {"pane": "terminal_1"})
+        expect(result["isError"] and "only targets helix" in text, text)
+
+        result, text = client.call("doc_open", {"path": "README.md", "tab": "freshdocs", "focus": False})
+        expect(result["isError"] is False and text["pane"] == "6", text)
+        lines = open(os.path.join(root, "args.log"), encoding="utf-8").read().splitlines()
+        expect(any("freshdocs" in line for line in lines[-3:]), lines[-3:])
+
+        os.makedirs(os.path.join(workroot, "sub"))
+        with open(os.path.join(workroot, "sub", "README.md"), "w", encoding="utf-8") as handle:
+            handle.write("sub\n")
+        result, text = client.call("doc_open", {"path": "sub/README.md", "focus": False})
+        expect(result["isError"] is False and text["pane"] == "terminal_9", text)
+        result, text = client.call("doc_reveal", {"path": "sub/README.md"})
+        expect(result["isError"] is False and text["pane"] == "terminal_9", text)
+
+        result, text = client.call("doc_update", {"path": "reload.md", "content": "x", "pane": "terminal_1"})
+        expect(result["isError"] is False and "only targets helix" in (text["reload_error"] or ""), text)
+
+        result, text = client.call("doc_update", {"path": "big.md", "content": "x" * (1024 * 1024 + 1)})
+        expect(result["isError"] and "exceeds" in text, text)
+
+        client.proc.stdin.write(json.dumps({"jsonrpc": "2.0", "method": "notifications/progress"}) + "\n")
+        client.proc.stdin.flush()
+        response = client.request("ping")
+        expect(response.get("result") == {}, response)
+
+        result, text = client.call("doc_update", {"path": ".claude/settings.json", "content": "{}"})
+        expect(result["isError"] and "protected path" in text, text)
+
+        outside = tempfile.mkdtemp(prefix="agents-mcp-outside.")
+        victim = os.path.join(outside, "victim")
+        with open(victim, "w", encoding="utf-8") as handle:
+            handle.write("safe\n")
+        os.symlink(victim, os.path.join(workroot, "escape-link"))
+        result, text = client.call("doc_update", {"path": "escape-link", "content": "owned", "force": True})
+        expect(result["isError"] and "escapes root" in text, text)
+        expect(open(victim, encoding="utf-8").read() == "safe\n", "outside untouched")
+
+        secret = os.path.join(workroot, "secret.md")
+        with open(secret, "w", encoding="utf-8") as handle:
+            handle.write("old\n")
+        os.chmod(secret, 0o600)
+        result, text = client.call("doc_update", {"path": "secret.md", "content": "new\n", "force": True})
+        expect(result["isError"] is False, text)
+        expect(os.stat(secret).st_mode & 0o777 == 0o600, "mode preserved")
+
+        current_hash = __import__("hashlib").sha256(b"new\n").hexdigest()
+        result, text = client.call("doc_update", {"path": "secret.md", "content": "three\n", "expected_sha256": current_hash})
+        expect(result["isError"] is False, text)
+        result, text = client.call("doc_update", {"path": "ghost.md", "content": "x", "expected_sha256": "deadbeef"})
+        expect(result["isError"] and "does not exist" in text, text)
+
+        response = client.request("tools/call", [])
+        expect("error" in response, response)
 
         ro = Client(env, ["--read-only"])
         try:
