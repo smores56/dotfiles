@@ -128,15 +128,12 @@ setup_file() {
         .config/fish/conf.d/20-abbreviations.fish .config/helix/config.toml \
         .config/helix/languages.toml \
         .config/zellij/config.kdl .config/yazi/yazi.toml \
-        .config/gh/config.yml .config/sdlc/gh-dash.yml .local/bin/gh-sdlc \
-        .local/share/gh/extensions/gh-sdlc/gh-sdlc .local/bin/sops-age-key \
+        .config/gh/config.yml .local/bin/sops-age-key \
         .agents/skills/sdlc/SKILL.md \
         .claude/CLAUDE.md .claude/agents/Explore.md; do
         run links_into_repo "$h/$target"
         assert_success
     done
-    run test -x "$h/.local/bin/gh-sdlc"
-    assert_success
     if [ "$os" = Darwin ]; then
         run links_into_repo "$h/Library/Application Support/lazygit/config.yml"
         assert_success

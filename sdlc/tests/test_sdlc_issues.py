@@ -158,7 +158,7 @@ if os.path.exists(exit_path):
 '''
 
 FAKE_FZF = '''#!{python}
-import json, os, shlex, sys
+import json, os, sys
 
 state = os.environ["FAKE_GH_STATE"]
 args = sys.argv[1:]
@@ -166,21 +166,9 @@ rows = sys.stdin.read().splitlines()
 sys.stderr.write("fzf draws its ui here\\n")
 with open(os.path.join(state, "fzf.jsonl"), "a") as fh:
     fh.write(json.dumps(args) + "\\n")
-header = args[args.index("--header") + 1]
-name = header.replace(" ", "-")
-with open(os.path.join(state, "rows-" + name + ".txt"), "w") as fh:
+with open(os.path.join(state, "rows.txt"), "w") as fh:
     fh.write("\\n".join(rows))
-picks = {"sdlc features": "fzf-feature.txt", "sdlc actions": "fzf-action.txt"}
-if header not in picks:
-    # The TUI's header is dynamic; it exercises the bindings, not this picker.
-    sys.exit(0)
-with open(os.path.join(state, picks[header])) as fh:
-    want = fh.read().strip()
-for row in rows:
-    if row.split("\\t")[0] == want:
-        sys.stdout.write(row + "\\n")
-        sys.exit(0)
-sys.exit(1)
+sys.exit(0)
 '''
 
 EXPORT = (
@@ -332,8 +320,6 @@ class GhTest(unittest.TestCase):
     def fakes(self):
         self.script("revdiff", FAKE_REVDIFF)
         self.script("fzf", FAKE_FZF)
-        self.serve("fzf-feature.txt", "1\n")
-        self.serve("fzf-action.txt", "show\n")
 
     def reset_calls(self):
         path = os.path.join(self.state, "calls.jsonl")
@@ -1199,79 +1185,11 @@ class TuiTest(GhTest):
             self.assertIn("_tui key %s {1}" % binding.action, bound)
 
 
-class PickCliTest(GhTest):
-    def setUp(self):
-        super().setUp()
-        self.serve_feature(todo_feature())
-        self.fakes()
-
-    def test_picks_the_feature_then_the_action(self):
-        out = self.run_cli("pick")
-        self.assertEqual(out.returncode, 0, out.stderr)
-        self.assertIn("Use GitHub issues.", out.stdout)
-        headers = [call[call.index("--header") + 1] for call in self.fzf_calls()]
-        self.assertEqual(headers, ["sdlc features", "sdlc actions"])
-
-    def test_feature_rows_carry_the_number_and_a_live_preview(self):
-        self.run_cli("pick")
-        args = self.fzf_calls()[0]
-        self.assertEqual(args[args.index("--with-nth") + 1], "2..")
-        self.assertEqual(args[args.index("--preview") + 1], "sdlc show {1}")
-        with open(os.path.join(self.state, "rows-sdlc-features.txt")) as fh:
-            self.assertEqual(
-                fh.read().splitlines(),
-                ["1\t#1 Reduce bespoke tooling [todo] nix-config"],
-            )
-
-    def test_all_reaches_terminal_features(self):
-        self.serve_list(
-            [
-                todo_feature(),
-                issue(
-                    2,
-                    "Old done thing",
-                    DESIGN,
-                    ["type:feature", "repo:sdlc", "status:done"],
-                    state="CLOSED",
-                ),
-            ]
-        )
-        self.run_cli("pick", "--all")
-        with open(os.path.join(self.state, "rows-sdlc-features.txt")) as fh:
-            self.assertIn("2\t#2 Old done thing [done] sdlc", fh.read())
-
-    def test_canceling_the_feature_pick_runs_nothing(self):
-        self.serve("fzf-feature.txt", "no-such-number\n")
-        out = self.run_cli("pick")
-        self.assertEqual(out.returncode, 0, out.stderr)
-        self.assertEqual(len(self.fzf_calls()), 1)
-        self.assertEqual(self.calls_for("issue", "view"), [])
-
-    def test_approve_from_the_picker_stays_behind_the_tty_gate(self):
-        self.serve("fzf-action.txt", "approve\n")
-        out = self.run_cli("pick")
-        self.assertNotEqual(out.returncode, 0)
-        self.assertIn("TTY", out.stderr + out.stdout)
-        self.assertEqual(self.calls_for("issue", "edit"), [])
-
-    def test_complete_from_the_picker_declines_by_default(self):
-        self.serve("fzf-action.txt", "complete\n")
-        out = self.run_cli("pick", stdin="n\n")
-        self.assertEqual(out.returncode, 0, out.stderr)
-        self.assertIn("not completed", out.stdout)
-        self.assertEqual(self.calls_for("issue", "close"), [])
-
-    def test_pick_keeps_the_fzf_ui_on_stderr(self):
-        out = self.run_cli("pick")
-        self.assertEqual(out.returncode, 0, out.stderr)
-        self.assertIn("fzf draws its ui here", out.stderr)
-
+class UsageTest(GhTest):
     def test_bare_sdlc_prints_usage(self):
         out = self.run_cli()
         self.assertEqual(out.returncode, 0, out.stderr)
         self.assertIn("usage: sdlc", out.stdout)
-
-
 class CommentCliTest(GhTest):
     def setUp(self):
         super().setUp()
@@ -1319,7 +1237,7 @@ if __name__ == "__main__":
 
 
 class TransitionRefusalTest(GhTest):
-    """The refusals the gh-dash keymap used to own live with the CLI."""
+    """The refusals the old keymap owned still live with the CLI."""
 
     def test_a_task_verb_refuses_a_feature(self):
         self.serve_issue(issue(5, "A feature", labels=["type:feature", "status:approved"]))

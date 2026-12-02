@@ -328,7 +328,7 @@ exp_() { # exp_ <name>: an abbreviation's expansion, or nothing
     run --separate-stderr exp_ a
     assert_output maki
     run --separate-stderr exp_ s
-    assert_output 'sdlc pick'
+    assert_output 'sdlc tui'
     run --separate-stderr exp_ d
     assert_output "git -C ~/.dotfiles pull --ff-only --no-rebase --autostash && mise -C ~/.dotfiles bootstrap --prune-dotfiles && begin; mise -C ~/.dotfiles dot status --missing --json >/dev/null; or mise -C ~/.dotfiles dot status --missing; end"
 }

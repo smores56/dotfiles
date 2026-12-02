@@ -74,17 +74,6 @@ query($owner: String!, $name: String!) {
 }
 """
 
-ACTIONS = ("show", "status", "review", "comment", "next", "approve", "complete", "cancel")
-ACTION_HELP = {
-    "show": "print the body and comments",
-    "status": "show approval and task state",
-    "review": "open revdiff and post the notes",
-    "comment": "open $EDITOR and post a comment",
-    "next": "print the next ready task",
-    "approve": "record design approval (TTY only)",
-    "complete": "close as done (terminal)",
-    "cancel": "close as canceled (terminal)",
-}
 REVDIFF_NOTE_RE = re.compile(
     r"^## (?P<file>.+?):(?P<start>\d+)(?:-(?P<end>\d+))? \((?P<type>\+|-| )\)$"
 )
@@ -526,12 +515,12 @@ def task_counts(tasks):
     return open_count, ready, blocked
 
 
-def fzf(rows, header, preview=None, extra=(), cancel_ok=True):
+def fzf(rows, header, preview=None, extra=()):
     """Pick one `value<TAB>label` row with fzf. Returns the value, or "".
 
     Only stdout is captured: fzf paints its interface on the terminal itself.
-    `cancel_ok` is for pickers (abort means "do nothing"); the dashboard
-    passes False so a rejected binding or a missing fzf option is an error.
+    An abort (130) is the user quitting; any other failure is surfaced so a
+    rejected binding or an fzf without a required option is not a silent no-op.
     """
     if not shutil.which("fzf"):
         raise CliError("sdlc needs fzf on PATH")
@@ -548,8 +537,6 @@ def fzf(rows, header, preview=None, extra=(), cancel_ok=True):
     if proc.returncode == 130:
         return ""
     if proc.returncode != 0:
-        if cancel_ok:
-            return ""
         raise CliError("fzf exited %d" % proc.returncode)
     if not proc.stdout.strip():
         return ""
@@ -1452,8 +1439,7 @@ def cmd_tui(args):
         for binding in tui_bindings(state):
             extra += ["--bind", binding]
         fzf(rows, tui_header(state),
-            preview="%s {1}" % tui_command("preview"), extra=extra,
-            cancel_ok=False)
+            preview="%s {1}" % tui_command("preview"), extra=extra)
     finally:
         if not provided:
             shutil.rmtree(state, ignore_errors=True)
@@ -1479,30 +1465,6 @@ def tui_callback(argv):
     raise CliError("unknown _tui callback: %s" % " ".join(argv))
 
 
-def cmd_pick(args):
-    """fzf over features, then over actions, then run the action's command."""
-    if args.repo:
-        os.environ["SDLC_REPO"] = args.repo
-    repo = registry_repo()
-    features = feature_issues(repo, all_states=args.all)
-    if not features:
-        raise CliError("no features in %s" % repo)
-    rows = []
-    for feature in features:
-        number, title, status, names = summary(feature)
-        rows.append("%d\t#%d %s [%s] %s" % (number, number, title, status, names or "-"))
-    number = fzf(rows, "sdlc features", "sdlc show {1}")
-    if not number:
-        return
-    action = fzf(
-        ["%s\t%s" % (name, ACTION_HELP[name]) for name in ACTIONS], "sdlc actions"
-    )
-    if not action:
-        return
-    if action in ("complete", "cancel") and not confirm("%s #%s" % (action, number)):
-        print("not %s" % ("completed" if action == "complete" else "canceled"))
-        return
-    raise SystemExit(main([action, number]))
 def feature_arg(parser, required=True, help_text="issue number or title substring"):
     parser.add_argument("feature", nargs=None if required else "?", help=help_text)
 
@@ -1575,11 +1537,6 @@ def build_parser():
     p = sub.add_parser("tui", help="open the persistent fzf dashboard")
     p.add_argument("--repo", help="registry repo (default $SDLC_REPO)")
     p.set_defaults(fn=cmd_tui)
-
-    p = sub.add_parser("pick", help="pick a feature and an action in fzf")
-    p.add_argument("--all", action="store_true", help="include terminal features")
-    p.add_argument("--repo", help="registry repo (default $SDLC_REPO)")
-    p.set_defaults(fn=cmd_pick)
 
     p = sub.add_parser("review", help="review a feature body in revdiff and post the notes")
     feature_arg(p)

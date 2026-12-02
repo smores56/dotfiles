@@ -79,7 +79,7 @@ results go in issue comments or a trailing `Evidence` appendix of links.
   Labels: `type:feature`, `repo:<name>`,
   `status:todo|in-progress|done|canceled|approved|needs-reapproval`.
   Assignee = claim.
-- `pick`, `review`, and `comment` are human-interactive; agents use
+- `tui`, `review`, and `comment` are human-interactive; agents use
   `list|show|status|next`.
 - Status follows the landing artifact: the merged PR (linking the task issue)
   in `pr` repos, the merge commit on `main` in `local` repos, a `Refs

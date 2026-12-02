@@ -10,7 +10,7 @@ abbr -a m mkdir -p
 # The todo list is one file on the Syncthing file plane; tuxedo takes the path.
 abbr -a td tuxedo /srv/files/todos/todo.txt
 abbr -a a maki
-abbr -a s 'sdlc pick'
+abbr -a s 'sdlc tui'
 # pull.rebase is on, so --no-rebase keeps this a fast-forward or nothing. The
 # status guard catches bootstrap exiting 0 with dotfiles left unapplied.
 abbr -a d 'git -C ~/.dotfiles pull --ff-only --no-rebase --autostash && mise -C ~/.dotfiles bootstrap --prune-dotfiles && begin; mise -C ~/.dotfiles dot status --missing --json >/dev/null; or mise -C ~/.dotfiles dot status --missing; end'

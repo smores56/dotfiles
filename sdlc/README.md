@@ -21,73 +21,42 @@ sdlc task add FEATURE TITLE [--needs T1,T2|10,12]
 sdlc task edit ISSUE [--needs T1,T2|10,12] [--title TITLE]
 sdlc task start|done|cancel ISSUE
 sdlc complete|cancel FEATURE
-sdlc pick [--all] [--repo OWNER/REPO]   # fzf: pick a feature, then an action
+sdlc tui                            # persistent fzf dashboard over open features
 sdlc review FEATURE [--dry-run]     # revdiff review -> issue comment
 sdlc comment FEATURE                # comment in $EDITOR
 ```
 
-`sdlc pick` shells out to `fzf`: one list of features with `sdlc show` as the
-preview, then the action list. It needs a terminal, so agents never call it.
+## Interactive dashboard (`sdlc tui`)
 
-## Interactive dashboard (`gh sdlc`)
-
-`gh sdlc` opens [gh-dash] on the registry. It is a local gh extension
-(`home/.local/bin/gh-sdlc`, also linked into gh's extension directory) plus a
-dedicated config (`home/.config/sdlc/gh-dash.yml`). It does not change this
-CLI; agents keep using the non-interactive commands.
-
-Build the smores56 gh-dash fork once, then apply the dotfiles:
-
-```sh
-git get smores56/gh-dash
-cd /srv/git/github.com/smores56/gh-dash/main
-MISE_LOCKED=0 mise x go@1.27.1 -- go build \
-  -ldflags '-X github.com/dlvhdr/gh-dash/v4/cmd.Version=v4.26.3-sdlc' -o gh-dash .
-mkdir -p ~/.local/share/gh/extensions/gh-dash
-cp gh-dash ~/.local/share/gh/extensions/gh-dash/gh-dash
-mise dot apply
-gh sdlc
-```
-
-The fork keeps v4.26.3 but uses an issue-only repository type, so the issue
-query no longer asks for `repository.branchProtectionRules` — a field private
-repos on the Free plan cannot read (upstream
-[#562](https://github.com/dlvhdr/gh-dash/issues/562)). The wrapper requires the
-`v4.26.3-sdlc` version marker. `?` lists all nine named verbs. The table hides
-the redundant repo, creator, state, reactions, and created-at columns; the
-section title carries the state. The wrapper rejects a stock gh-dash build, so
-rebuild after pulling the fork. `gh extension list` can keep the old pin after
-swapping the binary; `gh dash --version` is authoritative.
-
-Sections are Features, In progress, Unapproved, Re-approval, Tasks, and Closed.
-`Unapproved` is the absence of the approval label; `Re-approval` is the explicit
-`status:needs-reapproval` label. `/` filters the current section; `r` refreshes
-it and `R` refreshes every section.
-
-Keys on a selected issue:
+`sdlc tui` opens one fzf session over a single GraphQL snapshot. Features sit at
+the bottom with the detail preview above: approval state and hashes, every
+task's state, and ready/blocked counts. `enter` opens a feature's tasks, `esc`
+returns, and `ctrl-r` re-reads the registry. The session keeps no state after
+it exits, and agents keep using the non-interactive commands.
 
 | Key | Action |
 | --- | --- |
-| `S` | `sdlc status` (design hash, approval, task counts) |
-| `N` | `sdlc next` (next ready task) |
-| `v` | `sdlc review` (revdiff → comment) |
-| `V` | `sdlc approve` (prompts) |
-| `D` | `sdlc complete` (confirms; refuses open tasks) |
-| `x` | `sdlc cancel` (confirms) |
-| `T` | `sdlc task start` |
-| `d` | `sdlc task done` (confirms) |
-| `ctrl+x` | `sdlc task cancel` (confirms) |
+| `enter` / `esc` | open a feature's tasks / back (or quit) |
+| `ctrl-r` | re-snapshot and reload |
+| `alt-s` | `sdlc show` (paged body; task detail in the task view) |
+| `alt-n` | `sdlc next` (next ready task) |
+| `alt-a` | `sdlc approve` (live-hash prompt, TTY only) |
+| `alt-c` | `sdlc complete` (confirms; refuses open tasks) |
+| `alt-x` | `sdlc cancel` (confirms) |
+| `alt-v` | `sdlc review` (revdiff → comment) |
+| `alt-t` | `sdlc task start` |
+| `alt-e` | `sdlc task done` (confirms; closes it) |
+| `alt-g` | `sdlc task cancel` (confirms) |
+| `alt-o` | open the issue in a browser |
 
-The wrapper pins `SDLC_REPO=smores56/sdlc`; a second registry needs its own
-config and wrapper. Every key passes the row's repo, so a
-row from another repo is refused. `--config` makes gh-dash read only this file;
-the global gh-dash config does not apply. The custom `x` replaces gh-dash's
-close; `t` remains smart filtering. `s` cycles gh-dash's views; only the
-Issues view has the sdlc verbs, and the PR view is intentionally empty. The
-Closed section is browse-only: the verbs refuse closed issues. Press `R` to
-refresh every section after an action.
+Feature-scope keys are refused in the task view and task-scope keys in the
+feature view. The dashboard needs a recent fzf (0.75 verified) for `--id-nth`,
+`--track`, `transform`, and `transform-header`.
 
-[gh-dash]: https://github.com/dlvhdr/gh-dash
+The snapshot caps at 100 open features, 100 sub-issues per feature, 20 blockers
+per task, and the last 100 comments. A task with more than 20 blockers can read
+`ready` here and `blocked` in `sdlc status`; `ctrl-r` is the recovery for a
+label write that has not reached the search index yet.
 
 ## Tests
 
