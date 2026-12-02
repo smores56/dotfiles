@@ -25,6 +25,9 @@ terminal {
     font "Google Sans Code"
     opacity 0.95
     macos_option_as_alt "both"
+{%- if vars.zellij_terminal_font_size is defined %}
+    font_size {{ vars.zellij_terminal_font_size }}
+{%- endif %}
     theme {
         background "#232136"
     }

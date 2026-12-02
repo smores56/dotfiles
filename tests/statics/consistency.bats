@@ -68,7 +68,7 @@ load ../helpers
 }
 
 @test "zellij's ansi theme ships the standalone terminal palette config.kdl names" {
-    run grep -qxF 'theme "ansi"' "$dotfiles_root/home/.config/zellij/config.kdl"
+    run grep -qxF 'theme "ansi"' "$dotfiles_root/home/.config/zellij/config.kdl.tera"
     assert_success
     run grep -qF 'terminal_colors {' "$dotfiles_root/home/.config/zellij/themes/ansi.kdl"
     assert_success

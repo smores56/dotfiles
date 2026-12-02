@@ -29,7 +29,9 @@ min_version = "2026.11.9"
 ] }
 "~/.config/yazi" = { source = "home/.config/yazi", mode = "symlink-each" }
 "~/.config/sops/sops.yaml" = { source = "home/.config/sops/sops.yaml" }
-"~/.config/zellij" = { source = "home/.config/zellij", mode = "symlink-each" }
+# Rendered so an environment can size the standalone window's font.
+"~/.config/zellij" = { source = "home/.config/zellij", mode = "symlink-each", exclude = ["config.kdl.tera"] }
+"~/.config/zellij/config.kdl" = { source = "home/.config/zellij/config.kdl.tera", mode = "template" }
 "~/.local/bin" = { source = "home/.local/bin", mode = "symlink-each", exclude = ["maki"] }
 "~/.local/bin/sdlc" = { source = "sdlc/sdlc_issues.py" }
 # maki is built for personal machines: the identity profile, not an OS, decides.

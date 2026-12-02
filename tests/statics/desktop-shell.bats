@@ -3,7 +3,7 @@
 load ../helpers
 
 @test "the multiplexer starts fish and sv is a function" {
-    run grep -qx 'default_shell "fish"' "$dotfiles_root/home/.config/zellij/config.kdl"
+    run grep -qx 'default_shell "fish"' "$dotfiles_root/home/.config/zellij/config.kdl.tera"
     assert_success
     run test -f "$dotfiles_root/home/.config/fish/functions/sv.fish"
     assert_success
@@ -75,7 +75,7 @@ load ../helpers
 # Without decorations the macOS window is borderless: it cannot be dragged or
 # resized, and AeroSpace's dialog heuristic floats it.
 @test "the zellij window keeps its title bar" {
-    run grep -qE '^\s*window_decorations\s+false' "$dotfiles_root/home/.config/zellij/config.kdl"
+    run grep -qE '^\s*window_decorations\s+false' "$dotfiles_root/home/.config/zellij/config.kdl.tera"
     assert_failure
 }
 

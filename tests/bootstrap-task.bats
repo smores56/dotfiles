@@ -128,7 +128,7 @@ setup_file() {
     for target in .zshenv .config/shell/env.sh .config/fish/config.fish \
         .config/fish/conf.d/20-abbreviations.fish .config/helix/config.toml \
         .config/helix/languages.toml \
-        .config/zellij/config.kdl .config/yazi/yazi.toml \
+        .config/yazi/yazi.toml \
         .config/gh/config.yml .local/bin/sops-age-key \
         .agents/skills/sdlc/SKILL.md \
         .claude/CLAUDE.md .claude/agents/Explore.md; do
@@ -142,6 +142,12 @@ setup_file() {
         run links_into_repo "$h/.config/lazygit/config.yml"
         assert_success
     fi
+    # zellij's config is rendered so one environment can size the window's
+    # font; without that var the terminal block keeps zellij's own size.
+    run sh -c "awk '/^terminal \\{/,/^\\}/' '$h/.config/zellij/config.kdl' | grep -q font_size"
+    assert_failure
+    run grep -qx 'default_shell "fish"' "$h/.config/zellij/config.kdl"
+    assert_success
     run grep -qx 'git_protocol: https' "$h/.config/gh/config.yml"
     assert_success
     run grep -E 'matched no files|ignoring entry' "$BATS_FILE_TMPDIR/mise.log"
@@ -379,7 +385,7 @@ setup_file() {
         assert_success
         run test -f "$h/Library/Fonts/GoogleSansCode-Italic-MONO-VF.ttf"
         assert_success
-        run links_into_repo "$h/.config/zellij/config.kdl"
+        run test -f "$h/.config/zellij/config.kdl"
         assert_success
         run test -e "$h/.local/bin/wallpapers"
         assert_failure
@@ -465,6 +471,8 @@ EOF
     run links_into_repo "$h/.config/fish/conf.d/90-work.fish"
     assert_success
     run grep -q 'This is a work host' "$h/.claude/work.md"
+    assert_success
+    run sh -c "awk '/^terminal \\{/,/^\\}/' '$h/.config/zellij/config.kdl' | grep -qx '    font_size 15'"
     assert_success
     # The employer's own rc file is a real file the env must not replace.
     run test -L "$h/.zshrc"
