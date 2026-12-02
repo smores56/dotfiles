@@ -10,13 +10,13 @@
 - Run `research` before any non-trivial design; run `review` before merging non-trivial changes
 - Behavior-changing work in testable code starts red: run the `test-driven-development` skill (failing test → minimal fix → refactor). Config or verification-only changes skip the loop — verify with the repo's checks instead
 - Before a non-trivial decision stands, spawn a fresh read-only subagent to argue against it
-- Commit messages and PR titles: Conventional Commits (feat, fix, refactor, chore, docs, test, perf, ci) with `type(scope): description` in repos with `smores.flow` set; elsewhere follow the repo's own convention (contributing docs, installed team skills, recent merged PRs)
+- Commit messages and PR titles: Conventional Commits (feat, fix, refactor, chore, docs, test, perf, ci) with `type(scope): description` in personal and employer repos; elsewhere follow the repo's own convention (contributing docs, installed team skills, recent merged PRs)
 - After opening any PR, run the `resolve-pr` skill on it until it is ready to merge
 - Push immediately after committing; a worktree branch can already track `origin/main`, so push with `git push -u origin HEAD`; no `Co-Authored-By` trailers
-- How changes land follows `git config smores.flow`, independent of the classify step:
-  - `local` (personal repos): no PR. Feature work → worktree → commit and push per change → `review` → merge to `main` locally → push → `git -C <repo> worktree remove <repo>/<slug>` and `git branch -d <branch>` (a squash merge needs `-D` after checking the content landed); quick fixes commit directly to `main`. `Refs #<issue>` in commits is fine; close issues with `sdlc`/`gh issue close`
-  - `pr` (work repos): every change lands through a PR with `gh pr create`; one PR may cover several SDLC tasks. Quick fixes still need a PR; never merge to main yourself. Never file work features in the personal `sdlc` registry — run sdlc phases in the conversation with the human approving in chat
-  - unset (third-party checkouts): follow the repo's own contribution rules
+- How changes land follows what the repo is, independent of the classify step:
+  - personal repos (`/srv/git/github.com/smores56/*`): no PR. Feature work → worktree → commit and push per change → `review` → merge to `main` locally → push → `git -C <repo> worktree remove <repo>/<slug>` and `git branch -d <branch>` (a squash merge needs `-D` after checking the content landed); quick fixes commit directly to `main`. `Refs #<issue>` in commits is fine; close issues with `sdlc`/`gh issue close`
+  - employer repos (any other `/srv/git/<host>/<org>/<repo>`): every change lands through a PR with `gh pr create`; one PR may cover several SDLC tasks. Quick fixes still need a PR; never merge to main yourself. Never file work features in the personal `sdlc` registry — run sdlc phases in the conversation with the human approving in chat
+  - third-party checkouts: follow the repo's own contribution rules
 
 # Loop
 - CI is a second gate, never a debugger: reproduce any failure locally with the same command before pushing again. A failure only CI can reproduce is an environment bug to fix, not a reason to push
