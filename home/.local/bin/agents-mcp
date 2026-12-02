@@ -20,6 +20,9 @@ import shlex
 import shutil
 import subprocess
 import sys
+import threading
+import uuid
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import tempfile
 import time
 
@@ -39,6 +42,7 @@ DENY_NAMES = {".mcp.json", ".claude.json", ".env", "AGENTS.md", "CLAUDE.md"}
 ROOT = os.path.abspath(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd())
 DOCS_TAB = "docs"
 LAST_WRITTEN = {}
+PROCESS_LOCK = threading.Lock()
 
 
 class ToolError(Exception):
@@ -1025,9 +1029,28 @@ def reply_error(request_id, code, message):
     write_message({"jsonrpc": "2.0", "id": request_id, "error": {"code": code, "message": message}})
 
 
-def handle(request, session):
+def result_message(request_id, result):
+    return {"jsonrpc": "2.0", "id": request_id, "result": result}
+
+
+def error_message(request_id, code, message):
+    return {"jsonrpc": "2.0", "id": request_id, "error": {"code": code, "message": message}}
+
+
+def process(request, session):
+    if isinstance(request, list):
+        responses = []
+        for item in request:
+            response = process(item, session)
+            if response is None:
+                continue
+            if isinstance(response, list):
+                responses.extend(response)
+            else:
+                responses.append(response)
+        return responses or None
     if not isinstance(request, dict):
-        return
+        return error_message(None, -32600, "invalid request")
     method = request.get("method")
     request_id = request.get("id")
     is_notification = "id" not in request
@@ -1035,57 +1058,147 @@ def handle(request, session):
     if params is None:
         params = {}
     if not isinstance(params, dict):
-        if not is_notification:
-            reply_error(request_id, -32602, "params must be an object")
-        return
+        return None if is_notification else error_message(request_id, -32602, "params must be an object")
 
     if method == "initialize":
         requested = params.get("protocolVersion")
         version = requested if requested in PROTOCOL_VERSIONS else PROTOCOL_VERSIONS[-1]
-        reply(request_id, {
+        return result_message(request_id, {
             "protocolVersion": version,
             "capabilities": {"tools": {"listChanged": False}},
             "serverInfo": {"name": SERVER_NAME, "version": SERVER_VERSION},
         })
-        return
     if is_notification:
-        return
+        return None
     if method == "ping":
-        reply(request_id, {})
-        return
+        return result_message(request_id, {})
     if method == "tools/list":
         tools = [tool for tool in TOOLS if not READ_ONLY or tool["name"] not in WRITE_TOOLS]
-        reply(request_id, {"tools": tools})
-        return
+        return result_message(request_id, {"tools": tools})
     if method == "tools/call":
         name = params.get("name")
         args = params.get("arguments")
         if not isinstance(name, str) or not name:
-            reply_error(request_id, -32602, "name must be a non-empty string")
-            return
+            return error_message(request_id, -32602, "name must be a non-empty string")
         if args is None:
             args = {}
         if not isinstance(args, dict):
-            reply_error(request_id, -32602, "arguments must be an object")
-            return
+            return error_message(request_id, -32602, "arguments must be an object")
         if READ_ONLY and name in WRITE_TOOLS:
-            reply(request_id, {"content": [{"type": "text", "text": "read-only mode: %s is disabled" % name}], "isError": True})
-            return
+            return result_message(request_id, {"content": [{"type": "text", "text": "read-only mode: %s is disabled" % name}], "isError": True})
         try:
             result = dispatch(session, name, args)
         except ToolError as exc:
-            reply(request_id, {"content": [{"type": "text", "text": str(exc)}], "isError": True})
-            return
+            return result_message(request_id, {"content": [{"type": "text", "text": str(exc)}], "isError": True})
         except Exception as exc:  # noqa: BLE001 - a tool must not kill the server
             LOG.exception("tool %s failed", name)
-            reply(request_id, {"content": [{"type": "text", "text": "internal error: %s" % exc}], "isError": True})
-            return
-        reply(request_id, {
+            return result_message(request_id, {"content": [{"type": "text", "text": "internal error: %s" % exc}], "isError": True})
+        return result_message(request_id, {
             "content": [{"type": "text", "text": json.dumps(result, indent=2)}],
             "isError": False,
         })
-        return
-    reply_error(request_id, -32601, "unknown method: %s" % method)
+    return error_message(request_id, -32601, "unknown method: %s" % method)
+
+
+def handle(request, session):
+    response = process(request, session)
+    if response is not None:
+        write_message(response)
+
+
+HTTP_SESSION_ID = uuid.uuid4().hex
+
+
+class MCPHTTPHandler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+    server_version = "agents-mcp/" + SERVER_VERSION
+
+    def log_message(self, fmt, *args):
+        LOG.debug("http: " + fmt, *args)
+
+    def _json(self, status, payload, session_id=None):
+        body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        if session_id:
+            self.send_header("Mcp-Session-Id", session_id)
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _allowed(self):
+        port = self.server.server_port
+        host = self.headers.get("Host")
+        if host and host not in ("127.0.0.1:%d" % port, "localhost:%d" % port, "[::1]:%d" % port):
+            self.send_error(403, "host not allowed")
+            return False
+        origin = self.headers.get("Origin")
+        if origin and origin not in ("http://127.0.0.1:%d" % port, "http://localhost:%d" % port):
+            self.send_error(403, "origin not allowed")
+            return False
+        return True
+
+    def do_POST(self):
+        if not self._allowed():
+            return
+        if not self.headers.get("Content-Type", "").startswith("application/json"):
+            self._json(415, error_message(None, -32600, "Content-Type must be application/json"))
+            return
+        if self.path.split("?", 1)[0] not in ("/mcp", "/"):
+            self.send_error(404)
+            return
+        length = int(self.headers.get("Content-Length") or 0)
+        if length > MAX_LINE_BYTES:
+            self._json(413, error_message(None, -32600, "request too large"))
+            return
+        raw = self.rfile.read(length)
+        try:
+            request = json.loads(raw)
+        except ValueError:
+            self._json(400, error_message(None, -32700, "parse error"))
+            return
+        with PROCESS_LOCK:
+            response = process(request, self.server.session)
+        session_id = self.headers.get("Mcp-Session-Id")
+        if isinstance(request, dict) and request.get("method") == "initialize":
+            session_id = HTTP_SESSION_ID
+        if response is None:
+            self.send_response(202)
+            if session_id:
+                self.send_header("Mcp-Session-Id", session_id)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        if "text/event-stream" in self.headers.get("Accept", ""):
+            body = ("event: message\ndata: " + json.dumps(response, separators=(",", ":")) + "\n\n").encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Cache-Control", "no-cache")
+            self.send_header("Content-Length", str(len(body)))
+            if session_id:
+                self.send_header("Mcp-Session-Id", session_id)
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        self._json(200, response, session_id)
+
+    def do_GET(self):
+        self.send_error(405, "server-initiated streams are not supported")
+
+    def do_DELETE(self):
+        self.send_response(204)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+
+def run_http(host, port, session):
+    server = ThreadingHTTPServer((host, port), MCPHTTPHandler)
+    server.session = session
+    LOG.info("http listening on http://%s:%d/mcp (session %s)", host, port, session)
+    try:
+        server.serve_forever()
+    finally:
+        server.server_close()
 
 
 def main(argv=None):
@@ -1096,6 +1209,9 @@ def main(argv=None):
     parser.add_argument("--read-only", action="store_true", help="Expose only the read tools, regardless of what the client asks for.")
     parser.add_argument("--root", default=os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd(), help="Doc root; paths outside it are refused.")
     parser.add_argument("--docs-tab", default=os.environ.get("AGENTS_DOCS_TAB", "docs"), help="Tab name for docs.")
+    parser.add_argument("--http", action="store_true", help="Serve MCP over streamable HTTP instead of stdio.")
+    parser.add_argument("--host", default="127.0.0.1", help="HTTP bind address.")
+    parser.add_argument("--port", type=int, default=8765, help="HTTP port.")
     options = parser.parse_args(argv)
 
     global READ_ONLY, ROOT, DOCS_TAB
@@ -1113,19 +1229,22 @@ def main(argv=None):
         format="%(asctime)s %(levelname)s %(message)s",
     )
     LOG.info("bound to session %s", options.session)
+    if options.http:
+        run_http(options.host, options.port, options.session)
+        return 0
 
     for line in sys.stdin:
         line = line.strip()
         if not line:
             continue
         if len(line.encode("utf-8")) > MAX_LINE_BYTES:
-            reply_error(None, -32600, "request too large")
+            write_message(error_message(None, -32600, "request too large"))
             continue
         try:
             request = json.loads(line)
         except ValueError as exc:
             LOG.warning("invalid JSON: %s", exc)
-            reply_error(None, -32700, "parse error")
+            write_message(error_message(None, -32700, "parse error"))
             continue
         try:
             if isinstance(request, list):
@@ -1136,7 +1255,7 @@ def main(argv=None):
         except Exception:  # noqa: BLE001 - keep serving
             LOG.exception("request failed")
             if isinstance(request, dict) and request.get("id") is not None:
-                reply_error(request["id"], -32603, "internal error")
+                write_message(error_message(request["id"], -32603, "internal error"))
     return 0
 
 

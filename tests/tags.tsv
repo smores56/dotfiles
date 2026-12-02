@@ -25,5 +25,5 @@ zellij-remote	home/.local/bin/zellij-remote
 wallpapers	desktop/.local/bin/wallpapers
 sdlc	sdlc/*
 bootstrap-task	mise.toml mise.*.toml mise.*.lock global/* desktop/* identity/* work/* scripts/bootstrap-task.sh scripts/ssh-agent-serve.sh scripts/install-*.sh home/.claude* home/.local/bin/*
-agents-mcp	home/.local/bin/agents-mcp tests/agents-mcp/* tests/agents-mcp/fake_zellij/* tests/agents-mcp.bats
+agents-mcp	home/.local/bin/agents-mcp home/.config/maki/mcp.toml desktop/.config/systemd/user/agents-mcp.service tests/agents-mcp/* tests/agents-mcp/fake_zellij/* tests/agents-mcp.bats
 install-claude-mcp	scripts/install-claude-mcp.sh tests/install-claude-mcp.bats home/.local/bin/agents-mcp

@@ -4,8 +4,12 @@
 import json
 import os
 import shutil
+import socket
 import subprocess
 import sys
+import time
+import urllib.error
+import urllib.request
 import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -107,6 +111,78 @@ class Client:
 def expect(condition, message):
     if not condition:
         raise AssertionError(message)
+
+
+def http_unit(root, workroot, env):
+    port = 18765
+    proc = subprocess.Popen(
+        [sys.executable, SERVER, "--http", "--port", str(port), "--session", "main", "--root", workroot],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env,
+    )
+    url = "http://127.0.0.1:%d/mcp" % port
+
+    def post(payload, accept="application/json", headers=None):
+        merged = {"Content-Type": "application/json", "Accept": accept}
+        if headers:
+            merged.update(headers)
+        request = urllib.request.Request(
+            url, data=json.dumps(payload).encode(), method="POST", headers=merged,
+        )
+        with urllib.request.urlopen(request, timeout=10) as response:
+            return response.status, response.headers, response.read().decode()
+
+    try:
+        for _ in range(50):
+            try:
+                socket.create_connection(("127.0.0.1", port), timeout=0.2).close()
+                break
+            except OSError:
+                time.sleep(0.1)
+        else:
+            raise AssertionError("http server did not start: %s" % proc.stderr.read())
+
+        status, headers, body = post({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}})
+        expect(status == 200, body)
+        expect(headers.get("Mcp-Session-Id"), headers)
+        expect(json.loads(body)["result"]["serverInfo"]["name"] == "agents-mcp", body)
+
+        status, _, body = post({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
+        expect(status == 200 and any(t["name"] == "session_info" for t in json.loads(body)["result"]["tools"]), body)
+
+        status, _, body = post({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "session_info", "arguments": {}}})
+        payload = json.loads(json.loads(body)["result"]["content"][0]["text"])
+        expect(payload["attention_counts"]["needs_you"] == 1, payload)
+
+        status, _, body = post({"jsonrpc": "2.0", "id": 4, "method": "ping"}, accept="text/event-stream")
+        expect(status == 200 and body.startswith("event: message\ndata: "), body)
+        expect(json.loads(body.split("data: ", 1)[1])["result"] == {}, body)
+
+        status, _, body = post({"jsonrpc": "2.0", "method": "notifications/initialized"})
+        expect(status == 202, body)
+
+        try:
+            urllib.request.urlopen(urllib.request.Request(url, method="GET"), timeout=5)
+            raise AssertionError("GET should be 405")
+        except urllib.error.HTTPError as exc:
+            expect(exc.code == 405, exc.code)
+
+        try:
+            post({"jsonrpc": "2.0", "id": 5, "method": "ping"}, headers={"Origin": "https://evil.example"})
+            raise AssertionError("cross-origin POST should be 403")
+        except urllib.error.HTTPError as exc:
+            expect(exc.code == 403, exc.code)
+
+        try:
+            post({"jsonrpc": "2.0", "id": 6, "method": "ping"}, headers={"Content-Type": "text/plain"})
+            raise AssertionError("non-json POST should be 415")
+        except urllib.error.HTTPError as exc:
+            expect(exc.code == 415, exc.code)
+    finally:
+        proc.terminate()
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
 
 
 def unit():
@@ -340,6 +416,7 @@ def unit():
         finally:
             bad.close()
     finally:
+        http_unit(root, workroot, env)
         client.close()
         shutil.rmtree(root, ignore_errors=True)
         shutil.rmtree(workroot, ignore_errors=True)
