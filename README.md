@@ -53,7 +53,12 @@ because they need a hand, a password or a token that no repository may hold:
   password
 
 The environments are picked from the machine (see the table above); set
-`DOTFILES_ENVS` to override them.
+`DOTFILES_ENVS` to override them. The set is saved in
+`~/.config/mise/miserc.local.toml`, because mise loads `mise.<env>.toml` only
+while `MISE_ENV` names it, and a shell or shim never sees `-E`. A bootstrap that
+finds the file missing (a hand run, or one set up with `--adopt`) saves it and
+exits, so run it once more to apply the lane. To change the set later, run
+`mise bootstrap -E <set> --save-env`.
 
 | If it fails with | Do this |
 | --- | --- |

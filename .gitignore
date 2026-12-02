@@ -2,3 +2,6 @@ __pycache__/
 *.pyc
 .worktrees/
 local.env
+# `--adopt` can make this repository the global config directory; the machine's
+# own selection then lands at its root and must not dirty the tree.
+miserc.local.toml

@@ -46,7 +46,7 @@ cp -a "$root" "$source"
 git -C "$source" checkout -q -B ci-apply
 
 "$mise" bootstrap --from "file://$source?ref=ci-apply" --from-dir "$from_dir" \
-    --config-dir global -E "$env_set" --skip packages,user --yes
+    --config-dir global -E "$env_set" --save-env --skip packages,user --yes
 "$mise" -C "$from_dir" -E "$env_set" dot status
 
 link() { [ -L "$1" ] || fail "$1 is not a link into the checkout"; }

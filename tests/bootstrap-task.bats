@@ -41,6 +41,17 @@ run_mise() {
     )
 }
 
+# run_mise_unsaved <home> <args...>: mise with neither MISE_ENV nor a saved set
+# in <home>, so the pre-dotfiles hook has to record one before the dotfiles load.
+# DOTFILES_ENVS keeps the inference off the host's display and Flatpak.
+run_mise_unsaved() {
+    local home=$1
+    shift
+    env -i HOME="$home" PATH=/usr/bin:/bin:/usr/sbin:/sbin TERM=dumb \
+        DOTFILES_ENVS=identity MISE_TRUSTED_CONFIG_PATHS="$dotfiles_root" MISE_YES=1 \
+        "$mise_bin" -C "$dotfiles_root" "$@"
+}
+
 # use_home <fixture>: a private copy of a prepared HOME. The links into the
 # checkout are absolute, so a copy stays valid; mise's dotfile state is dropped
 # because it names the fixture's own paths, and a test that pruned or unapplied
@@ -610,6 +621,60 @@ EOF
     assert_failure
     run links_into_repo "$h/.config/gh/config.yml"
     assert_success
+}
+
+# mise loads mise.<env>.toml only while MISE_ENV names the set, and only
+# `--save-env` records the set for the shells and shims that never see -E. A
+# bootstrap that skipped it (an --adopt or a hand run) leaves desktop tools as
+# dead shims on PATH: the final hook saves the set and stops, and the rerun loads
+# the lane it names.
+@test "the bootstrap saves an unsaved machine set for the next apply" {
+    h=$BATS_TEST_TMPDIR/home
+    mkdir -p "$h"
+    run run_mise_unsaved "$h" bootstrap --only dotfiles,final-hook
+    assert_failure
+    assert_output --partial 'run mise bootstrap again'
+    run cat "$h/.config/mise/miserc.local.toml"
+    assert_output 'env = ["identity"]'
+    run run_mise_unsaved "$h" bootstrap --only dotfiles,final-hook
+    assert_success
+    run test -x "$h/.config/git/template/hooks/post-checkout"
+    assert_success
+}
+
+# The one-shot installers pass -E and --save-env, so the set is recorded before
+# the final hook runs: the run already loaded it and does not stop.
+@test "the installers' --save-env bootstraps once and records the set" {
+    h=$BATS_TEST_TMPDIR/home
+    mkdir -p "$h"
+    run run_mise "$h" identity bootstrap --only dotfiles,final-hook --save-env
+    assert_success
+    run cat "$h/.config/mise/miserc.local.toml"
+    assert_output 'env = ["identity"]'
+}
+
+# The final hook is bootstrap's: `mise dot apply` runs the pre-dotfiles hook but
+# must not write machine state, or every fixture apply would seed a selection.
+@test "dot apply does not save the machine set" {
+    h=$BATS_TEST_TMPDIR/home
+    mkdir -p "$h"
+    run run_mise "$h" identity dot apply
+    assert_success
+    run test -e "$h/.config/mise/miserc.local.toml"
+    assert_failure
+}
+
+# A hook runs in the directory the command was typed in, not the config root;
+# the rendered path is what finds the script from a subdirectory.
+@test "the final hook finds its script from a subdirectory" {
+    h=$BATS_TEST_TMPDIR/home
+    mkdir -p "$h"
+    cd "$dotfiles_root/scripts"
+    run run_mise_unsaved "$h" bootstrap --only final-hook
+    assert_failure
+    assert_output --partial 'run mise bootstrap again'
+    run cat "$h/.config/mise/miserc.local.toml"
+    assert_output 'env = ["identity"]'
 }
 
 # --- the bootstrap task ------------------------------------------------------

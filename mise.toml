@@ -54,7 +54,27 @@ min_version = "2026.11.9"
 # bootstrap undid half the dotfiles.
 [bootstrap.hooks.pre-dotfiles]
 description = "drop dotfile state from another checkout path"
-run = '''sh scripts/prune-dotfile-state.sh'''
+run = '''sh "{{ config_root }}/scripts/prune-dotfile-state.sh"'''
+
+# `--save-env` is what records the machine set for shells and shims, and a hand
+# run or an --adopt bootstrap skips it: the env-specific tools are then shims
+# that fail at exec. Save the set here, and stop so the rerun loads it; the
+# dotfiles and tools this run applied without it are the base lane only.
+[bootstrap.hooks.final]
+description = "save the machine's mise environments for the next run"
+run = '''
+status=0
+sh "{{ config_root }}/scripts/detect-envs.sh" --save || status=$?
+if [ "$status" -eq 0 ]; then
+    exit 0
+fi
+if [ "$status" -eq 3 ]; then
+    printf "bootstrap: saved the mise environments for this machine; run mise bootstrap again to apply them\n" >&2
+else
+    printf "bootstrap: could not save the mise environments (detect-envs.sh exited %s)\n" "$status" >&2
+fi
+exit 1
+'''
 
 [tasks.check]
 description = "Run the gate: every suite and static check, in parallel"
