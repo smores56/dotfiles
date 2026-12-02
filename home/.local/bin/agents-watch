@@ -25,11 +25,12 @@ import time
 SESSION = "agents"
 UNIT = "agents"
 STATE_DIR = os.path.expanduser("~/.local/state/agents")
-# The changes that mean the workspace moved under the agent's feet. Hand-opened
-# shells, focus changes, and client attach/detach are noise; --type replaces
-# this list.
+# The changes that mean the workspace moved under the agent's feet. Focus
+# changes and client attach/detach are noise; --type replaces this list.
 TYPES = (
+    "pane_opened",
     "pane_renamed",
+    "pane_closed",
     "pane_exited",
     "tab_created",
     "tab_closed",

@@ -54,6 +54,17 @@ end)
 -- sushi tab title. agents-orchestrator exports its id, so every other maki
 -- keeps neither.
 local orchestrator_session = maki.uv.os_getenv("MAKI_ORCHESTRATOR_SESSION")
+if not orchestrator_session then
+  -- A process that started before agents-orchestrator exported that still knows
+  -- itself by the pane id the script recorded, which is what /reload hits.
+  local pane = maki.uv.os_getenv("ZELLIJ_PANE_ID")
+  local state = maki.uv.os_getenv("XDG_STATE_HOME")
+    or (maki.uv.os_homedir() .. "/.local/state")
+  local recorded = pane and maki.fs.read(state .. "/agents-mcp/orchestrator.pane")
+  if recorded and recorded:gsub("%s+$", "") == pane then
+    orchestrator_session = maki.session.current()
+  end
+end
 if orchestrator_session and orchestrator_session ~= "" then
   local orchestrator = require("orchestrator")
   orchestrator.setup({ session = orchestrator_session, weak_model = WEAK_MODEL })
