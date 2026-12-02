@@ -117,15 +117,13 @@ def expect(condition, message):
 def http_unit(root, workroot, env):
     port = 18765
     proc = subprocess.Popen(
-        [sys.executable, SERVER, "--http", "--port", str(port), "--session", "main", "--root", workroot, "--token", "test-token"],
+        [sys.executable, SERVER, "--http", "--port", str(port), "--session", "main", "--root", workroot],
         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env,
     )
     url = "http://127.0.0.1:%d/mcp" % port
 
-    def post(payload, accept="application/json", headers=None, authorized=True):
+    def post(payload, accept="application/json", headers=None):
         merged = {"Content-Type": "application/json", "Accept": accept}
-        if authorized:
-            merged["Authorization"] = "Bearer test-token"
         if headers:
             merged.update(headers)
         request = urllib.request.Request(
@@ -143,12 +141,6 @@ def http_unit(root, workroot, env):
                 time.sleep(0.1)
         else:
             raise AssertionError("http server did not start: %s" % proc.stderr.read())
-
-        try:
-            post({"jsonrpc": "2.0", "id": 0, "method": "ping"}, authorized=False)
-            raise AssertionError("unauthenticated POST should be 401")
-        except urllib.error.HTTPError as exc:
-            expect(exc.code == 401, exc.code)
 
         status, headers, body = post({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}})
         expect(status == 200, body)
@@ -171,7 +163,7 @@ def http_unit(root, workroot, env):
         expect(status == 202, body)
 
         try:
-            urllib.request.urlopen(urllib.request.Request(url, method="GET", headers={"Authorization": "Bearer test-token"}), timeout=5)
+            urllib.request.urlopen(urllib.request.Request(url, method="GET"), timeout=5)
             raise AssertionError("GET should be 405")
         except urllib.error.HTTPError as exc:
             expect(exc.code == 405, exc.code)
@@ -186,7 +178,6 @@ def http_unit(root, workroot, env):
         raw.putrequest("POST", "/mcp", skip_host=True)
         raw.putheader("Host", "evil.example")
         raw.putheader("Content-Type", "application/json")
-        raw.putheader("Authorization", "Bearer test-token")
         raw.putheader("Content-Length", "2")
         raw.endheaders(b"{}")
         expect(raw.getresponse().status == 403, "bad Host should be 403")
@@ -195,14 +186,13 @@ def http_unit(root, workroot, env):
         raw = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
         raw.putrequest("POST", "/mcp")
         raw.putheader("Content-Type", "application/json")
-        raw.putheader("Authorization", "Bearer test-token")
         raw.putheader("Content-Length", "-1")
         raw.endheaders()
         expect(raw.getresponse().status == 413, "negative Content-Length should be 413")
         raw.close()
 
         raw = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
-        raw.request("DELETE", "/mcp", headers={"Authorization": "Bearer test-token", "Mcp-Session-Id": "bogus"})
+        raw.request("DELETE", "/mcp", headers={"Mcp-Session-Id": "bogus"})
         expect(raw.getresponse().status == 404, "bad DELETE session should be 404")
         raw.close()
 

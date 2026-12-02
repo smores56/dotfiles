@@ -17,7 +17,6 @@ import json
 import logging
 import os
 import shlex
-import secrets
 import shutil
 import subprocess
 import sys
@@ -1114,25 +1113,6 @@ def handle(request, session):
 HTTP_SESSION_ID = uuid.uuid4().hex
 
 
-def load_token(path):
-    if not path:
-        return None
-    try:
-        with open(path, encoding="utf-8") as handle:
-            token = handle.read().strip()
-        if token:
-            return token
-    except FileNotFoundError:
-        pass
-    token = secrets.token_urlsafe(32)
-    parent = os.path.dirname(path) or "."
-    os.makedirs(parent, mode=0o700, exist_ok=True)
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as handle:
-        handle.write(token + "\n")
-    return token
-
-
 class MCPHTTPHandler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     server_version = "agents-mcp/" + SERVER_VERSION
@@ -1153,16 +1133,6 @@ class MCPHTTPHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def _authorized(self):
-        token = self.server.token
-        if not token:
-            return True
-        if self.headers.get("Authorization") == "Bearer " + token:
-            return True
-        self.close_connection = True
-        self._json(401, error_message(None, -32001, "unauthorized"))
-        return False
-
     def _allowed(self):
         port = self.server.server_port
         host = self.headers.get("Host")
@@ -1176,8 +1146,6 @@ class MCPHTTPHandler(BaseHTTPRequestHandler):
         return True
 
     def do_POST(self):
-        if not self._authorized():
-            return
         if not self._allowed():
             return
         if not self.headers.get("Content-Type", "").startswith("application/json"):
@@ -1234,16 +1202,12 @@ class MCPHTTPHandler(BaseHTTPRequestHandler):
         self._json(200, response, session_id)
 
     def do_GET(self):
-        if not self._authorized():
-            return
         self.send_response(405)
         self.send_header("Allow", "POST, DELETE")
         self.send_header("Content-Length", "0")
         self.end_headers()
 
     def do_DELETE(self):
-        if not self._authorized():
-            return
         session_header = self.headers.get("Mcp-Session-Id")
         if session_header and session_header != HTTP_SESSION_ID:
             self._json(404, error_message(None, -32001, "unknown session"))
@@ -1252,15 +1216,14 @@ class MCPHTTPHandler(BaseHTTPRequestHandler):
         self.end_headers()
 
 
-def run_http(host, port, session, token=None, token_file=None):
+def run_http(host, port, session):
     if host not in ("127.0.0.1", "localhost", "::1"):
         raise SystemExit("refusing non-loopback --host %s" % host)
     server = ThreadingHTTPServer((host, port), MCPHTTPHandler)
     server.daemon_threads = True
     server.request_queue_size = 32
     server.session = session
-    server.token = token or load_token(token_file)
-    LOG.info("http listening on http://%s:%d/mcp (session %s, auth %s)", host, port, session, "on" if server.token else "off")
+    LOG.info("http listening on http://%s:%d/mcp (session %s)", host, port, session)
     try:
         server.serve_forever()
     finally:
@@ -1278,8 +1241,6 @@ def main(argv=None):
     parser.add_argument("--http", action="store_true", help="Serve MCP over streamable HTTP instead of stdio.")
     parser.add_argument("--host", default="127.0.0.1", help="HTTP bind address.")
     parser.add_argument("--port", type=int, default=8765, help="HTTP port.")
-    parser.add_argument("--token", default=None, help="Required bearer token for HTTP mode.")
-    parser.add_argument("--token-file", default=None, help="File holding the bearer token; created 0600 if absent.")
     options = parser.parse_args(argv)
 
     global READ_ONLY, ROOT, DOCS_TAB
@@ -1298,7 +1259,7 @@ def main(argv=None):
     )
     LOG.info("bound to session %s", options.session)
     if options.http:
-        run_http(options.host, options.port, options.session, options.token, options.token_file)
+        run_http(options.host, options.port, options.session)
         return 0
 
     for line in sys.stdin:
