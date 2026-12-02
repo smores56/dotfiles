@@ -3,7 +3,7 @@ revision = 5
 requires-python = ">=3.10"
 
 [options]
-exclude-newer = "2026-11-15T21:30:45.920243Z"
+exclude-newer = "2026-12-01T01:53:58.884651474Z"
 
 [[package]]
 name = "basedpyright"

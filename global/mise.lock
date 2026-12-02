@@ -745,13 +745,13 @@ url_api = "https://api.github.com/repos/opentofu/opentofu/releases/assets/714325
 version = "1.40.2"
 backend = "pipx:basedpyright"
 specifiers = ["1.40.2"]
-uv = { path = ".mise/locks/pipx-basedpyright/1.40.2", digest = "sha256:ddc556e7146b3960e6f34b8a12f929a20b976baf07f83860efae2f7b8c621fc8" }
+uv = { path = "locks/pipx-basedpyright/1.40.2", digest = "sha256:abf1b28a51e89ccbf957e5a0b41b5bcd1ed44af5df2ee5ae64e536d9661fb8a7" }
 
 [[tools."pipx:yamllint"]]
 version = "1.38.0"
 backend = "pipx:yamllint"
 specifiers = ["1.38.0"]
-uv = { path = ".mise/locks/pipx-yamllint/1.38.0", digest = "sha256:50be55612933e658fd33b6094b7676b45acd28e9611c138080b41ec571debf71" }
+uv = { path = "locks/pipx-yamllint/1.38.0", digest = "sha256:151b6e5f0d370d20250f8205e0ea4bbb6d9e9168f4d34e87acefc53e4989d4c6" }
 
 [[tools.python]]
 version = "3.14.10"
