@@ -635,7 +635,7 @@ have_pickers() {
 @test "the work abbreviations differ from the personal ones" {
     use_home work-home
     run --separate-stderr exp_ a
-    assert_output claude
+    assert_output 'claude agents'
     run --separate-stderr exp_ r
     assert_output 'path dirname ~/Blitzy/*/.git ~/Blitzy/*/.worktrees/*/.git | fzf | read f; and c $f'
     run --separate-stderr exp_ gc
