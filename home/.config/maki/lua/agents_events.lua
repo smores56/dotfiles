@@ -15,14 +15,14 @@ local pending = {}
 local debounce = nil
 local job = nil
 
-local function flush()
+local function flush(wake)
   debounce = nil
   if #pending == 0 then return end
   local text = table.concat(pending, "\n")
   local first = text:match("[^\n]+") or text
   pending = {}
   local ok, err = maki.session.notify(text, {
-    wake = not running,
+    wake = wake,
     display = "agents: " .. first,
   })
   if not ok then
@@ -34,7 +34,9 @@ local function enqueue(line)
   if not line or line == "" then return end
   pending[#pending + 1] = line
   if debounce then debounce:stop() end
-  debounce = maki.defer_fn(flush, DEBOUNCE_MS)
+  debounce = maki.defer_fn(function()
+    flush(not running)
+  end, DEBOUNCE_MS)
 end
 
 local function start()
@@ -71,7 +73,9 @@ maki.api.create_autocmd({ "TurnEnd", "TurnError" }, {
     -- next run starts with it in context and no extra turn is spent on it.
     if #pending > 0 then
       if debounce then debounce:stop() end
-      debounce = maki.defer_fn(flush, 0)
+      debounce = maki.defer_fn(function()
+        flush(false)
+      end, 0)
     end
   end,
 })
