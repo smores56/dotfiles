@@ -721,6 +721,8 @@ teardown() { [ -z "${serve_pid:-}" ] || kill "$serve_pid" 2>/dev/null || true; }
     root=$BATS_TEST_TMPDIR/repos
     git init -q --bare "$root/github.com/me/bare/.git"
     git init -q "$root/github.com/me/plain"
+    # A parked migration dir is not a checkout to maintain.
+    git init -q --bare "$root/github.com/me/parked.old/.git"
     run run_task SMORES_REPOS_ROOT="$root"
     assert_success
     run env -i HOME="$h" PATH=/usr/bin:/bin \
@@ -728,6 +730,7 @@ teardown() { [ -z "${serve_pid:-}" ] || kill "$serve_pid" 2>/dev/null || true; }
     assert_success
     assert_output --partial "$root/github.com/me/bare/.git"
     assert_output --partial "$root/github.com/me/plain"
+    refute_output --partial "parked.old"
 }
 
 # The template hook is what makes a plain `git clone` join maintenance with no

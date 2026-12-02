@@ -19,6 +19,8 @@ repo_root=$(CDPATH='' cd -- "$(dirname "$0")/.." && pwd)
 tighten_ssh_dir() {
     [ -d "$HOME/.ssh" ] && chmod 700 "$HOME/.ssh"
     [ -f "$HOME/.ssh/id_smortress" ] && chmod 600 "$HOME/.ssh/id_smortress"
+    # Git checks these out 0644, and ssh refuses a group/other-readable config.
+    chmod 600 "$repo_root/identity/.ssh/config" "$repo_root/home/.ssh/smortress.conf" 2>/dev/null || true
     return 0
 }
 
@@ -163,6 +165,8 @@ register_git_maintenance() {
     first=
     for dir in "$root"/*/*/*/; do
         dir=${dir%/}
+        # A parked migration directory is not a checkout to maintain.
+        case $dir in *.old) continue ;; esac
         [ -d "$dir/.git" ] || continue
         GIT_CONFIG_GLOBAL=$local_cfg git -C "$dir" maintenance register 2>/dev/null \
             || log "could not register $dir for git maintenance"

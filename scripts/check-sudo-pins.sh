@@ -12,7 +12,7 @@ log() { printf 'check-sudo-pins: %s\n' "$*" >&2; }
 # homelab-platform checkout through the knob the SOPS audit already uses. The
 # work Mac has none: work access there is https, and its own handles arrive
 # with enrollment.
-pins=${SUDO_PINS_FILE:-${HOMELAB_REPO:-/srv/git/github.com/smores56/homelab-platform/main}/hosts/server/rootfs/etc/ssh/sudo_authorized_keys}
+pins=${SUDO_PINS_FILE:-${HOMELAB_REPO:-/srv/git/github.com/smores56/homelab-platform}/hosts/server/rootfs/etc/ssh/sudo_authorized_keys}
 if [ ! -f "$pins" ]; then
     # The work Mac has no platform checkout: work access is https, and its own
     # handles arrive with enrollment. Every Linux host must name the authority it
