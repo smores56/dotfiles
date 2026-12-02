@@ -107,6 +107,43 @@ end
 
 --- Title ------------------------------------------------------------------
 
+-- A tab names itself after the OSC title of its only pane. Once a second pane
+-- is stacked in it, Zellij follows the active pane instead, so the orchestrator
+-- has to rename its tab explicitly.
+local tab_id
+
+local function zellij(args)
+  local name = maki.uv.os_getenv("ZELLIJ_SESSION_NAME")
+  if not name then return nil end
+  local cmd = { "zellij", "--session", name, "action" }
+  for _, arg in ipairs(args) do cmd[#cmd + 1] = arg end
+  return maki.fn.jobstart(cmd, { scope = "plugin" })
+end
+
+local function tab_of_this_pane()
+  local pane = maki.uv.os_getenv("ZELLIJ_PANE_ID")
+  local id = pane and zellij({ "list-panes", "-j" })
+  if not id then return nil end
+  local result = maki.fn.jobwait(id, 5000)
+  if not result or not result.stdout then return nil end
+  local raw = type(result.stdout) == "table" and table.concat(result.stdout, "\n") or result.stdout
+  local panes = maki.json.decode(raw)
+  if type(panes) ~= "table" then return nil end
+  for _, p in ipairs(panes) do
+    if tostring(p.id) == pane and p.tab_id then return p.tab_id end
+  end
+  return nil
+end
+
+local function rename_tab(title)
+  maki.async.spawn(function()
+    if not tab_id then tab_id = tab_of_this_pane() end
+    if not tab_id then return end
+    zellij({ "rename-tab", "-t", tostring(tab_id), title })
+  end)
+end
+
+
 local function squeeze(text)
   return (text or ""):gsub("%s+", " "):gsub("^%s+", ""):gsub("%s+$", "")
 end
@@ -162,7 +199,9 @@ local function apply_title()
     if not current or current == "" then current = dir_slug(s.cwd) end
   end
   if current == "" then current = "maki" end
-  maki.ui.set_window_title(SUSHI .. ": " .. current)
+  local name = SUSHI .. ": " .. current
+  maki.ui.set_window_title(name)
+  rename_tab(name)
 end
 
 local function reply_text(msg)
