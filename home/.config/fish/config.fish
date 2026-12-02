@@ -3,7 +3,7 @@
 status is-interactive; or return
 
 # Settings the plugins read when they load.
-set -g async_prompt_functions _pure_prompt_git
+set -g async_prompt_functions _pure_prompt_git fish_right_prompt
 # pure probes /proc/1/cgroup for containers, which hidepid hides on smortress.
 set -g pure_enable_container_detection false
 set -g __done_min_cmd_duration 10000

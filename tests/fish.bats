@@ -351,6 +351,11 @@ dotfiles_repo() {
     cat >"$h/.local/bin/mise" <<'EOF'
 #!/bin/sh
 printf 'mise %s\n' "$*" >>"$MISE_CALLS"
+for arg in "$@"; do
+    [ "$arg" = status ] || continue
+    [ -n "${MISE_STATUS_FILE:-}" ] && cat "$MISE_STATUS_FILE"
+done
+exit 0
 EOF
     chmod 755 "$h/.local/bin/mise"
     fish_extra=(MISE_CALLS=$BATS_TEST_TMPDIR/mise.calls)
@@ -434,6 +439,75 @@ mise_calls() { cat "$BATS_TEST_TMPDIR/mise.calls" 2>/dev/null || true; }
     run --separate-stderr exp_ d
     assert_output dotfiles-sync
     run --separate-stderr fi_ 'functions -q dotfiles-sync; and echo yes'
+    assert_output yes
+}
+
+# --- dotfiles-sync --check: what the prompt runs ------------------------------
+
+@test "dotfiles-sync --check says nothing when the checkout is up to date" {
+    use_home personal-home
+    dotfiles_repo
+    run --separate-stderr fi_ 'dotfiles-sync --check'
+    assert_success
+    assert_output ""
+}
+
+@test "dotfiles-sync --check counts the commits the sync would pull" {
+    use_home personal-home
+    dotfiles_repo
+    push_change home/.config/fish/extra.fish '# change'
+    run --separate-stderr fi_ 'dotfiles-sync --check'
+    assert_success
+    assert_output --partial 'dotfiles'
+    assert_output --partial '1'
+}
+
+@test "dotfiles-sync --check reports dotfiles the checkout has not applied" {
+    use_home personal-home
+    dotfiles_repo
+    printf '%s\n' 'dotfiles  ~/.config/fish  symlink-each /src  differs (1 missing)' \
+        >"$BATS_TEST_TMPDIR/status"
+    fish_extra=(MISE_CALLS=$BATS_TEST_TMPDIR/mise.calls MISE_STATUS_FILE=$BATS_TEST_TMPDIR/status)
+    run --separate-stderr fi_ 'dotfiles-sync --check'
+    assert_success
+    assert_output --partial 'dotfiles'
+    assert_output --partial '!'
+}
+
+@test "dotfiles-sync --check does not fetch while its result is fresh" {
+    use_home personal-home
+    dotfiles_repo
+    fish_extra=(MISE_CALLS=$BATS_TEST_TMPDIR/mise.calls DOTFILES_CHECK_TTL=3600)
+    push_change home/.config/fish/extra.fish '# change'
+    run --separate-stderr fi_ 'dotfiles-sync --check'
+    assert_output --partial '1'
+    # A second commit would make the count 2; only a fresh fetch could see it.
+    push_change home/.config/fish/another.fish '# change'
+    run --separate-stderr fi_ 'dotfiles-sync --check'
+    refute_output --partial '2'
+    assert_output --partial '1'
+}
+
+@test "dotfiles-sync --check applies nothing" {
+    use_home personal-home
+    dotfiles_repo
+    run --separate-stderr fi_ 'dotfiles-sync --check'
+    run mise_calls
+    refute_output --partial '--prune-dotfiles'
+}
+
+@test "fish_right_prompt renders the dotfiles check" {
+    use_home personal-home
+    dotfiles_repo
+    push_change home/.config/fish/extra.fish '# change'
+    run --separate-stderr fi_ 'fish_right_prompt'
+    assert_output --partial 'dotfiles'
+    assert_output --partial '1'
+}
+
+@test "config.fish asks async-prompt for the right prompt" {
+    use_home personal-home
+    run --separate-stderr fi_ 'contains fish_right_prompt $async_prompt_functions; and echo yes'
     assert_output yes
 }
 
