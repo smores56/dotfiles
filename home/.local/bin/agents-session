@@ -1,12 +1,50 @@
-#!/bin/sh
-# Keep the agents session alive with a pty client. The first pane is the stable
-# maki orchestrator; attach --create runs it only when the session is new, so an
-# existing session is merely attached and its conversation is never duplicated.
-set -u
+#!/usr/bin/env python3
+"""Keep a pty client attached to the agents session.
 
-zellij=${ZELLIJ_BIN:-$(command -v zellij || true)}
-[ -n "$zellij" ] || zellij=$HOME/Applications/Zellij.app/Contents/MacOS/zellij
-[ -x "$zellij" ] || { printf 'agents-session: zellij not found\n' >&2; exit 127; }
-command -v socat >/dev/null 2>&1 || { printf 'agents-session: socat not found\n' >&2; exit 127; }
+socat with /dev/null as the other address hands the pty an immediate EOF, which
+kills the orchestrator. This holds the pty itself and reattaches if zellij exits.
+"""
 
-exec socat EXEC:"$zellij attach --create agents -- $HOME/.local/bin/agents-orchestrator",pty,raw,echo=0 /dev/null
+import os
+import pty
+import shutil
+import sys
+import time
+
+ZELLIJ = os.environ.get("ZELLIJ_BIN") or shutil.which("zellij") or os.path.expanduser(
+    "~/Applications/Zellij.app/Contents/MacOS/zellij"
+)
+ORCHESTRATOR = os.path.expanduser("~/.local/bin/agents-orchestrator")
+CMD = [ZELLIJ, "attach", "--create", "agents", "--", ORCHESTRATOR]
+
+
+def main():
+    if not os.access(ZELLIJ, os.X_OK):
+        sys.stderr.write("agents-session: zellij not found\n")
+        return 127
+    while True:
+        pid, fd = pty.fork()
+        if pid == 0:
+            try:
+                os.execv(ZELLIJ, CMD)
+            except OSError as exc:
+                sys.stderr.write("agents-session: %s\n" % exc)
+                os._exit(127)
+        try:
+            while os.read(fd, 65536):
+                pass
+        except OSError:
+            pass
+        try:
+            os.close(fd)
+        except OSError:
+            pass
+        try:
+            os.waitpid(pid, 0)
+        except ChildProcessError:
+            pass
+        time.sleep(1)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

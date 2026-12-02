@@ -3,6 +3,7 @@
 # fresh session, so reconnects never start a second conversation. Started after
 # the MCP unit so the token file exists when the orchestrator's maki starts.
 [Unit]
+StartLimitIntervalSec=0
 Description=Zellij agents session with the maki orchestrator
 Documentation=https://github.com/smores56/dotfiles
 After=agents-mcp.service
@@ -12,8 +13,8 @@ Wants=agents-mcp.service
 Type=simple
 Environment=PATH=%h/.local/bin:%h/.local/share/mise/shims:/usr/local/bin:/usr/bin:/bin
 ExecStart=%h/.local/bin/agents-session
-Restart=on-failure
-RestartSec=2
+Restart=always
+RestartSec=1
 
 [Install]
 WantedBy=default.target

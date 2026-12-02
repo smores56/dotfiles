@@ -3,14 +3,16 @@
 load helpers
 
 @test "the agents scripts parse" {
-    for script in agents-session agents-orchestrator agents-attach; do
+    for script in agents-orchestrator agents-attach; do
         run sh -n "$dotfiles_root/home/.local/bin/$script"
         assert_success
     done
+    run python3 -c 'import pathlib,sys; compile(pathlib.Path(sys.argv[1]).read_text(), sys.argv[1], "exec")'         "$dotfiles_root/home/.local/bin/agents-session"
+    assert_success
 }
 
 @test "a fresh session starts the stable orchestrator" {
-    run grep -q 'attach --create agents' "$dotfiles_root/home/.local/bin/agents-session"
+    run grep -q '"attach", "--create", "agents"' "$dotfiles_root/home/.local/bin/agents-session"
     assert_success
     run grep -q 'D8ji69XbVZJDpber7Mt5G1' "$dotfiles_root/home/.local/bin/agents-orchestrator"
     assert_success
