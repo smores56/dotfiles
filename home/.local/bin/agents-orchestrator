@@ -7,6 +7,9 @@ set -u
 state=${XDG_STATE_HOME:-$HOME/.local/state}/agents-mcp
 mkdir -p "$state"
 id=D8ji69XbVZJDpber7Mt5G1
+# The orchestrator map: maki plugins scope their housekeeping to this id.
+MAKI_ORCHESTRATOR_SESSION=$id
+export MAKI_ORCHESTRATOR_SESSION
 
 [ -n "${ZELLIJ_PANE_ID:-}" ] && printf '%s\n' "$ZELLIJ_PANE_ID" > "$state/orchestrator.pane"
 

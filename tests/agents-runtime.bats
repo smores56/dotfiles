@@ -33,10 +33,10 @@ load helpers
 }
 
 @test "the agents event plugin is loaded with its permissions" {
-    run grep -q 'require("agents_events")' "$dotfiles_root/home/.config/maki/init.lua"
+    run grep -q 'require("orchestrator")' "$dotfiles_root/home/.config/maki/init.lua"
     assert_success
     run grep -q '^run = true' "$dotfiles_root/home/.config/maki/plugin.toml"
     assert_success
-    run grep -q 'maki.session.notify' "$dotfiles_root/home/.config/maki/lua/agents_events.lua"
+    run grep -q 'maki.session.notify' "$dotfiles_root/home/.config/maki/lua/orchestrator.lua"
     assert_success
 }
