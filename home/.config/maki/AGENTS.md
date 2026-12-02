@@ -37,9 +37,17 @@
 # Tools
 - Never run anything that needs superuser rights (`sudo`, `su`, `doas`, polkit actions); ask the human to run it and wait for their answer. Never probe for sudo (`sudo -n true`, `sudo -n -l`): the `sudo *` deny blocks the whole bash call, including the unrelated commands beside the probe
 - Project toolchains come from the repository's mise config; do not install them on the host
+- The bash tool inherits the login PATH (mise shims included). Never strip it
+  (`env -i`, `env -`): pass `PATH="$PATH"` (or the shim path) explicitly when
+  testing env-dependent behavior, or `mise` and `python3` disappear mid-command
+- `index` reads known source extensions only: use `read` for extensionless
+  scripts (`~/.local/bin/*`) and `.bats` files
 
 # Style
 - Prefer functional style: pure functions, immutability, composition over inheritance; single-purpose functions; structured types over untyped maps
+- Scope discipline: change what the request names. No speculative hardening,
+  extra knobs, or defensive layers, and no adjacent refactor the human did not
+  ask for; name a worthwhile extra as a follow-up instead
 - Comments match surrounding density; explain WHY, never WHAT
 - No filler, pleasantries, or hedging; `[thing] [action] [reason]. [next step].` pattern; code blocks, CLI commands, and error strings verbatim
 - Compress style, not language; always English; auto-clarity for security warnings, irreversible actions, or steps where compression risks misread
