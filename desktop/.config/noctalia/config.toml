@@ -25,7 +25,12 @@ auto_locate = true
 
 [bar.main]
 position = "top"
-margin_ends = 0
+thickness = 28
+padding = 8
+margin_edge = 3
+margin_ends = 3
+margin_opposite_edge = 3
+background_opacity = 0.75
 start = ["launcher", "clock", "sysmon", "active_window", "media"]
 center = ["workspaces"]
 end = ["tray", "tailnet", "notifications", "battery", "volume", "brightness", "control-center"]
