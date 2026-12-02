@@ -296,3 +296,8 @@ end })
 -- The agents session's event stream, pushed into this chat when something moves
 -- under the orchestrator (a worker dying, a tab opened or closed).
 require("agents_events")
+
+-- Reset this session's history once it passes half the context window instead
+-- of waiting for agent.compaction_buffer's default backstop at 80%.
+require("auto_compact").setup({ threshold = 0.5 })
+
