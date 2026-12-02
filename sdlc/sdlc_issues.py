@@ -48,10 +48,10 @@ query($owner: String!, $name: String!, $number: Int!) {
 }
 """
 
-# One round trip for the whole dashboard. GraphQL caps a query at 500k nodes;
-# issues * subIssues * blockedBy stays well under it at these limits. The
-# per-feature FEATURE_GRAPH_QUERY remains the authority for status/next, so a
-# task with more than 20 blockers can read "ready" here and "blocked" there.
+# One round trip for the whole dashboard. At these limits the requested
+# nodes are ~415k, under GraphQL's 500k cap. The per-feature
+# FEATURE_GRAPH_QUERY remains the authority for status/next, so a task with
+# more than 20 blockers can read "ready" here and "blocked" there.
 TUI_SNAPSHOT_QUERY = """
 query($owner: String!, $name: String!) {
   repository(owner: $owner, name: $name) {
@@ -64,7 +64,7 @@ query($owner: String!, $name: String!) {
         subIssues(first: 100) {
           nodes {
             number title state url
-            labels(first: 10) { nodes { name } }
+            labels(first: 20) { nodes { name } }
             blockedBy(first: 20) { nodes { number state title } }
           }
         }
@@ -98,13 +98,13 @@ TUI_BINDINGS = (
     TuiBinding("alt-s", "show", "show", "both"),
     TuiBinding("alt-n", "next", "next", "features"),
     TuiBinding("alt-a", "approve", "approve", "features"),
-    TuiBinding("alt-c", "complete", "done", "features"),
+    TuiBinding("alt-c", "complete", "complete", "features"),
     TuiBinding("alt-x", "cancel", "cancel", "features"),
     TuiBinding("alt-v", "review", "review", "features"),
     TuiBinding("alt-o", "open", "open", "both"),
     TuiBinding("alt-t", "start", "start", "tasks"),
-    TuiBinding("alt-e", "finish", "finish", "tasks"),
-    TuiBinding("alt-g", "abandon", "abandon", "tasks"),
+    TuiBinding("alt-e", "finish", "done", "tasks"),
+    TuiBinding("alt-g", "abandon", "cancel", "tasks"),
 )
 
 
@@ -1085,7 +1085,10 @@ def tui_snapshot(repo):
         "-f", "query=%s" % TUI_SNAPSHOT_QUERY,
         error="gh api graphql returned an unexpected payload",
     )
-    features = normalize_snapshot(payload)
+    features = [
+        feature for feature in normalize_snapshot(payload)
+        if feature.get("state") != "CLOSED" and lifecycle_of(feature) not in TERMINAL
+    ]
     for feature in features:
         # Only the approval hash is used; keep review bodies out of /tmp.
         feature["comments"] = [
@@ -1360,7 +1363,9 @@ def tui_key(state, action, value=None):
     if binding is None:
         raise CliError("unknown tui action: %s" % action)
     if binding.scope not in ("both", mode.view):
-        raise CliError("%s is only available in the %s view" % (action, binding.scope))
+        tui_write(state, "error",
+                  "%s is only available in the %s view" % (action, binding.scope))
+        return 1
     try:
         number = int(value)
     except (TypeError, ValueError):
@@ -1428,7 +1433,9 @@ def cmd_tui(args):
             raise CliError("SDLC_TUI_STATE must be an owner-only directory")
         state = provided
     else:
-        state = tempfile.mkdtemp(prefix="sdlc-tui-")
+        runtime = os.environ.get("XDG_RUNTIME_DIR")
+        base = runtime if runtime and os.path.isdir(runtime) else None
+        state = tempfile.mkdtemp(prefix="sdlc-tui-", dir=base)
     os.environ["SDLC_TUI_STATE"] = state
     try:
         tui_write(state, "snap.json", json.dumps(tui_snapshot(registry_repo())))

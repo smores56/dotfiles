@@ -1135,12 +1135,12 @@ class TuiTest(GhTest):
         self.assertEqual(self.run_tui("tui").returncode, 0)
         result = self.run_tui("_tui", "key", "start", "1")
         self.assertEqual(result.returncode, 1)
-        self.assertIn("only available in the tasks view", result.stderr)
+        self.assertIn("only available in the tasks view", self.state_text("error"))
 
         self.assertEqual(self.run_tui("_tui", "key", "enter", "1").returncode, 0)
         result = self.run_tui("_tui", "key", "complete", "10")
         self.assertEqual(result.returncode, 1)
-        self.assertIn("only available in the features view", result.stderr)
+        self.assertIn("only available in the features view", self.state_text("error"))
 
     def test_task_start_updates_the_list(self):
         self.assertEqual(self.run_tui("tui").returncode, 0)
@@ -1165,6 +1165,23 @@ class TuiTest(GhTest):
         self.assertEqual(result.returncode, 1)
         self.assertIn("approve requires a TTY", result.stderr)
         self.assertFalse(os.path.exists(os.path.join(self.state, "last-comment.md")))
+
+    def test_terminal_features_are_hidden(self):
+        self.serve_list([
+            approved_feature(),
+            approved_feature(number=2, title="Done feature",
+                             labels=("type:feature", "status:done")),
+        ])
+        self.assertEqual(self.run_tui("tui").returncode, 0)
+        self.assertIn("#1", self.state_text("list"))
+        self.assertNotIn("#2", self.state_text("list"))
+
+    def test_tui_refuses_a_shared_state_dir(self):
+        os.chmod(self.tui_state, 0o755)
+        result = self.run_tui("tui")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("owner-only", result.stderr)
+        os.chmod(self.tui_state, 0o700)
 
     def test_header_follows_the_binding_table(self):
         self.assertEqual(self.run_tui("tui").returncode, 0)

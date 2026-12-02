@@ -51,7 +51,9 @@ it exits, and agents keep using the non-interactive commands.
 
 Feature-scope keys are refused in the task view and task-scope keys in the
 feature view. The dashboard needs a recent fzf (0.75 verified) for `--id-nth`,
-`--track`, `transform`, and `transform-header`.
+`--track`, `transform`, and `transform-header`. On macOS Terminal.app, enable
+*Use Option as Meta* (Settings → Profiles → Keyboard) so the `alt-` keys reach
+fzf.
 
 The snapshot caps at 100 open features, 100 sub-issues per feature, 20 blockers
 per task, and the last 100 comments. A task with more than 20 blockers can read
