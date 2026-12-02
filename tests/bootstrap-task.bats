@@ -302,7 +302,7 @@ setup_file() {
     assert_success
     # The fish identity is a rendered template too, and no other test reads it:
     # the path the repo root var feeds has to have interpolated.
-    run grep -qF 'path dirname /srv/git/*/*/*/*/.git' "$h/.config/fish/conf.d/85-identity.fish"
+    run grep -qF 'for g in /srv/git/*/*/*/.git' "$h/.config/fish/conf.d/85-identity.fish"
     assert_success
     # maki is a personal-machine tool: the profile gate deploys it here, and
     # AGENTS.md with it, while the shared base and the work Mac get neither.

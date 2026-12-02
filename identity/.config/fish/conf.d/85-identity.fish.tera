@@ -1,4 +1,4 @@
 status is-interactive; or return
 
-abbr -a r 'path dirname {{ vars.repos_root }}/*/*/*/*/.git | fzf -d / --with-nth -3.. | read f; and c $f'
+abbr -a r 'for g in {{ vars.repos_root }}/*/*/*/.git; set repo (path dirname $g); printf "%s\t%s\n" (path basename $repo) (string join / $repo (command git -C $g symbolic-ref --short HEAD)); end | fzf --with-nth 1 | read f; and c (string split -f2 \t $f)'
 abbr -a gc git get
