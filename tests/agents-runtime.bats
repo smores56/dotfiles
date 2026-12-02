@@ -7,8 +7,10 @@ load helpers
         run sh -n "$dotfiles_root/home/.local/bin/$script"
         assert_success
     done
-    run python3 -c 'import pathlib,sys; compile(pathlib.Path(sys.argv[1]).read_text(), sys.argv[1], "exec")'         "$dotfiles_root/home/.local/bin/agents-session"
-    assert_success
+    for script in agents-session agents-watch; do
+        run python3 -c 'import pathlib,sys; compile(pathlib.Path(sys.argv[1]).read_text(), sys.argv[1], "exec")'         "$dotfiles_root/home/.local/bin/$script"
+        assert_success
+    done
 }
 
 @test "a fresh session starts the stable orchestrator" {

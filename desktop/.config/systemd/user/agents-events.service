@@ -1,0 +1,25 @@
+# The agents session's structured event stream, for agents-watch. The journal
+# is the ring buffer: bounded by SystemMaxUse, vacuumed by size and age, and
+# addressed by cursors, so a watcher resumes exactly where it stopped across
+# restarts. Kept out of the service's own stdout so pane output stays separate.
+[Unit]
+Description=Zellij event stream for the agents session
+Documentation=https://github.com/smores56/dotfiles
+After=agents-session.service
+Wants=agents-session.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+Environment=PATH=%h/.local/bin:%h/.local/share/mise/shims:/usr/local/bin:/usr/bin:/bin
+ExecStart=/usr/bin/env zellij --session agents events --no-initial-state \
+    --type pane_renamed --type pane_opened --type pane_closed --type pane_exited \
+    --type client_attached --type client_detached
+Restart=always
+RestartSec=5
+# A burst of pane churn must not be dropped by journald's rate limiter; the
+# journal's size limit is what bounds this stream.
+LogRateLimitIntervalSec=0
+
+[Install]
+WantedBy=default.target

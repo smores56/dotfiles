@@ -1,0 +1,216 @@
+#!/usr/bin/env python3
+"""Block until the agents session emits a notable Zellij event, then exit.
+
+agents-events keeps the session's event stream in the user journal, so this
+never misses an event between runs: the cursor is saved after every entry and
+resumed with --after-cursor. A hit prints the event lines plus one attention
+summary, so a maki background task wakes up with the state already in hand.
+
+Exit codes: 0 on an event, 2 on timeout, 1 on setup failure.
+"""
+
+import argparse
+import json
+import os
+import subprocess
+import sys
+import threading
+
+UNIT = "agents-events"
+SESSION = "agents"
+STATE = os.path.expanduser("~/.local/state/agents/watch.cursor")
+TYPES = (
+    "pane_renamed",
+    "pane_opened",
+    "pane_closed",
+    "pane_exited",
+    "client_attached",
+    "client_detached",
+)
+HOT = ("NeedsYou", "Failed")
+MAX_LINES = 10
+
+
+def journal(unit, *args, timeout=None):
+    try:
+        return subprocess.run(
+            ["journalctl", "--user", "-u", unit, "--no-pager", "-o", "json", *args],
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        sys.stderr.write("agents-watch: journalctl: %s\n" % exc)
+        return None
+
+
+def latest_cursor(unit):
+    result = journal(unit, "-n", "1", timeout=10)
+    if result is None or result.returncode != 0:
+        return None
+    for line in reversed((result.stdout or "").strip().splitlines()):
+        try:
+            return json.loads(line).get("__CURSOR")
+        except ValueError:
+            continue
+    return None
+
+
+def read_cursor():
+    try:
+        with open(STATE, encoding="utf-8") as handle:
+            return handle.read().strip() or None
+    except OSError:
+        return None
+
+
+def write_cursor(cursor):
+    os.makedirs(os.path.dirname(STATE), exist_ok=True)
+    tmp = STATE + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as handle:
+        handle.write(cursor + "\n")
+    os.replace(tmp, STATE)
+
+
+def event_of(entry):
+    message = entry.get("MESSAGE")
+    if not isinstance(message, str):
+        return None
+    try:
+        return json.loads(message)
+    except ValueError:
+        return None
+
+
+def pane_id(event):
+    if "pane_id" in event:
+        return str(event["pane_id"])
+    pane = event.get("pane") or {}
+    ident = str(pane.get("pane_id", pane.get("id", "?")))
+    if ident.startswith(("terminal_", "plugin_")):
+        return ident
+    return ("plugin_" if pane.get("is_plugin") else "terminal_") + ident
+
+
+def describe(event):
+    kind = event.get("event")
+    pane = event.get("pane") or {}
+    if kind == "pane_exited":
+        return "%s exited (%s)" % (pane_id(event), event.get("exit_status"))
+    if kind == "client_attached" or kind == "client_detached":
+        return "%s client %s" % (kind, event.get("client_id"))
+    title = pane.get("title") or ""
+    return "%s %s%s" % (pane_id(event), kind, ": " + title if title else "")
+
+
+def attention_summary(session):
+    try:
+        result = subprocess.run(
+            ["zellij", "--session", session, "action", "list-panes", "-j"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        panes = json.loads(result.stdout or "[]")
+    except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
+        return "attention unavailable: %s" % exc
+    counts = {}
+    hot = []
+    exited = 0
+    for pane in panes:
+        if pane.get("is_plugin"):
+            continue
+        if pane.get("exited"):
+            exited += 1
+            continue
+        status = (pane.get("attention") or {}).get("status") or "No status"
+        counts[status] = counts.get(status, 0) + 1
+        if status in HOT:
+            hot.append(
+                "terminal_%s %s" % (pane.get("id"), pane.get("title"))
+            )
+    parts = " ".join("%s=%d" % (status.lower(), count) for status, count in sorted(counts.items()))
+    line = "attention %s | exited=%d" % (parts, exited)
+    if hot:
+        line += " | " + "; ".join(hot)
+    return line
+
+
+def follow(unit, cursor, want, session, summary, timeout):
+    args = ["-f"]
+    if cursor:
+        args += ["--after-cursor", cursor]
+    else:
+        args += ["-n", "0"]
+    try:
+        proc = subprocess.Popen(
+            ["journalctl", "--user", "-u", unit, "--no-pager", "-o", "json", *args],
+            stdout=subprocess.PIPE,
+            text=True,
+        )
+    except OSError as exc:
+        sys.stderr.write("agents-watch: journalctl: %s\n" % exc)
+        return 1
+    timer = None
+    if timeout:
+        timer = threading.Timer(timeout, proc.terminate)
+        timer.start()
+    matched = None
+    try:
+        for line in proc.stdout:
+            try:
+                entry = json.loads(line)
+            except ValueError:
+                continue
+            event = event_of(entry)
+            saved = entry.get("__CURSOR")
+            if saved:
+                write_cursor(saved)
+            if not event or event.get("event") not in want:
+                continue
+            if (event.get("pane") or {}).get("is_plugin"):
+                continue
+            matched = describe(event)
+            break
+    finally:
+        proc.terminate()
+        if timer:
+            timer.cancel()
+    if matched is None:
+        return 2 if timeout else 1
+    print(matched)
+    if summary:
+        print(attention_summary(session))
+    return 0
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--session", default=SESSION)
+    parser.add_argument("--unit", default=UNIT)
+    parser.add_argument("--type", action="append", dest="types", help="event type to wake on")
+    parser.add_argument("--timeout", type=float, default=0, help="seconds before exiting 2")
+    parser.add_argument("--no-summary", action="store_true")
+    parser.add_argument("--status", action="store_true", help="print the attention summary and exit")
+    args = parser.parse_args()
+
+    if args.status:
+        print(attention_summary(args.session))
+        return 0
+    cursor = read_cursor()
+    if cursor is None:
+        cursor = latest_cursor(args.unit)
+        if cursor:
+            write_cursor(cursor)
+    return follow(
+        args.unit,
+        cursor,
+        set(args.types or TYPES),
+        args.session,
+        not args.no_summary,
+        args.timeout,
+    )
+
+
+if __name__ == "__main__":
+    sys.exit(main())
