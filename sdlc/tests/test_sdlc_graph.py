@@ -46,6 +46,21 @@ def task_md(slug, feature="feature:owned", blocked_by=(), status="todo"):
     return "\n".join(lines) + "\nprose\n"
 
 
+def decision_md(slug, status="accepted", supersedes=(), feature=None):
+    lines = [
+        "+++",
+        'id = "decision:%s"' % slug,
+        'title = "A decision"',
+        'status = "%s"' % status,
+    ]
+    if feature:
+        lines.append('feature = "%s"' % feature)
+    if supersedes:
+        lines.append("supersedes = [%s]" % ", ".join('"%s"' % ref for ref in supersedes))
+    lines.append("+++")
+    return "\n".join(lines) + "\nprose\n"
+
+
 class RegistryTest(unittest.TestCase):
     """A throwaway registry root, plus the writers that lay one out."""
 
@@ -71,6 +86,11 @@ class RegistryTest(unittest.TestCase):
     def add_task(self, slug, feature="feature:owned", blocked_by=(), status="todo"):
         return self.write(
             "features/owned/tasks/%s.md" % slug, task_md(slug, feature, blocked_by, status)
+        )
+
+    def add_decision(self, slug, status="accepted", supersedes=(), feature=None):
+        return self.write(
+            "decisions/%s.md" % slug, decision_md(slug, status, supersedes, feature)
         )
 
     def parse(self):
@@ -299,6 +319,43 @@ class CheckTest(RegistryTest):
         _, findings = self.parse()
         self.assertEqual({item.code for item in findings}, {"bad-frontmatter"})
         self.assertIn("title", " ".join(item.message for item in findings))
+
+
+class DecisionTest(RegistryTest):
+    def test_decision_keeps_status_and_edges(self):
+        self.add_feature()
+        self.add_decision(
+            "new", status="proposed", feature="feature:owned", supersedes=("decision:old",)
+        )
+        self.add_decision("old", status="superseded")
+        graph, findings = self.parse()
+        self.assertEqual(findings, [])
+        self.assertEqual(graph.nodes["decision:new"].status, "proposed")
+        edges = {(edge.src, edge.dst, edge.kind) for edge in graph.edges}
+        self.assertIn(("decision:new", "feature:owned", "decided_by"), edges)
+        self.assertIn(("decision:new", "decision:old", "supersedes"), edges)
+
+    def test_bad_status_is_a_finding(self):
+        self.add_decision("x", status="maybe")
+        _, findings = self.parse()
+        self.assertEqual(
+            [(item.code, item.level) for item in findings],
+            [("bad-decision-status", "error")],
+        )
+
+    def test_supersede_must_mark_the_target(self):
+        self.add_decision("new", status="proposed", supersedes=("decision:old",))
+        self.add_decision("old", status="proposed")
+        _, findings = self.parse()
+        self.assertEqual([item.code for item in findings], ["supersede-undeclared"])
+
+    def test_supersedes_cycle_is_one_finding(self):
+        self.add_decision("a", status="proposed", supersedes=("decision:b",))
+        self.add_decision("b", status="proposed", supersedes=("decision:a",))
+        _, findings = self.parse()
+        cycles = [item for item in findings if item.code == "cycle"]
+        self.assertEqual(len(cycles), 1)
+        self.assertIn("supersedes cycle", cycles[0].message)
 
 
 class EmptyRegistryTest(RegistryTest):

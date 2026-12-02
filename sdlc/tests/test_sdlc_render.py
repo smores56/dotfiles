@@ -234,6 +234,33 @@ class AsciiTests(unittest.TestCase):
         self.assertEqual(out, "invariants (0)")
 
 
+class DecisionRenderTests(unittest.TestCase):
+    """The kinds step one added: a decision and the supersedes edge it declares."""
+
+    def setUp(self):
+        self.decided = graph(
+            node("decision:now", "decision", "Now", "accepted"),
+            node("decision:old", "decision", "Old", "superseded"),
+            edges=[edge("decision:now", "decision:old", "supersedes")],
+        )
+
+    def test_mermaid_decision_subgraph_and_dashed_supersedes(self):
+        out = sdlc_render.to_mermaid(self.decided)
+        self.assertIn('subgraph sg_decisions["decisions"]', out)
+        self.assertIn('d_now["Now ✓"]', out)
+        self.assertIn("d_now -.->|supersedes| d_old", out)
+        self.assertIn("class d_old invariant", out)
+
+    def test_ascii_decisions_come_after_invariants(self):
+        lines = sdlc_render.to_ascii(self.decided).splitlines()
+        self.assertLess(lines.index("invariants (0)"), lines.index("decisions (2)"))
+        self.assertIn("  decision:old  Old  superseded", lines)
+        self.assertIn("  decision:now  Now  accepted  supersedes decision:old", lines)
+
+    def test_ascii_omits_the_section_without_decisions(self):
+        self.assertNotIn("decisions", sdlc_render.to_ascii(sample()))
+
+
 INVARIANT = '+++\nid = "inv:claims"\ntitle = "Claim"\n+++\n%s'
 FEATURE = (
     '+++\nid = "feature:owned"\ntitle = "Owned"\nstatus = "todo"\n'

@@ -20,7 +20,15 @@ ERROR = "error"
 WARNING = "warning"
 BLOCKED_BY = "blocked_by"
 BELONGS_TO = "belongs_to"
+DECIDED_BY = "decided_by"
+SUPERSEDES = "supersedes"
 PINS = "pins"
+DECISION = "decision"
+DECISION_STATUSES = ("proposed", "accepted", "superseded", "deprecated")
+# Kinds whose frontmatter carries a lifecycle status of their own.
+STATUS_KINDS = ("feature", "task", DECISION)
+# How a child edge reads in a finding; both target a feature.
+PARENT_VERB = {BELONGS_TO: "belongs to", DECIDED_BY: "is decided by"}
 INVARIANT_STATUS = "n/a"
 
 SCHEMA = """
@@ -28,15 +36,16 @@ CREATE TABLE nodes (id TEXT PRIMARY KEY, kind TEXT NOT NULL, status TEXT NOT NUL
 CREATE TABLE edges (src TEXT NOT NULL, dst TEXT NOT NULL, kind TEXT NOT NULL);
 """
 
-# Transitive closure over blocked-by edges; the anchor is the edge set, so
-# (start, node) pairs are the dependencies only, never a node's own identity.
+# Transitive closure over one edge kind, filled in by _closure; the anchor is
+# the edge set, so (start, node) pairs are the dependencies only, never a node's
+# own identity.
 CLOSURE = """
 WITH RECURSIVE closure(start, node) AS (
-    SELECT src, dst FROM edges WHERE kind = 'blocked_by'
+    SELECT src, dst FROM edges WHERE kind = '%(kind)s'
     UNION
     SELECT closure.start, edges.dst
       FROM closure JOIN edges ON edges.src = closure.node
-     WHERE edges.kind = 'blocked_by'
+     WHERE edges.kind = '%(kind)s'
 )
 SELECT start, node FROM closure
 """
@@ -130,6 +139,12 @@ def sources(root):
         for name in _names(invariants)
         if name.endswith(".md")
     )
+    decisions = os.path.join(root, "decisions")
+    found.extend(
+        (DECISION, os.path.join(decisions, name))
+        for name in _names(decisions)
+        if name.endswith(".md")
+    )
     return [(kind, path) for kind, path in found if os.path.isfile(path)]
 
 
@@ -147,42 +162,65 @@ def _node(kind, data, path):
 
     Only a missing id, title, status, or wrong-shaped table keeps the node from
     existing. A bad entry inside `blocked_by` is reported by index while the
-    entries that do name an id still become edges.
+    entries that do name an id still become edges. A decision whose status is
+    outside the enum, or whose id does not name its own file, is still a node:
+    the finding, not the parse, is what has to change.
     """
     fatal = []
     if not _text(data.get("id")):
         fatal.append("id must be a non-empty string")
     if not _text(data.get("title")):
         fatal.append("title must be a non-empty string")
-    if kind in ("feature", "task") and not _text(data.get("status")):
+    if kind in STATUS_KINDS and not _text(data.get("status")):
         fatal.append("status must be a non-empty string")
-    if kind == "task" and "feature" in data and not _text(data.get("feature")):
+    if kind in ("task", DECISION) and "feature" in data and not _text(data.get("feature")):
         fatal.append("feature must be a non-empty string")
     if kind == "task" and "blocked_by" in data and not isinstance(data.get("blocked_by"), list):
         fatal.append("blocked_by must be a list of ids")
-    if kind == "feature" and "invariants" in data and not isinstance(data.get("invariants"), dict):
+    if kind == DECISION and "supersedes" in data and not isinstance(data.get("supersedes"), list):
+        fatal.append("supersedes must be a list of ids")
+    if kind in ("feature", DECISION) and "invariants" in data and not isinstance(
+        data.get("invariants"), dict
+    ):
         fatal.append("invariants must be a table of id = sha")
-    problems = list(fatal)
+    problems = [("bad-frontmatter", message) for message in fatal]
     if kind == "task" and isinstance(data.get("blocked_by"), list):
         problems.extend(
-            "blocked_by[%d] must be a non-empty string" % index
+            ("bad-frontmatter", "blocked_by[%d] must be a non-empty string" % index)
             for index, entry in enumerate(data["blocked_by"])
             if not _text(entry)
         )
     if fatal:
         return None, problems
-    status = data["status"] if kind in ("feature", "task") else INVARIANT_STATUS
+    status = data["status"] if kind in STATUS_KINDS else INVARIANT_STATUS
+    if kind == DECISION:
+        if status not in DECISION_STATUSES:
+            problems.append(
+                (
+                    "bad-decision-status",
+                    "status %r is not one of %s" % (status, ", ".join(DECISION_STATUSES)),
+                )
+            )
+        slug = os.path.basename(path)[: -len(".md")]
+        if data["id"] != "%s:%s" % (DECISION, slug):
+            problems.append(
+                ("bad-frontmatter", "id must be %s:%s, matching the filename" % (DECISION, slug))
+            )
     return Node(data["id"], kind, data["title"], status, path), problems
 
 
 def _edges(node, data):
-    """The edges one node declares: task blockers and parent, feature pins."""
+    """The edges one node declares: task parent and blockers, decision supersession, pins."""
     edges = []
     if node.kind == "task":
         if _text(data.get("feature")):
             edges.append(Edge(node.id, data["feature"], BELONGS_TO, None))
         edges.extend(Edge(node.id, ref, BLOCKED_BY, None) for ref in _strings(data.get("blocked_by")))
-    if node.kind == "feature":
+    if node.kind == DECISION:
+        if _text(data.get("feature")):
+            edges.append(Edge(node.id, data["feature"], DECIDED_BY, None))
+        edges.extend(Edge(node.id, ref, SUPERSEDES, None) for ref in _strings(data.get("supersedes")))
+    if node.kind in ("feature", DECISION):
         for ref, sha in (data.get("invariants") or {}).items():
             edges.append(Edge(node.id, ref, PINS, sha if _text(sha) else None))
     return edges
@@ -206,8 +244,8 @@ def scan(root):
             report("bad-frontmatter", ERROR, str(exc), path)
             continue
         node, problems = _node(kind, data, path)
-        for problem in problems:
-            report("bad-frontmatter", ERROR, problem, path)
+        for code, problem in problems:
+            report(code, ERROR, problem, path)
         if node is None:
             continue
         if node.id in nodes:
@@ -234,14 +272,52 @@ def scan(root):
 
     for edge in edges:
         declared = nodes.get(edge.dst)
-        if edge.kind == BELONGS_TO and declared is not None and declared.kind != "feature":
-            owner = nodes.get(edge.src)
+        owner = nodes.get(edge.src)
+        path = owner.path if owner else ""
+        if declared is None:
+            continue
+        if edge.kind in PARENT_VERB and declared.kind != "feature":
             report(
                 "bad-parent",
                 ERROR,
-                "%s belongs to %s, which is a %s, not a feature"
+                "%s %s %s, which is a %s, not a feature"
+                % (edge.src, PARENT_VERB[edge.kind], edge.dst, declared.kind),
+                path,
+            )
+        if edge.kind == SUPERSEDES and declared.kind != DECISION:
+            report(
+                "bad-supersede",
+                ERROR,
+                "%s supersedes %s, which is a %s, not a decision"
                 % (edge.src, edge.dst, declared.kind),
-                owner.path if owner else "",
+                path,
+            )
+
+    # Supersession has two sides: the old record only reads as retired when its
+    # own status says so, and a retired record nobody replaced is a dead end.
+    replaced = {edge.dst for edge in edges if edge.kind == SUPERSEDES}
+    for edge in edges:
+        old = nodes.get(edge.dst)
+        owner = nodes.get(edge.src)
+        # A target that is not a decision is already reported as bad-supersede.
+        if edge.kind != SUPERSEDES or old is None or old.kind != DECISION:
+            continue
+        if old.status == "superseded":
+            continue
+        report(
+            "supersede-undeclared",
+            ERROR,
+            "%s supersedes %s, whose status is %s, not superseded"
+            % (edge.src, edge.dst, old.status),
+            owner.path if owner else "",
+        )
+    for node in nodes.values():
+        if node.kind == DECISION and node.status == "superseded" and node.id not in replaced:
+            report(
+                "orphan-supersede",
+                WARNING,
+                "%s is superseded but no decision supersedes it" % node.id,
+                node.path,
             )
 
     parents = {edge.src for edge in edges if edge.kind == BELONGS_TO}
@@ -311,22 +387,27 @@ def derived(graph):
             os.unlink(db)
 
 
+def _closure(kind):
+    """The reachability query for one edge kind."""
+    return CLOSURE % {"kind": kind}
+
+
 def transitive_blockers(graph, node_id):
     """Every node reachable from `node_id` along blocked-by edges, sorted."""
     with derived(graph) as conn:
-        rows = conn.execute(CLOSURE + " WHERE start = ?", (node_id,)).fetchall()
+        rows = conn.execute(_closure(BLOCKED_BY) + " WHERE start = ?", (node_id,)).fetchall()
     return tuple(sorted({node for _, node in rows}))
 
 
-def _cycle_findings(conn, graph):
-    """One finding per strongly connected set of blocked-by nodes.
+def _cycle_findings(conn, graph, kind):
+    """One finding per strongly connected set of nodes joined by `kind` edges.
 
     Mutual reachability is the SCC relation, so the closure rows alone decide
     every cycle and no cycle can hide behind another one's shortest path. A
     node that reaches itself is a component of one, i.e. a self-loop.
     """
     reached = {}
-    for start, node in conn.execute(CLOSURE):
+    for start, node in conn.execute(_closure(kind)):
         reached.setdefault(start, set()).add(node)
     components = {
         frozenset(
@@ -347,7 +428,7 @@ def _cycle_findings(conn, graph):
             Finding(
                 "cycle",
                 ERROR,
-                "%s cycle: %s" % (BLOCKED_BY, ", ".join(ordered)),
+                "%s cycle: %s" % (kind, ", ".join(ordered)),
                 owner.path if owner else "",
             )
         )
@@ -409,5 +490,6 @@ def check(graph, root):
         findings.append(_empty_finding(root))
     findings.extend(_drift_findings(graph, root))
     with derived(graph) as conn:
-        findings.extend(_cycle_findings(conn, graph))
+        findings.extend(_cycle_findings(conn, graph, BLOCKED_BY))
+        findings.extend(_cycle_findings(conn, graph, SUPERSEDES))
     return sorted(findings, key=lambda finding: (finding.path, finding.code, finding.message))

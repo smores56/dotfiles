@@ -19,7 +19,7 @@ if TYPE_CHECKING:
 
 # Mermaid node ids reject colons, quotes, and dashes, so the kind becomes a
 # one-letter prefix and everything else collapses to underscores.
-KIND_PREFIX = {"feature": "f", "task": "t", "invariant": "i", "inv": "i"}
+KIND_PREFIX = {"feature": "f", "task": "t", "invariant": "i", "inv": "i", "decision": "d"}
 
 STATUS_MARK = {
     "done": "✓",
@@ -28,6 +28,10 @@ STATUS_MARK = {
     "stale": "▸",
     "todo": "▢",
     "canceled": "✗",
+    "accepted": "✓",
+    "proposed": "▢",
+    "superseded": "↩",
+    "deprecated": "✗",
 }
 
 STATUS_BOX = {"done": "[x]", "in-progress": "[~]", "todo": "[ ]", "canceled": "[-]"}
@@ -129,6 +133,14 @@ def _node_class(node_id: str, node, unmet: dict, drift: frozenset = frozenset())
     # whose pin no longer matches its body is the thing this graph exists to show.
     if getattr(node, "kind", "").startswith("inv"):
         return "drift" if node_id in drift else "invariant"
+    if getattr(node, "kind", "") == "decision":
+        # A decision has no blockers: it is current, awaiting approval, or history.
+        status = _status(node)
+        if status == "accepted":
+            return "done"
+        if status in ("superseded", "deprecated"):
+            return "invariant"
+        return "todo"
     if node_id in unmet:
         return "blocked"
     status = _status(node)
@@ -169,6 +181,11 @@ def _edge_lines(graph, alias: dict) -> list:
             # The pinning feature points at the invariant it pins, whichever way it was stored.
             left, right = (b, a) if getattr(nodes[src], "kind", "").startswith("inv") else (a, b)
             lines.append("    %s -->|pins| %s" % (left, right))
+        elif kind == "supersedes":
+            lines.append("    %s -.->|supersedes| %s" % (a, b))
+        elif kind == "decided_by":
+            # No subgraph carries this membership, so the edge has to say it.
+            lines.append("    %s -.-> %s" % (a, b))
         else:
             lines.append("    %s --> %s" % (a, b))
     return lines
@@ -187,6 +204,7 @@ def to_mermaid(graph, style: bool = True) -> str:
     features = sorted(node_id for node_id, node in nodes.items() if getattr(node, "kind", "") == "feature")
     tasks = sorted(node_id for node_id, node in nodes.items() if getattr(node, "kind", "") == "task")
     invariants = sorted(node_id for node_id, node in nodes.items() if getattr(node, "kind", "").startswith("inv"))
+    decisions = sorted(node_id for node_id, node in nodes.items() if getattr(node, "kind", "") == "decision")
 
     lines = ["flowchart BT", ""]
     for feature in features:
@@ -211,6 +229,13 @@ def to_mermaid(graph, style: bool = True) -> str:
         lines.append("        " + _declaration(alias[invariant], nodes[invariant]))
     lines.append("    end")
     lines.append("")
+
+    if decisions:
+        lines.append('    subgraph sg_decisions["decisions"]')
+        for decision in decisions:
+            lines.append("        " + _declaration(alias[decision], nodes[decision]))
+        lines.append("    end")
+        lines.append("")
 
     lines.extend(_edge_lines(graph, alias))
     lines.append("")
@@ -334,6 +359,34 @@ def _wrap(line: str, width: int) -> list:
     ) or [line]
 
 
+def _superseded(graph) -> dict:
+    """Map decision id -> the ids it replaces, from the edges it declares."""
+    replaced: dict = {}
+    for edge in _edges(graph):
+        if getattr(edge, "kind", "") == "supersedes":
+            replaced.setdefault(getattr(edge, "src", ""), set()).add(getattr(edge, "dst", ""))
+    return replaced
+
+
+def _decision_lines(graph, nodes, decision_ids: list) -> list:
+    """One line per decision: id, title, status, and what it supersedes."""
+    replaced = _superseded(graph)
+    id_width = max(len(decision) for decision in decision_ids)
+    title_width = max(len(_title(nodes[decision])) for decision in decision_ids)
+    lines: list = []
+    for decision in decision_ids:
+        line = "  %s  %s  %s" % (
+            decision.ljust(id_width),
+            _title(nodes[decision]).ljust(title_width),
+            _status(nodes[decision]),
+        )
+        older = sorted(replaced.get(decision, ()))
+        if older:
+            line += "  supersedes %s" % ", ".join(older)
+        lines.append(line)
+    return lines
+
+
 def to_ascii(graph, width: int = 0) -> str:
     """Render the graph as text grouped by feature; ASCII/Unicode only, no ANSI."""
     nodes = _nodes(graph)
@@ -342,6 +395,7 @@ def to_ascii(graph, width: int = 0) -> str:
     features = sorted(node_id for node_id, node in nodes.items() if getattr(node, "kind", "") == "feature")
     tasks = sorted(node_id for node_id, node in nodes.items() if getattr(node, "kind", "") == "task")
     invariants = sorted(node_id for node_id, node in nodes.items() if getattr(node, "kind", "").startswith("inv"))
+    decisions = sorted(node_id for node_id, node in nodes.items() if getattr(node, "kind", "") == "decision")
 
     sentences: dict = {}
     for edge in _edges(graph):
@@ -379,6 +433,12 @@ def to_ascii(graph, width: int = 0) -> str:
                 "  %s  %s  %s"
                 % (inv_id.ljust(id_width), _title(nodes[inv_id]).ljust(title_width), _pin_verdict(graph, inv_id))
             )
+
+    # Only when one exists: a registry of features alone keeps the terse one-line output.
+    if decisions:
+        lines.append("")
+        lines.append("decisions (%d)" % len(decisions))
+        lines.extend(_decision_lines(graph, nodes, decisions))
 
     if width > 0:
         lines = [wrapped for line in lines for wrapped in _wrap(line, width)]
