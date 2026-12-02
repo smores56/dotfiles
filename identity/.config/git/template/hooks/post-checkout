@@ -5,7 +5,11 @@
 # throwaway repositories out of the user's maintenance list.
 root=$(git config --get smores.reposRoot) || exit 0
 [ -n "$root" ] || exit 0
-case ${PWD%/}/ in
+# Physical paths on both sides: the root may sit behind a symlink (/srv on
+# smortress), and the hook's cwd arrives resolved.
+root=$(cd "$root" 2>/dev/null && pwd -P) || exit 0
+here=$(pwd -P)
+case $here/ in
     "${root%/}"/*) ;;
     *) exit 0 ;;
 esac
@@ -14,6 +18,6 @@ esac
 local_cfg=$HOME/.config/git/local.inc
 mkdir -p "${local_cfg%/*}" 2>/dev/null || exit 0
 [ -e "$local_cfg" ] || : >"$local_cfg" 2>/dev/null || exit 0
-git config --get-all maintenance.repo 2>/dev/null | grep -qxF "$PWD" \
+git config --get-all maintenance.repo 2>/dev/null | grep -qxF "$here" \
     || GIT_CONFIG_GLOBAL=$local_cfg git maintenance register >/dev/null 2>&1
 exit 0

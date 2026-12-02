@@ -736,8 +736,11 @@ teardown() { [ -z "${serve_pid:-}" ] || kill "$serve_pid" 2>/dev/null || true; }
     hook=$h/.config/git/template/hooks/post-checkout
     run test -x "$hook"
     assert_success
+    # The root is reached through a symlink, as smortress's /srv is: the hook
+    # sees the physical cwd, so it has to compare physical paths.
+    mkdir -p "$BATS_TEST_TMPDIR/real-repos/github.com/me"
+    ln -s "$BATS_TEST_TMPDIR/real-repos" "$BATS_TEST_TMPDIR/repos"
     root=$BATS_TEST_TMPDIR/repos
-    mkdir -p "$root/github.com/me"
     git init -q "$root/github.com/me/repo"
     git init -q "$BATS_TEST_TMPDIR/outside"
     git -C "$root/github.com/me/repo" config smores.reposRoot "$root"
@@ -748,8 +751,8 @@ teardown() { [ -z "${serve_pid:-}" ] || kill "$serve_pid" 2>/dev/null || true; }
         env -i HOME="$h" PATH=/usr/bin:/bin "$hook")
     run env -i HOME="$h" PATH=/usr/bin:/bin \
         git config --file "$h/.config/git/local.inc" --get-all maintenance.repo
-    assert_output --partial "$root/github.com/me/repo"
-    refute_output --partial "$BATS_TEST_TMPDIR/outside"
+    assert_output --partial "$(cd "$root/github.com/me/repo" && pwd -P)"
+    refute_output --partial "/outside"
 }
 
 # Google Sans Code carries no emoji, so the terminal falls back to Noto's, which is
