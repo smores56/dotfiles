@@ -1,0 +1,8 @@
+# 120 columns is the width prose is edited at, so the formatter and MD013 agree
+# with it. MD009 (trailing spaces) fires mid-sentence while typing and is fixed
+# by the formatter anyway, so the diagnostic is off.
+[global]
+line-length = 120
+
+[MD009]
+enabled = false
