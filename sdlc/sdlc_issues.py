@@ -8,6 +8,7 @@ canonical design hash.
 
 import argparse
 import hashlib
+import io
 import json
 import os
 import re
@@ -17,6 +18,7 @@ import subprocess
 import sys
 import tempfile
 from collections import namedtuple
+from contextlib import redirect_stderr, redirect_stdout
 
 DEFAULT_REPO = "smores56/sdlc"
 PAGE_SIZE = 100
@@ -92,12 +94,28 @@ REVIEW_MARKER_RE = re.compile(r"<!-- sdlc-review:n\d+:[0-9a-f]{12} -->")
 Approval = namedtuple("Approval", "state design approved comment reason")
 ReviewNote = namedtuple("ReviewNote", "file start end text")
 TuiMode = namedtuple("TuiMode", "view feature")
+TuiBinding = namedtuple("TuiBinding", "key action label scope")
 TUI_APPROVAL_MARK = {"approved": "A", "stale": "!", "missing": "-"}
 TUI_DESIGN_LINES = 40
 TUI_FZF_FLAGS = (
     "--layout=reverse", "--border", "--info=inline",
     "--id-nth=1", "--track", "--prompt", "sdlc> ",
     "--preview-window", "right:60%,border-left,wrap",
+)
+# key, helper action, header label, where it applies. This table drives the
+# header and the fzf bindings; `tui_key` dispatches on the same action names
+# and enforces the scope, because fzf's bindings are fixed for the session.
+TUI_BINDINGS = (
+    TuiBinding("alt-s", "show", "show", "both"),
+    TuiBinding("alt-n", "next", "next", "features"),
+    TuiBinding("alt-a", "approve", "approve", "features"),
+    TuiBinding("alt-c", "complete", "done", "features"),
+    TuiBinding("alt-x", "cancel", "cancel", "features"),
+    TuiBinding("alt-v", "review", "review", "features"),
+    TuiBinding("alt-o", "open", "open", "both"),
+    TuiBinding("alt-t", "start", "start", "tasks"),
+    TuiBinding("alt-e", "finish", "finish", "tasks"),
+    TuiBinding("alt-g", "abandon", "abandon", "tasks"),
 )
 
 
@@ -1185,14 +1203,17 @@ def tui_write_list(state):
 
 
 def tui_header(state):
-    error = tui_read_or(state, "error").strip()
-    prefix = "! %s · " % error if error else ""
+    error = one_line(tui_read_or(state, "error").strip())
+    prefix = "! %s\n" % error if error else ""
     mode = parse_tui_mode(tui_read_or(state, "mode"))
+    keys = " ".join(
+        "%s:%s" % (binding.key, binding.label)
+        for binding in TUI_BINDINGS if binding.scope in (mode.view, "both"))
     if mode.view == "features":
-        return prefix + "sdlc features · enter:open esc:quit ctrl-r:refresh"
+        return prefix + "sdlc features · enter:open esc:quit ctrl-r:refresh\n" + keys
     feature, _ = tui_lookup(tui_load(state), mode.feature)
     title = one_line(feature.get("title") or "") if feature else "(feature left the registry)"
-    return prefix + "#%d %s · esc:back ctrl-r:refresh" % (mode.feature, title)
+    return prefix + "#%d %s · esc:back ctrl-r:refresh\n%s" % (mode.feature, title, keys)
 
 
 def tui_task_preview(feature, task):
@@ -1242,11 +1263,19 @@ def tui_reload(state):
 
 def tui_bindings(state):
     reload = tui_reload(state)
-    return [
+    bindings = [
         "enter:execute-silent(%s {1})+%s+pos(1)" % (tui_command("key", "enter"), reload),
         "esc:transform(%s)" % tui_command("escape"),
         "ctrl-r:execute-silent(%s)+%s" % (tui_command("key", "refresh"), reload),
     ]
+    for binding in TUI_BINDINGS:
+        if binding.action == "open":
+            bindings.append("%s:execute(%s {1})" % (
+                binding.key, tui_command("key", binding.action)))
+        else:
+            bindings.append("%s:execute(%s {1})+%s" % (
+                binding.key, tui_command("key", binding.action), reload))
+    return bindings
 
 
 def tui_escape(state):
@@ -1255,29 +1284,141 @@ def tui_escape(state):
     return "execute-silent(%s)+%s" % (tui_command("key", "back"), tui_reload(state))
 
 
+def tui_refresh(state):
+    try:
+        tui_write(state, "snap.json", json.dumps(tui_snapshot(registry_repo())))
+    except CliError as exc:
+        tui_write(state, "error", one_line(str(exc)))
+        return False
+    tui_write(state, "error", "")
+    return True
+
+
+def tui_capture(*argv):
+    """Run a CLI verb in-process, capturing both streams."""
+    out, err = io.StringIO(), io.StringIO()
+    with redirect_stdout(out), redirect_stderr(err):
+        returncode = main(list(argv))
+    return returncode, out.getvalue(), err.getvalue()
+
+
+def tui_run(state, *argv, interactive=False):
+    """Run a mutating verb; keep its error in the header and refresh on success."""
+    if interactive:
+        returncode = main(list(argv))
+        error = "" if returncode == 0 else "action failed; see the message above"
+    else:
+        returncode, _, error = tui_capture(*argv)
+        error = one_line(error)
+    if returncode != 0:
+        tui_write(state, "error", error or "action failed")
+        return returncode
+    if not tui_refresh(state):
+        return 1
+    tui_write_list(state)
+    return 0
+
+
+def tui_title(state, number):
+    _, item = tui_lookup(tui_load(state), number)
+    title = one_line((item or {}).get("title") or "")
+    return " %r" % title if title else ""
+
+
+def pager(text):
+    command = shlex.split(os.environ.get("PAGER", "less")) or ["less"]
+    if os.path.basename(command[0]) == "less" and "-R" not in command:
+        command.append("-R")
+    try:
+        subprocess.run(command, input=text, text=True)
+    except FileNotFoundError:
+        print(text)
+
+
+def open_issue(state, number):
+    feature, task = tui_lookup(tui_load(state), number)
+    url = (task or feature or {}).get("url") or ""
+    if not url:
+        raise CliError("#%d is not in the current snapshot; ctrl-r to refresh" % number)
+    expected = "https://github.com/%s/issues/" % registry_repo()
+    if not url.startswith(expected):
+        raise CliError("refusing to open %r (expected %s...)" % (url, expected))
+    command = ["open", url] if sys.platform == "darwin" else ["xdg-open", url]
+    try:
+        subprocess.run(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except FileNotFoundError:
+        raise CliError("%s is not on PATH" % command[0])
+
+
 def tui_key(state, action, value=None):
-    features = tui_load(state)
     mode = parse_tui_mode(tui_read_or(state, "mode"))
-    if action == "refresh":
-        try:
-            tui_write(state, "snap.json", json.dumps(tui_snapshot(registry_repo())))
-        except CliError as exc:
-            tui_write(state, "error", str(exc))
-            return
-        tui_write(state, "error", "")
-        tui_write_list(state)
-        return
     if action == "back":
         tui_write(state, "mode", format_tui_mode(TuiMode("features", None)))
         tui_write_list(state)
-        return
+        return 0
+    if action == "refresh":
+        if tui_refresh(state):
+            tui_write_list(state)
+            return 0
+        return 1
     if action == "enter":
-        feature, task = tui_lookup(features, value)
+        feature, task = tui_lookup(tui_load(state), value)
         if mode.view == "features" and feature is not None and task is None:
             tui_write(state, "mode",
                       format_tui_mode(TuiMode("tasks", int(feature["number"]))))
             tui_write_list(state)
-        return
+        return 0
+
+    binding = next((entry for entry in TUI_BINDINGS if entry.action == action), None)
+    if binding is None:
+        raise CliError("unknown tui action: %s" % action)
+    if binding.scope not in ("both", mode.view):
+        raise CliError("%s is only available in the %s view" % (action, binding.scope))
+    try:
+        number = int(value)
+    except (TypeError, ValueError):
+        raise CliError("expected an issue number, got %r" % value)
+
+    if action == "show":
+        if mode.view == "tasks":
+            pager(tui_preview(state, number))
+            return 0
+        returncode, text, error = tui_capture("show", str(number))
+        if returncode != 0:
+            tui_write(state, "error", one_line(error))
+            return returncode
+        pager(text)
+        return 0
+    if action == "open":
+        open_issue(state, number)
+        return 0
+    if action == "next":
+        returncode, text, error = tui_capture("next", str(number))
+        if returncode != 0:
+            tui_write(state, "error", one_line(error))
+            return returncode
+        pager(text)
+        return 0
+    if action == "review":
+        return tui_run(state, "review", str(number), interactive=True)
+    if action == "approve":
+        # cmd_approve re-reads the body, shows the live hash and title, and
+        # enforces the TTY gate; the TUI must not bypass that with --yes.
+        return tui_run(state, "approve", str(number), interactive=True)
+    if action in ("complete", "cancel"):
+        if not confirm("%s feature #%d%s" % (action, number, tui_title(state, number))):
+            return 0
+        return tui_run(state, action, str(number))
+    if action == "start":
+        return tui_run(state, "task", "start", str(number))
+    if action == "finish":
+        if not confirm("finish task #%d%s" % (number, tui_title(state, number))):
+            return 0
+        return tui_run(state, "task", "done", str(number))
+    if action == "abandon":
+        if not confirm("cancel task #%d%s" % (number, tui_title(state, number))):
+            return 0
+        return tui_run(state, "task", "cancel", str(number))
     raise CliError("unknown tui action: %s" % action)
 
 
@@ -1295,6 +1436,9 @@ def cmd_tui(args):
     if provided:
         if not os.path.isdir(provided) or os.path.islink(provided):
             raise CliError("SDLC_TUI_STATE must be an existing directory")
+        info = os.stat(provided)
+        if info.st_uid != os.getuid() or info.st_mode & 0o077:
+            raise CliError("SDLC_TUI_STATE must be an owner-only directory")
         state = provided
     else:
         state = tempfile.mkdtemp(prefix="sdlc-tui-")
@@ -1322,15 +1466,17 @@ def tui_callback(argv):
     kind, rest = argv[0], argv[1:]
     state = tui_state_from_env()
     if kind == "key" and rest:
-        tui_key(state, rest[0], rest[1] if len(rest) > 1 else None)
-    elif kind == "preview" and len(rest) == 1:
+        return tui_key(state, rest[0], rest[1] if len(rest) > 1 else None)
+    if kind == "preview" and len(rest) == 1:
         print(tui_preview(state, rest[0]))
-    elif kind == "header" and not rest:
+        return 0
+    if kind == "header" and not rest:
         print(tui_header(state))
-    elif kind == "escape" and not rest:
+        return 0
+    if kind == "escape" and not rest:
         print(tui_escape(state))
-    else:
-        raise CliError("unknown _tui callback: %s" % " ".join(argv))
+        return 0
+    raise CliError("unknown _tui callback: %s" % " ".join(argv))
 
 
 def cmd_pick(args):
@@ -1453,7 +1599,7 @@ def main(argv=None):
         # The fzf callback protocol stays out of argparse so --help never
         # advertises an interface only fzf's bindings call.
         if argv[:1] == ["_tui"]:
-            tui_callback(argv[1:])
+            return tui_callback(argv[1:])
         else:
             args = build_parser().parse_args(argv or ["--help"])
             args.fn(args)

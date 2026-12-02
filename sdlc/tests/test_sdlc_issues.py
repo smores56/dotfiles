@@ -56,13 +56,35 @@ elif args[:2] == ["issue", "edit"]:
                 for number in str(args[index + 1]).split(","):
                     blocked = [node for node in blocked if node["number"] != int(number)]
         iss["blockedBy"] = {"nodes": blocked, "totalCount": len(blocked)}
+        labels = list(iss.get("labels") or [])
+        for index, arg in enumerate(args):
+            if arg == "--add-label":
+                for name in str(args[index + 1]).split(","):
+                    if not any(item.get("name") == name for item in labels):
+                        labels.append({"name": name})
+            elif arg == "--remove-label":
+                for name in str(args[index + 1]).split(","):
+                    labels = [item for item in labels if item.get("name") != name]
+        iss["labels"] = labels
         with open(path, "w") as fh:
             json.dump(iss, fh)
     sys.stdout.write("")
-elif args[:2] in (["issue", "comment"], ["issue", "close"]):
-    if args[:2] == ["issue", "comment"] and "--body-file" in args:
+elif args[:2] == ["issue", "close"]:
+    path = os.path.join(state, "issue-%s.json" % args[2])
+    if os.path.exists(path):
+        with open(path) as fh:
+            iss = json.load(fh)
+        iss["state"] = "CLOSED"
+        with open(path, "w") as fh:
+            json.dump(iss, fh)
+    sys.stdout.write("")
+elif args[:2] == ["issue", "comment"]:
+    if "--body-file" in args:
         with open(os.path.join(state, "last-comment.md"), "w") as fh:
             fh.write(sys.stdin.read())
+    elif "--body" in args:
+        with open(os.path.join(state, "last-comment.md"), "w") as fh:
+            fh.write(args[args.index("--body") + 1])
     sys.stdout.write("")
 elif args[:2] == ["api", "graphql"]:
     number = None
@@ -1000,9 +1022,11 @@ class TuiTest(GhTest):
                                blocked_by=[sub(10, "T1: Build")]))
         self.tui_state = os.path.join(self.root, "tui")
         os.makedirs(self.tui_state)
+        os.chmod(self.tui_state, 0o700)
 
-    def run_tui(self, *args):
-        return self.run_cli(*args, extra_env={"SDLC_TUI_STATE": self.tui_state})
+    def run_tui(self, *args, stdin=None):
+        return self.run_cli(*args, stdin=stdin,
+                            extra_env={"SDLC_TUI_STATE": self.tui_state})
 
     def state_text(self, name):
         with open(os.path.join(self.tui_state, name)) as fh:
@@ -1112,13 +1136,66 @@ class TuiTest(GhTest):
         self.assertEqual(self.run_tui("tui").returncode, 0)
         before = self.state_text("snap.json")
         os.unlink(os.path.join(self.state, "list.json"))
-        self.assertEqual(self.run_tui("_tui", "key", "refresh").returncode, 0)
+        self.assertEqual(self.run_tui("_tui", "key", "refresh").returncode, 1)
         self.assertEqual(self.state_text("snap.json"), before)
         self.assertIn("fake gh", self.state_text("error"))
         self.assertIn("!", self.run_tui("_tui", "header").stdout)
 
     def test_help_does_not_advertise_the_callback_protocol(self):
         self.assertNotIn("_tui", self.run_cli("--help").stdout)
+
+    def test_action_scopes_are_refused_outside_their_view(self):
+        self.assertEqual(self.run_tui("tui").returncode, 0)
+        result = self.run_tui("_tui", "key", "start", "1")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("only available in the tasks view", result.stderr)
+
+        self.assertEqual(self.run_tui("_tui", "key", "enter", "1").returncode, 0)
+        result = self.run_tui("_tui", "key", "complete", "10")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("only available in the features view", result.stderr)
+
+    def test_task_start_updates_the_list(self):
+        self.assertEqual(self.run_tui("tui").returncode, 0)
+        self.assertEqual(self.run_tui("_tui", "key", "enter", "1").returncode, 0)
+        self.assertEqual(self.run_tui("_tui", "key", "start", "10").returncode, 0)
+        self.assertIn("#10 [in-progress]", self.state_text("list"))
+        edits = self.calls_for("issue", "edit")
+        self.assertTrue(any(
+            "status:in-progress" in call and "--add-label" in call for call in edits))
+
+    def test_complete_refuses_open_tasks(self):
+        self.assertEqual(self.run_tui("tui").returncode, 0)
+        result = self.run_tui("_tui", "key", "complete", "1", stdin="y\n")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("refusing to complete", self.state_text("error"))
+        self.assertNotIn(["issue", "close", "1"], self.calls())
+
+    def test_approve_keeps_the_tty_gate(self):
+        self.serve_feature(todo_feature())
+        self.assertEqual(self.run_tui("tui").returncode, 0)
+        result = self.run_tui("_tui", "key", "approve", "1")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("approve requires a TTY", result.stderr)
+        self.assertFalse(os.path.exists(os.path.join(self.state, "last-comment.md")))
+
+    def test_header_follows_the_binding_table(self):
+        self.assertEqual(self.run_tui("tui").returncode, 0)
+        header = self.run_tui("_tui", "header").stdout
+        self.assertIn("alt-n:next", header)
+        self.assertNotIn("alt-t:start", header)
+
+        self.assertEqual(self.run_tui("_tui", "key", "enter", "1").returncode, 0)
+        header = self.run_tui("_tui", "header").stdout
+        self.assertIn("alt-t:start", header)
+        self.assertNotIn("alt-n:next", header)
+
+    def test_every_binding_reaches_fzf(self):
+        self.assertEqual(self.run_tui("tui").returncode, 0)
+        bound = " ".join(self.fzf_calls()[-1])
+        for binding in sdlc_issues.TUI_BINDINGS:
+            self.assertIn("%s:" % binding.key, bound)
+            self.assertIn("_tui key %s {1}" % binding.action, bound)
 
 
 class PickCliTest(GhTest):
