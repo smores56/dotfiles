@@ -41,6 +41,8 @@ DENY_PARTS = {".git", ".claude", ".maki", ".vscode", ".ssh", ".gnupg", ".config"
 DENY_NAMES = {".mcp.json", ".claude.json", ".env", "AGENTS.md", "CLAUDE.md"}
 ROOT = os.path.abspath(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd())
 DOCS_TAB = "docs"
+RENDER_BEFORE = 15
+RENDER_AFTER = 25
 LAST_WRITTEN = {}
 PROCESS_LOCK = threading.Lock()
 
@@ -513,6 +515,32 @@ def find_doc_pane(session, tab_id, title):
     return None
 
 
+def live_helix_pane(session, target, tab_id):
+    """The helix pane already showing this doc, if one is alive."""
+    known = DOC_PANES.get(target)
+    if known:
+        try:
+            pane, _ = find_pane(session, known)
+        except ToolError:
+            pane = None
+        if pane is not None and pane_command_name(pane) == "hx":
+            return pane
+        DOC_PANES.pop(target, None)
+    if tab_id is None:
+        return None
+    pane = find_doc_pane(session, tab_id, doc_title("doc", target))
+    if pane is not None and pane_command_name(pane) == "hx":
+        return pane
+    return None
+
+
+def send_open(session, pane_id, spec):
+    """`:open path:line:col` is the only path that centers the target line."""
+    zellij(session, "send-keys", "-p", str(pane_id), "Escape")
+    zellij(session, "write-chars", "-p", str(pane_id), ":open " + spec)
+    zellij(session, "send-keys", "-p", str(pane_id), "Enter")
+
+
 def tool_doc_open(session, args):
     target = resolve_doc_path(args.get("path"))
     if not os.path.exists(target):
@@ -528,9 +556,15 @@ def tool_doc_open(session, args):
         prefix = "doc"
     elif mode == "render":
         exe = "bat"
-        exe_args = ["--style=plain", "--paging=always"]
+        exe_args = ["--style=plain", "--paging=always", "--color=always"]
         if line is not None:
-            exe_args += ["--line-range", "%d:" % line]
+            start = max(1, line - RENDER_BEFORE)
+            exe_args += [
+                "--line-range",
+                "%d:%d" % (start, line + RENDER_AFTER),
+                "--highlight-line",
+                str(line),
+            ]
         exe_args.append(target)
         prefix = "render"
     else:
@@ -542,6 +576,23 @@ def tool_doc_open(session, args):
     tab_name = args.get("tab") or DOCS_TAB
     tab_id = docs_tab_id(session, tab_name)
     focus = as_bool(args.get("focus", True))
+    if mode == "helix" and not args.get("tab"):
+        pane = live_helix_pane(session, target, tab_id)
+        if pane is not None:
+            if line is not None:
+                send_open(session, pane["id"], doc_spec(target, line, col))
+            if focus:
+                zellij(session, "focus-pane-id", str(pane["id"]))
+            DOC_PANES[target] = str(pane["id"])
+            return {
+                "session": session,
+                "path": target,
+                "mode": mode,
+                "tab": pane.get("tab_id", tab_id),
+                "pane": str(pane["id"]),
+                "focused": bool(focus),
+                "reused": True,
+            }
     spend_spawn()
     if tab_id is None:
         cmd = ["new-tab", "-n", tab_name, "--no-focus", "--", exe] + exe_args

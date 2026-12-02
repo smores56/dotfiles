@@ -320,14 +320,15 @@ def unit():
         expect(result["isError"] is False, text)
 
         result, text = client.call("doc_open", {"path": "README.md", "line": 10, "col": 5, "focus": False})
-        expect(result["isError"] is False and text["pane"] == "terminal_9", text)
-        last = json.loads(open(os.path.join(root, "args.log"), encoding="utf-8").read().strip().splitlines()[-1])
-        expect("--stacked" in last and "hx" in last and last[-1].endswith("README.md:10:5"), last)
+        expect(result["isError"] is False and text["pane"] == "6" and text.get("reused"), text)
+        calls = [json.loads(line) for line in open(os.path.join(root, "args.log"), encoding="utf-8")]
+        opens = [call for call in calls if any(":open " in str(arg) for arg in call)]
+        expect(bool(opens) and any(str(arg).endswith("README.md:10:5") for arg in opens[-1]), opens[-1:])
 
         result, text = client.call("doc_open", {"path": "README.md", "line": 5, "mode": "render", "focus": False})
         expect(result["isError"] is False and text["mode"] == "render", text)
         last = json.loads(open(os.path.join(root, "args.log"), encoding="utf-8").read().strip().splitlines()[-1])
-        expect("bat" in last and "--line-range" in last, last)
+        expect("bat" in last and "1:30" in last and "--highlight-line" in last, last)
 
         result, text = client.call("doc_reveal", {"path": "README.md"})
         expect(result["isError"] is False and text["pane"] == "6", text)
