@@ -70,20 +70,13 @@ load ../helpers
     run grep -qx 'x-scheme-handler/terminal=dev.zellij.Zellij.desktop' \
         "$dotfiles_root/desktop/.config/mimeapps.list"
     assert_success
-    # Zellij.app is generated and runs a bare `zellij`, so only the config can
-    # point a Dock or Spotlight launch at the main session.
-    for line in 'session_name "main"' 'attach_to_session true'; do
-        run grep -qxF "$line" "$dotfiles_root/home/.config/zellij/config.kdl" || break
-    done
-    assert_success
 }
 
-# window_decorations false leaves the window without title-bar buttons, which
-# AeroSpace's dialog heuristic floats unless the rule tiles it.
-@test "AeroSpace tiles the borderless zellij window" {
-    run grep -A2 -xF 'if.app-id = "dev.zellij.Zellij"' \
-        "$dotfiles_root/desktop/.config/aerospace/aerospace.toml"
-    assert_output --partial 'run = ["layout tiling", "move-node-to-workspace 1"]'
+# Without decorations the macOS window is borderless: it cannot be dragged or
+# resized, and AeroSpace's dialog heuristic floats it.
+@test "the zellij window keeps its title bar" {
+    run grep -qE '^\s*window_decorations\s+false' "$dotfiles_root/home/.config/zellij/config.kdl"
+    assert_failure
 }
 
 @test "Zellij.app is refreshed from the mise binary, not a version guess" {

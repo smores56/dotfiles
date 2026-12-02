@@ -5,10 +5,6 @@ session_serialization false
 // browser-started ones force it on themselves.
 web_sharing "on"
 show_startup_tips false
-// Zellij.app runs a bare `zellij`, so this is what sends a Dock or Spotlight
-// launch to the session the hotkeys open.
-session_name "main"
-attach_to_session true
 
 theme "ansi"
 
@@ -28,7 +24,6 @@ ui {
 terminal {
     font "Google Sans Code"
     opacity 0.95
-    window_decorations false
     macos_option_as_alt "both"
     theme {
         background "#232136"
