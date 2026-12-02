@@ -11,9 +11,11 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
+import tempfile
 from collections import namedtuple
 
 DEFAULT_REPO = "smores56/sdlc"
@@ -44,6 +46,32 @@ query($owner: String!, $name: String!, $number: Int!) {
 }
 """
 
+# One round trip for the whole dashboard. GraphQL caps a query at 500k nodes;
+# issues * subIssues * blockedBy stays well under it at these limits. The
+# per-feature FEATURE_GRAPH_QUERY remains the authority for status/next, so a
+# task with more than 20 blockers can read "ready" here and "blocked" there.
+TUI_SNAPSHOT_QUERY = """
+query($owner: String!, $name: String!) {
+  repository(owner: $owner, name: $name) {
+    issues(first: 100, states: [OPEN], labels: ["type:feature"],
+           orderBy: {field: UPDATED_AT, direction: DESC}) {
+      nodes {
+        number title body state url
+        labels(first: 50) { nodes { name } }
+        comments(last: 100) { nodes { author { login } body createdAt } }
+        subIssues(first: 100) {
+          nodes {
+            number title state url
+            labels(first: 10) { nodes { name } }
+            blockedBy(first: 20) { nodes { number state title } }
+          }
+        }
+      }
+    }
+  }
+}
+"""
+
 ACTIONS = ("show", "status", "review", "comment", "next", "approve", "complete", "cancel")
 ACTION_HELP = {
     "show": "print the body and comments",
@@ -63,13 +91,24 @@ REVIEW_MARKER_RE = re.compile(r"<!-- sdlc-review:n\d+:[0-9a-f]{12} -->")
 
 Approval = namedtuple("Approval", "state design approved comment reason")
 ReviewNote = namedtuple("ReviewNote", "file start end text")
+TuiMode = namedtuple("TuiMode", "view feature")
+TUI_APPROVAL_MARK = {"approved": "A", "stale": "!", "missing": "-"}
+TUI_DESIGN_LINES = 40
+TUI_FZF_FLAGS = (
+    "--layout=reverse", "--border", "--info=inline",
+    "--id-nth=1", "--track", "--prompt", "sdlc> ",
+    "--preview-window", "right:60%,border-left,wrap",
+)
 
 
 class CliError(Exception):
     pass
 
 
-_CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]")
+_CONTROL = re.compile(
+    r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f"
+    r"\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]"
+)
 
 
 def clean(value):
@@ -236,13 +275,7 @@ def edit_message():
             return fh.read().rstrip()
 
 
-def feature_graph_issue(payload, repo, number):
-    try:
-        issue = payload["data"]["repository"]["issue"]
-    except (KeyError, TypeError):
-        raise CliError("gh api graphql returned an unexpected payload")
-    if not issue:
-        raise CliError("issue #%s not found in %s" % (number, repo))
+def normalize_feature_issue(issue):
     issue["body"] = issue.get("body") or ""
     issue["labels"] = node_list(issue.get("labels"))
     issue["comments"] = node_list(issue.get("comments"))
@@ -251,6 +284,26 @@ def feature_graph_issue(payload, repo, number):
         task["labels"] = node_list(task.get("labels"))
     issue["subIssues"] = {"nodes": tasks, "totalCount": len(tasks)}
     return issue
+
+
+def feature_graph_issue(payload, repo, number):
+    try:
+        issue = payload["data"]["repository"]["issue"]
+    except (KeyError, TypeError):
+        raise CliError("gh api graphql returned an unexpected payload")
+    if not issue:
+        raise CliError("issue #%s not found in %s" % (number, repo))
+    return normalize_feature_issue(issue)
+
+
+def normalize_snapshot(payload):
+    try:
+        repository = payload["data"]["repository"]
+    except (KeyError, TypeError):
+        raise CliError("gh api graphql returned an unexpected payload")
+    if not repository or "issues" not in repository:
+        raise CliError("gh api graphql returned an unexpected payload")
+    return [normalize_feature_issue(issue) for issue in node_list(repository.get("issues"))]
 
 
 def registry_repo():
@@ -455,23 +508,32 @@ def task_counts(tasks):
     return open_count, ready, blocked
 
 
-def fzf(rows, header, preview=None):
+def fzf(rows, header, preview=None, extra=(), cancel_ok=True):
     """Pick one `value<TAB>label` row with fzf. Returns the value, or "".
 
     Only stdout is captured: fzf paints its interface on the terminal itself.
+    `cancel_ok` is for pickers (abort means "do nothing"); the dashboard
+    passes False so a rejected binding or a missing fzf option is an error.
     """
     if not shutil.which("fzf"):
-        raise CliError("sdlc pick needs fzf on PATH")
+        raise CliError("sdlc needs fzf on PATH")
     argv = ["fzf", "--delimiter", "\t", "--with-nth", "2..", "--header", header]
     if preview:
         argv += ["--preview", preview]
+    argv += list(extra)
     proc = subprocess.run(
         argv,
         input="\n".join(rows) + "\n",
         stdout=subprocess.PIPE,
         text=True,
     )
-    if proc.returncode != 0 or not proc.stdout.strip():
+    if proc.returncode == 130:
+        return ""
+    if proc.returncode != 0:
+        if cancel_ok:
+            return ""
+        raise CliError("fzf exited %d" % proc.returncode)
+    if not proc.stdout.strip():
         return ""
     return proc.stdout.splitlines()[0].split("\t")[0]
 
@@ -651,29 +713,42 @@ def cmd_show(args):
         )
 
 
+def status_lines(feature, tasks):
+    approval = approval_state(feature)
+    open_count, ready_count, blocked_count = task_counts(tasks)
+    lines = [
+        "#%d %s" % (feature["number"], one_line(feature.get("title") or "")),
+        "state=%s labels=%s" % (
+            feature.get("state"),
+            one_line(",".join(sorted(labels_of(feature)))),
+        ),
+        "design_sha256=%s" % (approval.design or "-"),
+        "approved_sha256=%s" % (approval.approved or "-"),
+        "approved_by=%s" % clean(comment_author(approval.comment)),
+        "approved_at=%s" % clean(comment_date(approval.comment)),
+        "approval=%s" % approval.state,
+    ]
+    if approval.state == "stale":
+        lines.append(
+            "WARN: design no longer matches the approval; re-approval required (%s)"
+            % clean(approval.reason)
+        )
+    elif approval.state == "missing":
+        lines.append("WARN: no recorded approval (%s)" % clean(approval.reason))
+    lines.append("tasks: open=%d ready=%d blocked=%d" % (open_count, ready_count, blocked_count))
+    for task in tasks:
+        blockers = open_blockers(task)
+        suffix = " blocked_by=%s" % [node["number"] for node in blockers] if blockers else ""
+        lines.append("  #%d [%s] %s%s" % (
+            task["number"], task_state(task), one_line(task.get("title") or ""), suffix))
+    return lines
+
+
 def cmd_status(args):
     repo = registry_repo()
     feature = GH.feature_graph(repo, resolve_number(repo, args.feature))
-    approval = approval_state(feature)
     tasks = sub_tasks(repo, feature)
-    open_count, ready_count, blocked_count = task_counts(tasks)
-    print("#%d %s" % (feature["number"], one_line(feature.get("title") or "")))
-    print("state=%s labels=%s" % (feature.get("state"), one_line(",".join(sorted(labels_of(feature))))))
-    print("design_sha256=%s" % (approval.design or "-"))
-    print("approved_sha256=%s" % (approval.approved or "-"))
-    print("approved_by=%s" % clean(comment_author(approval.comment)))
-    print("approved_at=%s" % clean(comment_date(approval.comment)))
-    print("approval=%s" % approval.state)
-    if approval.state == "stale":
-        print("WARN: design no longer matches the approval; re-approval required (%s)" % clean(approval.reason))
-    elif approval.state == "missing":
-        print("WARN: no recorded approval (%s)" % clean(approval.reason))
-    print("tasks: open=%d ready=%d blocked=%d" % (open_count, ready_count, blocked_count))
-    for task in tasks:
-        state = task_state(task)
-        blockers = open_blockers(task)
-        suffix = " blocked_by=%s" % [node["number"] for node in blockers] if blockers else ""
-        print("  #%d [%s] %s%s" % (task["number"], state, one_line(task.get("title") or ""), suffix))
+    print("\n".join(status_lines(feature, tasks)))
 
 
 def next_feature(repo, ref):
@@ -993,6 +1068,271 @@ def cmd_comment(args):
     GH.comment(repo, feature["number"], editor=True)
 
 
+# --- persistent fzf dashboard -------------------------------------------------
+
+
+def tui_snapshot(repo):
+    owner, name = split_repo(repo)
+    payload = gh_json(
+        "api", "graphql",
+        "-F", "owner=%s" % owner,
+        "-F", "name=%s" % name,
+        "-f", "query=%s" % TUI_SNAPSHOT_QUERY,
+        error="gh api graphql returned an unexpected payload",
+    )
+    features = normalize_snapshot(payload)
+    for feature in features:
+        # Only the approval hash is used; keep review bodies out of /tmp.
+        feature["comments"] = [
+            comment for comment in feature["comments"]
+            if HASH_RE.search(comment.get("body") or "")
+        ]
+    return features
+
+
+def parse_tui_mode(text):
+    view, separator, raw = (text or "").strip().partition(":")
+    if view == "tasks" and separator and raw.isascii() and raw.isdigit():
+        return TuiMode("tasks", int(raw))
+    return TuiMode("features", None)
+
+
+def format_tui_mode(mode):
+    return "features" if mode.view == "features" else "tasks:%d" % mode.feature
+
+
+def tui_write(state, name, text):
+    """Atomic and owner-only: helpers read these files while fzf reloads."""
+    target = os.path.join(state, name)
+    temporary = "%s.tmp.%d" % (target, os.getpid())
+    descriptor = os.open(
+        temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(descriptor, "w") as handle:
+        handle.write(text)
+        handle.flush()
+        os.fsync(handle.fileno())
+    os.replace(temporary, target)
+
+
+def tui_read(state, name):
+    with open(os.path.join(state, name)) as handle:
+        return handle.read()
+
+
+def tui_read_or(state, name, default=""):
+    try:
+        return tui_read(state, name)
+    except OSError:
+        return default
+
+
+def tui_load(state):
+    try:
+        return json.loads(tui_read(state, "snap.json"))
+    except (OSError, ValueError):
+        return []
+
+
+def tui_lookup(features, number):
+    """(owning feature, task) for a row number; task is None for a feature row."""
+    try:
+        number = int(number)
+    except (TypeError, ValueError):
+        return None, None
+    for feature in features:
+        if int(feature["number"]) == number:
+            return feature, None
+        for task in node_list(feature.get("subIssues")):
+            if int(task["number"]) == number:
+                return feature, task
+    return None, None
+
+
+def tui_feature_row(feature):
+    tasks = node_list(feature.get("subIssues"))
+    open_count, ready, blocked = task_counts(tasks)
+    mark = TUI_APPROVAL_MARK.get(approval_state(feature).state, "?")
+    return "%d\t#%d [%s %s] %d/%d open · %d ready · %d blocked  %s" % (
+        feature["number"], feature["number"], display_status(feature), mark,
+        open_count, len(tasks), ready, blocked, one_line(feature.get("title") or ""),
+    )
+
+
+def tui_task_row(task):
+    blockers = open_blockers(task)
+    suffix = "  <- %s" % ",".join("#%d" % node["number"] for node in blockers) if blockers else ""
+    return "%d\t#%d [%s] %s%s" % (
+        task["number"], task["number"], task_state(task),
+        one_line(task.get("title") or ""), suffix,
+    )
+
+
+def tui_rows(state):
+    features = tui_load(state)
+    mode = parse_tui_mode(tui_read_or(state, "mode"))
+    if mode.view == "features":
+        return [tui_feature_row(feature) for feature in features]
+    feature, _ = tui_lookup(features, mode.feature)
+    if feature is None:
+        return []
+    return [tui_task_row(task) for task in node_list(feature.get("subIssues"))]
+
+
+def tui_write_list(state):
+    rows = tui_rows(state)
+    tui_write(state, "list", "\n".join(rows) + ("\n" if rows else ""))
+    return rows
+
+
+def tui_header(state):
+    error = tui_read_or(state, "error").strip()
+    prefix = "! %s · " % error if error else ""
+    mode = parse_tui_mode(tui_read_or(state, "mode"))
+    if mode.view == "features":
+        return prefix + "sdlc features · enter:open esc:quit ctrl-r:refresh"
+    feature, _ = tui_lookup(tui_load(state), mode.feature)
+    title = one_line(feature.get("title") or "") if feature else "(feature left the registry)"
+    return prefix + "#%d %s · esc:back ctrl-r:refresh" % (mode.feature, title)
+
+
+def tui_task_preview(feature, task):
+    labels = ",".join(sorted(clean(name) for name in labels_of(task))) or "-"
+    lines = [
+        "#%d [%s] %s" % (task["number"], task_state(task),
+                         one_line(task.get("title") or "")),
+        "state=%s labels=%s" % (clean(task.get("state") or ""), labels),
+    ]
+    blockers = open_blockers(task)
+    if blockers:
+        lines.append("blocked_by=%s" % ", ".join("#%d" % node["number"] for node in blockers))
+    lines.append("feature: #%d %s" % (feature["number"], one_line(feature.get("title") or "")))
+    return "\n".join(lines)
+
+
+def tui_feature_preview(feature):
+    tasks = node_list(feature.get("subIssues"))
+    lines = status_lines(feature, tasks)
+    design = design_section(feature.get("body") or "")
+    if design:
+        body = design.splitlines()
+        lines += ["", "── design ──"]
+        lines += [clean(line) for line in body[:TUI_DESIGN_LINES]]
+        if len(body) > TUI_DESIGN_LINES:
+            lines.append("… %d more lines; open the body for the rest"
+                         % (len(body) - TUI_DESIGN_LINES))
+    return "\n".join(lines)
+
+
+def tui_preview(state, number):
+    feature, task = tui_lookup(tui_load(state), number)
+    if feature is None:
+        return "(not in the current snapshot; ctrl-r to refresh)"
+    return tui_feature_preview(feature) if task is None else tui_task_preview(feature, task)
+
+
+def tui_command(*args):
+    return " ".join(shlex.quote(part) for part in
+                    (sys.executable, os.path.abspath(__file__), "_tui") + args)
+
+
+def tui_reload(state):
+    return "reload(cat %s)+transform-header(%s)" % (
+        shlex.quote(os.path.join(state, "list")), tui_command("header"))
+
+
+def tui_bindings(state):
+    reload = tui_reload(state)
+    return [
+        "enter:execute-silent(%s {1})+%s+pos(1)" % (tui_command("key", "enter"), reload),
+        "esc:transform(%s)" % tui_command("escape"),
+        "ctrl-r:execute-silent(%s)+%s" % (tui_command("key", "refresh"), reload),
+    ]
+
+
+def tui_escape(state):
+    if parse_tui_mode(tui_read_or(state, "mode")).view == "features":
+        return "abort"
+    return "execute-silent(%s)+%s" % (tui_command("key", "back"), tui_reload(state))
+
+
+def tui_key(state, action, value=None):
+    features = tui_load(state)
+    mode = parse_tui_mode(tui_read_or(state, "mode"))
+    if action == "refresh":
+        try:
+            tui_write(state, "snap.json", json.dumps(tui_snapshot(registry_repo())))
+        except CliError as exc:
+            tui_write(state, "error", str(exc))
+            return
+        tui_write(state, "error", "")
+        tui_write_list(state)
+        return
+    if action == "back":
+        tui_write(state, "mode", format_tui_mode(TuiMode("features", None)))
+        tui_write_list(state)
+        return
+    if action == "enter":
+        feature, task = tui_lookup(features, value)
+        if mode.view == "features" and feature is not None and task is None:
+            tui_write(state, "mode",
+                      format_tui_mode(TuiMode("tasks", int(feature["number"]))))
+            tui_write_list(state)
+        return
+    raise CliError("unknown tui action: %s" % action)
+
+
+def tui_state_from_env():
+    state = os.environ.get("SDLC_TUI_STATE")
+    if not state:
+        raise CliError("SDLC_TUI_STATE is not set; run `sdlc tui`")
+    return state
+
+
+def cmd_tui(args):
+    if args.repo:
+        os.environ["SDLC_REPO"] = args.repo
+    provided = os.environ.get("SDLC_TUI_STATE")
+    if provided:
+        if not os.path.isdir(provided) or os.path.islink(provided):
+            raise CliError("SDLC_TUI_STATE must be an existing directory")
+        state = provided
+    else:
+        state = tempfile.mkdtemp(prefix="sdlc-tui-")
+    os.environ["SDLC_TUI_STATE"] = state
+    try:
+        tui_write(state, "snap.json", json.dumps(tui_snapshot(registry_repo())))
+        tui_write(state, "error", "")
+        tui_write(state, "mode", format_tui_mode(TuiMode("features", None)))
+        rows = tui_write_list(state)
+        extra = list(TUI_FZF_FLAGS)
+        for binding in tui_bindings(state):
+            extra += ["--bind", binding]
+        fzf(rows, tui_header(state),
+            preview="%s {1}" % tui_command("preview"), extra=extra,
+            cancel_ok=False)
+    finally:
+        if not provided:
+            shutil.rmtree(state, ignore_errors=True)
+            os.environ.pop("SDLC_TUI_STATE", None)
+
+
+def tui_callback(argv):
+    if not argv:
+        raise CliError("_tui needs a callback")
+    kind, rest = argv[0], argv[1:]
+    state = tui_state_from_env()
+    if kind == "key" and rest:
+        tui_key(state, rest[0], rest[1] if len(rest) > 1 else None)
+    elif kind == "preview" and len(rest) == 1:
+        print(tui_preview(state, rest[0]))
+    elif kind == "header" and not rest:
+        print(tui_header(state))
+    elif kind == "escape" and not rest:
+        print(tui_escape(state))
+    else:
+        raise CliError("unknown _tui callback: %s" % " ".join(argv))
+
+
 def cmd_pick(args):
     """fzf over features, then over actions, then run the action's command."""
     if args.repo:
@@ -1086,6 +1426,10 @@ def build_parser():
     feature_arg(p)
     p.set_defaults(fn=cmd_feature_transition("canceled"))
 
+    p = sub.add_parser("tui", help="open the persistent fzf dashboard")
+    p.add_argument("--repo", help="registry repo (default $SDLC_REPO)")
+    p.set_defaults(fn=cmd_tui)
+
     p = sub.add_parser("pick", help="pick a feature and an action in fzf")
     p.add_argument("--all", action="store_true", help="include terminal features")
     p.add_argument("--repo", help="registry repo (default $SDLC_REPO)")
@@ -1105,9 +1449,14 @@ def build_parser():
 
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
-    args = build_parser().parse_args(argv or ["--help"])
     try:
-        args.fn(args)
+        # The fzf callback protocol stays out of argparse so --help never
+        # advertises an interface only fzf's bindings call.
+        if argv[:1] == ["_tui"]:
+            tui_callback(argv[1:])
+        else:
+            args = build_parser().parse_args(argv or ["--help"])
+            args.fn(args)
     except CliError as exc:
         sys.stderr.write("%s\n" % exc)
         return 1

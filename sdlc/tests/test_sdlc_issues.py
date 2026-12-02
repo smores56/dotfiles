@@ -69,33 +69,44 @@ elif args[:2] == ["api", "graphql"]:
     for arg in args:
         if arg.startswith("number="):
             number = int(arg.split("=", 1)[1])
-    feature = json.loads(read("issue-%d.json" % number))
     def task_node(node):
         path = os.path.join(state, "issue-%d.json" % node["number"])
         if os.path.exists(path):
             with open(path) as fh:
                 return json.load(fh)
         return node
-    subs = []
-    for node in (feature.get("subIssues") or {}).get("nodes", []):
-        task = task_node(node)
-        subs.append({
-            "number": task.get("number", node["number"]),
-            "title": task.get("title") or node.get("title"),
-            "state": task.get("state") or node.get("state"),
-            "labels": {"nodes": task.get("labels", [])},
-            "blockedBy": task.get("blockedBy", {"nodes": []}),
-        })
-    payload = {"data": {"repository": {"issue": {
-        "number": feature["number"],
-        "title": feature["title"],
-        "body": feature.get("body", ""),
-        "state": feature["state"],
-        "url": feature.get("url"),
-        "labels": {"nodes": feature.get("labels", [])},
-        "comments": {"nodes": feature.get("comments", [])},
-        "subIssues": {"nodes": subs},
-    }}}}
+    def feature_node(feature):
+        subs = []
+        for node in (feature.get("subIssues") or {}).get("nodes", []):
+            task = task_node(node)
+            subs.append({
+                "number": task.get("number", node["number"]),
+                "title": task.get("title") or node.get("title"),
+                "state": task.get("state") or node.get("state"),
+                "url": task.get("url"),
+                "labels": {"nodes": task.get("labels", [])},
+                "blockedBy": task.get("blockedBy", {"nodes": []}),
+            })
+        return {
+            "number": feature["number"],
+            "title": feature["title"],
+            "body": feature.get("body", ""),
+            "state": feature["state"],
+            "url": feature.get("url"),
+            "labels": {"nodes": feature.get("labels", [])},
+            "comments": {"nodes": feature.get("comments", [])},
+            "subIssues": {"nodes": subs},
+        }
+    if number is None:
+        features = [
+            feature for feature in json.loads(read("list.json"))
+            if "type:feature" in [label.get("name") for label in feature.get("labels", [])]
+        ]
+        payload = {"data": {"repository": {"issues": {
+            "nodes": [feature_node(feature) for feature in features]}}}}
+    else:
+        feature = json.loads(read("issue-%d.json" % number))
+        payload = {"data": {"repository": {"issue": feature_node(feature)}}}
     sys.stdout.write(json.dumps(payload))
 else:
     sys.stderr.write("fake gh: unexpected args %r\\n" % (args,))
@@ -138,6 +149,9 @@ name = header.replace(" ", "-")
 with open(os.path.join(state, "rows-" + name + ".txt"), "w") as fh:
     fh.write("\\n".join(rows))
 picks = {"sdlc features": "fzf-feature.txt", "sdlc actions": "fzf-action.txt"}
+if header not in picks:
+    # The TUI's header is dynamic; it exercises the bindings, not this picker.
+    sys.exit(0)
 with open(os.path.join(state, picks[header])) as fh:
     want = fh.read().strip()
 for row in rows:
@@ -320,11 +334,12 @@ class GhTest(unittest.TestCase):
     def fzf_calls(self):
         return self.recorded("fzf.jsonl")
 
-    def run_cli(self, *args, stdin=None, path=None):
+    def run_cli(self, *args, stdin=None, path=None, extra_env=None):
         env = dict(os.environ)
         env["PATH"] = self.bin + os.pathsep + (path if path is not None else env.get("PATH", ""))
         env["SDLC_REPO"] = "test/repo"
         env["FAKE_GH_STATE"] = self.state
+        env.update(extra_env or {})
         return run_cli(args, env, stdin)
 
 
@@ -975,6 +990,137 @@ class ReviewCliTest(GhTest):
         self.assertEqual(self.calls_for("issue", "comment"), [])
 
 
+class TuiTest(GhTest):
+    def setUp(self):
+        super().setUp()
+        self.script("fzf", FAKE_FZF)
+        self.serve_feature(approved_feature())
+        self.serve_issue(issue(10, "T1: Build", labels=["status:todo"]))
+        self.serve_issue(issue(11, "T2: Wire", labels=["status:todo"],
+                               blocked_by=[sub(10, "T1: Build")]))
+        self.tui_state = os.path.join(self.root, "tui")
+        os.makedirs(self.tui_state)
+
+    def run_tui(self, *args):
+        return self.run_cli(*args, extra_env={"SDLC_TUI_STATE": self.tui_state})
+
+    def state_text(self, name):
+        with open(os.path.join(self.tui_state, name)) as fh:
+            return fh.read()
+
+    def test_tui_opens_on_the_feature_list(self):
+        result = self.run_tui("tui")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.state_text("mode").strip(), "features")
+        self.assertIn("#1 [todo A] 2/2 open · 1 ready · 1 blocked", self.state_text("list"))
+
+    def test_snapshot_normalizes_the_batch_payload(self):
+        self.assertEqual(self.run_tui("tui").returncode, 0)
+        features = json.loads(self.state_text("snap.json"))
+        self.assertEqual(features[0]["labels"][0]["name"], "type:feature")
+        self.assertEqual(features[0]["subIssues"]["totalCount"], 2)
+        self.assertEqual(
+            features[0]["subIssues"]["nodes"][1]["blockedBy"]["nodes"][0]["number"], 10)
+
+    def test_enter_drills_into_tasks_and_back_returns(self):
+        self.assertEqual(self.run_tui("tui").returncode, 0)
+        result = self.run_tui("_tui", "key", "enter", "1")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.state_text("mode").strip(), "tasks:1")
+        self.assertIn("#11 [blocked] T2: Wire  <- #10", self.state_text("list"))
+        self.assertEqual(self.run_tui("_tui", "key", "back").returncode, 0)
+        self.assertEqual(self.state_text("mode").strip(), "features")
+
+    def test_preview_shows_approval_and_blockers(self):
+        self.assertEqual(self.run_tui("tui").returncode, 0)
+        feature = self.run_tui("_tui", "preview", "1")
+        self.assertIn("approval=approved", feature.stdout)
+        self.assertIn("#11 [blocked] T2: Wire blocked_by=[10]", feature.stdout)
+        self.assertEqual(self.run_tui("_tui", "key", "enter", "1").returncode, 0)
+        task = self.run_tui("_tui", "preview", "11")
+        self.assertIn("#11 [blocked] T2: Wire", task.stdout)
+        self.assertIn("blocked_by=#10", task.stdout)
+
+    def test_header_names_the_feature_in_task_view(self):
+        self.assertEqual(self.run_tui("tui").returncode, 0)
+        self.assertIn("sdlc features", self.run_tui("_tui", "header").stdout)
+        self.assertEqual(self.run_tui("_tui", "key", "enter", "1").returncode, 0)
+        header = self.run_tui("_tui", "header").stdout
+        self.assertIn("#1 Reduce bespoke tooling", header)
+        self.assertIn("esc:back", header)
+
+    def test_escape_aborts_from_features_and_returns_from_tasks(self):
+        self.assertEqual(self.run_tui("tui").returncode, 0)
+        self.assertEqual(self.run_tui("_tui", "escape").stdout.strip(), "abort")
+        self.assertEqual(self.run_tui("_tui", "key", "enter", "1").returncode, 0)
+        action = self.run_tui("_tui", "escape").stdout
+        self.assertIn("_tui key back", action)
+        self.assertIn("reload(cat", action)
+
+    def test_refresh_rereads_the_registry(self):
+        self.assertEqual(self.run_tui("tui").returncode, 0)
+        self.serve_list([approved_feature(number=2, title="Second feature")])
+        self.assertEqual(self.run_tui("_tui", "key", "refresh").returncode, 0)
+        self.assertIn("#2", self.state_text("list"))
+
+    def test_mode_round_trips(self):
+        self.assertEqual(sdlc_issues.parse_tui_mode("tasks:7"),
+                         sdlc_issues.TuiMode("tasks", 7))
+        self.assertEqual(sdlc_issues.parse_tui_mode("garbage"),
+                         sdlc_issues.TuiMode("features", None))
+        self.assertEqual(sdlc_issues.format_tui_mode(sdlc_issues.TuiMode("tasks", 7)),
+                         "tasks:7")
+
+    def test_rows_name_status_counts_and_blockers(self):
+        feature = approved_feature(sub_issues=(
+            {"number": 10, "title": "T1: Build", "state": "OPEN",
+             "labels": [label("status:todo")], "blockedBy": nodes([])},
+            {"number": 11, "title": "T2: Wire", "state": "OPEN",
+             "labels": [label("status:todo")],
+             "blockedBy": nodes([sub(10, "T1: Build")])},
+        ))
+        self.assertEqual(
+            sdlc_issues.tui_feature_row(feature),
+            "1\t#1 [todo A] 2/2 open · 1 ready · 1 blocked  Reduce bespoke tooling",
+        )
+        self.assertEqual(
+            sdlc_issues.tui_task_row(feature["subIssues"]["nodes"][1]),
+            "11\t#11 [blocked] T2: Wire  <- #10",
+        )
+
+    def test_bindings_drive_navigation_through_the_hidden_helper(self):
+        bindings = sdlc_issues.tui_bindings(self.tui_state)
+        self.assertTrue(any(
+            "enter:execute-silent(" in binding and "_tui key enter {1}" in binding
+            for binding in bindings))
+        self.assertTrue(any(
+            "esc:transform(" in binding and "_tui escape" in binding
+            for binding in bindings))
+
+    def test_tui_passes_the_navigation_contract_to_fzf(self):
+        self.assertEqual(self.run_tui("tui").returncode, 0)
+        args = self.fzf_calls()[-1]
+        self.assertIn("--id-nth=1", args)
+        self.assertIn("--track", args)
+        self.assertIn("--preview", args)
+        self.assertIn("right:60%,border-left,wrap", args)
+        self.assertIn("--bind", args)
+        self.assertTrue(any("_tui key enter {1}" in arg for arg in args))
+        self.assertTrue(any("_tui escape" in arg for arg in args))
+
+    def test_failed_refresh_keeps_the_snapshot_and_reports_it(self):
+        self.assertEqual(self.run_tui("tui").returncode, 0)
+        before = self.state_text("snap.json")
+        os.unlink(os.path.join(self.state, "list.json"))
+        self.assertEqual(self.run_tui("_tui", "key", "refresh").returncode, 0)
+        self.assertEqual(self.state_text("snap.json"), before)
+        self.assertIn("fake gh", self.state_text("error"))
+        self.assertIn("!", self.run_tui("_tui", "header").stdout)
+
+    def test_help_does_not_advertise_the_callback_protocol(self):
+        self.assertNotIn("_tui", self.run_cli("--help").stdout)
+
+
 class PickCliTest(GhTest):
     def setUp(self):
         super().setUp()
@@ -1069,6 +1215,9 @@ class CommentCliTest(GhTest):
 class CleanTest(unittest.TestCase):
     def test_clean_strips_control_characters_and_keeps_whitespace(self):
         self.assertEqual(sdlc_issues.clean("a\x1b[31mb\nc\t"), "a[31mb\nc\t")
+
+    def test_clean_strips_bidi_and_zero_width_characters(self):
+        self.assertEqual(sdlc_issues.clean("a\u202eb\u200bc"), "abc")
 
     def test_one_line_removes_layout_characters(self):
         self.assertEqual(sdlc_issues.one_line("a\tb\nc\r"), "a b c ")
