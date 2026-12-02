@@ -93,6 +93,13 @@ def pane_id(event):
     return ("plugin_" if pane.get("is_plugin") else "terminal_") + ident
 
 
+def is_plugin_event(event):
+    pane = event.get("pane")
+    if pane is not None:
+        return bool(pane.get("is_plugin"))
+    return str(event.get("pane_id") or "").startswith("plugin_")
+
+
 def describe(event):
     kind = event.get("event")
     pane = event.get("pane") or {}
@@ -154,7 +161,7 @@ def drain(unit, cursor, want, limit=4):
         event = event_of(entry)
         if not event or event.get("event") not in want:
             continue
-        if (event.get("pane") or {}).get("is_plugin"):
+        if is_plugin_event(event):
             continue
         found.append(describe(event))
         if len(found) >= limit:
@@ -194,7 +201,7 @@ def follow(unit, cursor, want, session, summary, timeout):
                 write_cursor(saved)
             if not event or event.get("event") not in want:
                 continue
-            if (event.get("pane") or {}).get("is_plugin"):
+            if is_plugin_event(event):
                 continue
             matched = describe(event)
             break
