@@ -260,6 +260,30 @@ class DecisionRenderTests(unittest.TestCase):
     def test_ascii_omits_the_section_without_decisions(self):
         self.assertNotIn("decisions", sdlc_render.to_ascii(sample()))
 
+    def test_ascii_counts_and_judges_evidence(self):
+        pinned = graph(
+            node("decision:now", "decision", "Now", "accepted"),
+            node("decision:gone", "decision", "Gone", "superseded"),
+            edges=[
+                edge("decision:now", "artifact:registry:a.py", "evidence", "aaa", "aaa"),
+                edge("decision:now", "artifact:registry:b.py", "evidence", "bbb", "ccc"),
+                edge("decision:gone", "artifact:registry:a.py", "evidence", "aaa", "aaa"),
+            ],
+        )
+        lines = sdlc_render.to_ascii(pinned).splitlines()
+        self.assertIn("  decision:now   Now   accepted  2 evidence, stale", lines)
+        self.assertIn("  decision:gone  Gone  superseded  1 evidence, historical", lines)
+
+    def test_mermaid_leaves_the_synthesized_artifacts_out(self):
+        pinned = graph(
+            node("decision:now", "decision", "Now", "accepted"),
+            node("artifact:registry:a.py", "artifact", "registry:a.py", "n/a"),
+            edges=[edge("decision:now", "artifact:registry:a.py", "evidence", "aaa", "aaa")],
+        )
+        out = sdlc_render.to_mermaid(pinned)
+        self.assertNotIn("a_registry", out)
+        self.assertIn('subgraph sg_decisions["decisions"]', out)
+
 
 INVARIANT = '+++\nid = "inv:claims"\ntitle = "Claim"\n+++\n%s'
 FEATURE = (

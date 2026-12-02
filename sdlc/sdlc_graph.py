@@ -9,6 +9,7 @@ this graph cyclic" are recursive CTEs instead of hand-rolled traversals.
 
 import hashlib
 import os
+import re
 import sqlite3
 import tempfile
 import tomllib
@@ -23,8 +24,20 @@ BELONGS_TO = "belongs_to"
 DECIDED_BY = "decided_by"
 SUPERSEDES = "supersedes"
 PINS = "pins"
+EVIDENCE = "evidence"
 DECISION = "decision"
+ARTIFACT = "artifact"
 DECISION_STATUSES = ("proposed", "accepted", "superseded", "deprecated")
+# Only these can be out of step with the code; a superseded or deprecated record
+# is a snapshot of why a choice was made, so its evidence is allowed to move.
+ACTIVE_DECISION_STATUSES = ("proposed", "accepted")
+# Evidence is pinned by the same address `blob_sha` computes for an invariant.
+EVIDENCE_SHA = re.compile(r"[0-9a-f]{40}")
+# Why a bare repo name did not resolve to one checkout.
+REPO_PROBLEM = {
+    "evidence-unavailable": "no directory",
+    "evidence-ambiguous": "more than one directory",
+}
 # Kinds whose frontmatter carries a lifecycle status of their own.
 STATUS_KINDS = ("feature", "task", DECISION)
 # How a child edge reads in a finding; both target a feature.
@@ -157,6 +170,53 @@ def _strings(value):
     return [item for item in value if _text(item)] if isinstance(value, list) else []
 
 
+def _artifact_id(repo, path):
+    """The synthesized node one evidence entry targets; `registry` means root-relative."""
+    return "%s:%s:%s" % (ARTIFACT, repo or "registry", path)
+
+
+def _artifact_target(artifact):
+    """(repo, path) for an artifact id, with None for a registry-relative path."""
+    _, _, rest = artifact.partition(":")
+    repo, _, path = rest.partition(":")
+    return (None if repo == "registry" else repo), path
+
+
+def _evidence_entry(entry):
+    """One evidence table as (repo, path, sha), or the reason it was rejected."""
+    if not isinstance(entry, dict):
+        return "must be a table with path and sha"
+    repo = entry.get("repo")
+    if repo is not None and not _text(repo):
+        return "repo must be a non-empty string when present"
+    path = entry.get("path")
+    if not _text(path):
+        return "path must be a non-empty string"
+    if os.path.isabs(path) or ".." in path.split("/"):
+        return "path must be relative and must not contain .."
+    sha = entry.get("sha")
+    if not isinstance(sha, str) or not EVIDENCE_SHA.fullmatch(sha):
+        return "sha must be 40 lowercase hex characters"
+    return (repo, path, sha)
+
+
+def _evidence(data):
+    """The usable evidence entries, plus one message per rejected table."""
+    if "evidence" not in data:
+        return [], []
+    raw = data["evidence"]
+    if not isinstance(raw, list):
+        return [], ["evidence must be a list of tables"]
+    usable, problems = [], []
+    for index, entry in enumerate(raw):
+        parsed = _evidence_entry(entry)
+        if isinstance(parsed, str):
+            problems.append("evidence[%d] %s" % (index, parsed))
+        else:
+            usable.append(parsed)
+    return usable, problems
+
+
 def _node(kind, data, path):
     """Build a node from one frontmatter table, plus every problem in that table.
 
@@ -183,6 +243,8 @@ def _node(kind, data, path):
         data.get("invariants"), dict
     ):
         fatal.append("invariants must be a table of id = sha")
+    if kind == DECISION and "evidence" in data and not isinstance(data.get("evidence"), list):
+        fatal.append("evidence must be a list of tables")
     problems = [("bad-frontmatter", message) for message in fatal]
     if kind == "task" and isinstance(data.get("blocked_by"), list):
         problems.extend(
@@ -190,6 +252,8 @@ def _node(kind, data, path):
             for index, entry in enumerate(data["blocked_by"])
             if not _text(entry)
         )
+    if kind == DECISION:
+        problems.extend(("bad-evidence", problem) for problem in _evidence(data)[1])
     if fatal:
         return None, problems
     status = data["status"] if kind in STATUS_KINDS else INVARIANT_STATUS
@@ -210,7 +274,7 @@ def _node(kind, data, path):
 
 
 def _edges(node, data):
-    """The edges one node declares: task parent and blockers, decision supersession, pins."""
+    """The edges one node declares: parents, blockers, decisions, pins, evidence."""
     edges = []
     if node.kind == "task":
         if _text(data.get("feature")):
@@ -220,6 +284,11 @@ def _edges(node, data):
         if _text(data.get("feature")):
             edges.append(Edge(node.id, data["feature"], DECIDED_BY, None))
         edges.extend(Edge(node.id, ref, SUPERSEDES, None) for ref in _strings(data.get("supersedes")))
+        # Only entries that survived _evidence name a file; the rest are findings.
+        edges.extend(
+            Edge(node.id, _artifact_id(repo, path), EVIDENCE, sha)
+            for repo, path, sha in _evidence(data)[0]
+        )
     if node.kind in ("feature", DECISION):
         for ref, sha in (data.get("invariants") or {}).items():
             edges.append(Edge(node.id, ref, PINS, sha if _text(sha) else None))
@@ -258,6 +327,18 @@ def scan(root):
             continue
         nodes[node.id] = node
         edges.extend(_edges(node, data))
+
+    # An evidence edge targets a synthesized artifact node. It has to exist before
+    # the dangling pass: two decisions pinning one file share the node, and a file
+    # that is gone is a drift finding, never a dangling reference.
+    for edge in edges:
+        if edge.kind != EVIDENCE:
+            continue
+        repo, path = _artifact_target(edge.dst)
+        nodes.setdefault(
+            edge.dst,
+            Node(edge.dst, ARTIFACT, "%s:%s" % (repo or "registry", path), INVARIANT_STATUS, ""),
+        )
 
     for edge in edges:
         if edge.dst in nodes:
@@ -328,28 +409,33 @@ def scan(root):
     return Scan(nodes, tuple(edges), tuple(findings))
 
 
-def load(root):
+def load(root, repos_root=None):
     """Parse the registry into a graph. Rejected files are `check`'s findings.
 
-    Each pin carries the content address of the body it pins, so a renderer can
-    tell drift from a stale expectation without touching the registry again.
+    Each edge carrying an expectation gains the current address of what it pins,
+    so a renderer can tell drift from a stale expectation without touching disk.
     """
     parsed = scan(root)
-    edges = tuple(_with_actual(edge, parsed.nodes, root) for edge in parsed.edges)
+    edges = tuple(_with_actual(edge, parsed.nodes, root, repos_root) for edge in parsed.edges)
     return Graph(root, parsed.nodes, edges)
 
 
-def _with_actual(edge, nodes, root):
-    """The edge itself, except a pin, which gains the pinned body's address."""
-    if edge.kind != PINS:
+def _with_actual(edge, nodes, root, repos_root=None):
+    """The edge itself, except an expectation, which gains the current address."""
+    if not edge.expect:
         return edge
-    pinned = nodes.get(edge.dst)
-    if pinned is None or pinned.kind != "invariant":
-        return edge
-    try:
-        return replace(edge, actual=invariant_sha(root, pinned.path))
-    except OSError:
-        return edge
+    if edge.kind == PINS:
+        pinned = nodes.get(edge.dst)
+        if pinned is None or pinned.kind != "invariant":
+            return edge
+        try:
+            return replace(edge, actual=invariant_sha(root, pinned.path))
+        except OSError:
+            return edge
+    if edge.kind == EVIDENCE:
+        repo, path = _artifact_target(edge.dst)
+        return replace(edge, actual=content_sha(root, repo, path, repos_root))
+    return edge
 
 
 def blob_sha(data):
@@ -361,6 +447,41 @@ def invariant_sha(root, path):
     """An invariant's content address: the git blob sha of its bytes."""
     with open(os.path.join(root, path), "rb") as handle:
         return blob_sha(handle.read())
+
+
+def resolve_repo(repos_root, repo):
+    """The one checkout named `repo` under <repos-root>/*/*/, or the reason there is none."""
+    matches = []
+    for host in _names(repos_root):
+        for owner in _names(os.path.join(repos_root, host)):
+            candidate = os.path.join(repos_root, host, owner, repo)
+            if os.path.isdir(candidate):
+                matches.append(candidate)
+    if not matches:
+        return None, "evidence-unavailable"
+    if len(matches) > 1:
+        return None, "evidence-ambiguous"
+    return matches[0], None
+
+
+def content_sha(root, repo, path, repos_root=None):
+    """An evidence target's content address; None when the repo or file is absent.
+
+    A bare `repo` resolves under <repos-root>/*/*/<repo>. With no root nothing
+    outside the registry is read, so the hermetic gate cannot depend on clones.
+    """
+    if repo is None:
+        target = os.path.join(root, path)
+    else:
+        base, _ = resolve_repo(repos_root, repo) if repos_root else (None, None)
+        if base is None:
+            return None
+        target = os.path.join(base, path)
+    try:
+        with open(target, "rb") as handle:
+            return blob_sha(handle.read())
+    except OSError:
+        return None
 
 
 @contextmanager
@@ -476,6 +597,87 @@ def _drift_findings(graph, root):
     return findings
 
 
+def _evidence_findings(graph, root, repos_root=None):
+    """Resolve each active decision's evidence; a historical record is a snapshot.
+
+    A registry-relative entry is always resolved, so the hermetic gate sees its
+    drift. A cross-repo entry is a warning instead of an error unless the caller
+    names a repos root: the default verdict must not depend on which clones exist.
+    """
+    findings = []
+    for edge in graph.edges:
+        if edge.kind != EVIDENCE:
+            continue
+        owner = graph.nodes.get(edge.src)
+        if owner is None or owner.status not in ACTIVE_DECISION_STATUSES:
+            continue
+        repo, path = _artifact_target(edge.dst)
+        label = "%s:%s" % (repo or "registry", path)
+        if repo is not None and repos_root is None:
+            findings.append(
+                Finding(
+                    "evidence-unverified",
+                    WARNING,
+                    "%s pins %s in another repo, which needs a repos root to verify"
+                    % (edge.src, label),
+                    owner.path,
+                )
+            )
+            continue
+        if repo is not None:
+            _, problem = resolve_repo(repos_root, repo)
+            if problem is not None:
+                findings.append(
+                    Finding(
+                        problem,
+                        WARNING,
+                        "%s pins %s, whose repo %s matches %s under %s"
+                        % (edge.src, label, repo, REPO_PROBLEM[problem], repos_root),
+                        owner.path,
+                    )
+                )
+                continue
+        actual = content_sha(root, repo, path, repos_root)
+        if actual is None:
+            findings.append(
+                Finding(
+                    "evidence-missing",
+                    ERROR,
+                    "%s pins %s, which is not a file" % (edge.src, label),
+                    owner.path,
+                )
+            )
+        elif actual != edge.expect:
+            findings.append(
+                Finding(
+                    "evidence-drift",
+                    ERROR,
+                    "%s pins %s at %s but the file hashes to %s"
+                    % (edge.src, label, edge.expect, actual),
+                    owner.path,
+                )
+            )
+    return findings
+
+
+def _unevidenced_findings(graph, rejected):
+    """An accepted decision must point at something; `rejected` paths already failed to."""
+    evidenced = {edge.src for edge in graph.edges if edge.kind in (EVIDENCE, PINS)}
+    return [
+        Finding(
+            "unevidenced-decision",
+            WARNING,
+            "%s is accepted but pins no evidence and no invariant" % node.id,
+            node.path,
+        )
+        for node in graph.nodes.values()
+        if node.kind == DECISION
+        and node.status == "accepted"
+        and node.id not in evidenced
+        and node.path not in rejected
+    ]
+
+
 def _empty_finding(root):
     """A gate over nothing proves nothing, so an empty registry is an error."""
     if not os.path.isdir(root):
@@ -483,12 +685,18 @@ def _empty_finding(root):
     return Finding("empty-registry", ERROR, "no nodes found under %s" % root, root)
 
 
-def check(graph, root):
+def check(graph, root, repos_root=None):
     """All findings for a graph. Parsing findings ride along because the Graph is pure data."""
     findings = list(scan(root).findings)
     if not graph.nodes:
         findings.append(_empty_finding(root))
     findings.extend(_drift_findings(graph, root))
+    findings.extend(_evidence_findings(graph, root, repos_root))
+    findings.extend(
+        _unevidenced_findings(
+            graph, {finding.path for finding in findings if finding.code == "bad-evidence"}
+        )
+    )
     with derived(graph) as conn:
         findings.extend(_cycle_findings(conn, graph, BLOCKED_BY))
         findings.extend(_cycle_findings(conn, graph, SUPERSEDES))

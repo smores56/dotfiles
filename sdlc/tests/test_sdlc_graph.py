@@ -358,6 +358,139 @@ class DecisionTest(RegistryTest):
         self.assertIn("supersedes cycle", cycles[0].message)
 
 
+class EvidenceTest(RegistryTest):
+    """Evidence pins: registry-internal paths gate hermetically, cross-repo ones do not."""
+
+    def add_evidence_decision(self, rel, sha, status="accepted", repo=None, slug="pinned"):
+        entry = '{ path = "%s", sha = "%s" }' % (rel, sha)
+        if repo:
+            entry = '{ repo = "%s", %s' % (repo, entry[2:])
+        return self.write(
+            "decisions/%s.md" % slug,
+            '+++\nid = "decision:%s"\ntitle = "Pinned"\nstatus = "%s"\n'
+            "evidence = [ %s ]\n+++\nprose\n" % (slug, status, entry),
+        )
+
+    def test_evidence_drift_on_a_registry_internal_file(self):
+        rel = self.write("claims/code.md", "one\n")
+        sha = sdlc_graph.content_sha(self.root, None, rel)
+        self.add_evidence_decision(rel, sha)
+        graph = sdlc_graph.load(self.root)
+        self.assertEqual(sdlc_graph.check(graph, self.root), [])
+
+        self.write(rel, "two\n")
+        findings = sdlc_graph.check(graph, self.root)
+        self.assertEqual([item.code for item in findings], ["evidence-drift"])
+        self.assertEqual(findings[0].path, "decisions/pinned.md")
+
+    def test_historical_decisions_are_exempt(self):
+        rel = self.write("claims/code.md", "one\n")
+        sha = sdlc_graph.blob_sha(b"one\n")
+        self.add_evidence_decision(rel, sha, status="superseded")
+        self.write(rel, "two\n")
+        graph = sdlc_graph.load(self.root)
+        self.assertEqual(
+            [item for item in sdlc_graph.check(graph, self.root) if item.code == "evidence-drift"],
+            [],
+        )
+
+    def test_evidence_targets_one_shared_artifact_node(self):
+        rel = self.write("claims/code.md", "one\n")
+        sha = sdlc_graph.blob_sha(b"one\n")
+        self.add_evidence_decision(rel, sha)
+        self.add_evidence_decision(rel, sha, slug="also")
+        graph = sdlc_graph.load(self.root)
+        artifacts = [node for node in graph.nodes.values() if node.kind == "artifact"]
+        self.assertEqual([node.id for node in artifacts], ["artifact:registry:claims/code.md"])
+        self.assertEqual(artifacts[0].title, "registry:claims/code.md")
+        evidence = [edge for edge in graph.edges if edge.kind == sdlc_graph.EVIDENCE]
+        self.assertEqual({(edge.expect, edge.actual) for edge in evidence}, {(sha, sha)})
+        self.assertEqual(sdlc_graph.check(graph, self.root), [])
+
+    def test_a_malformed_entry_is_bad_evidence(self):
+        self.write(
+            "decisions/pinned.md",
+            '+++\nid = "decision:pinned"\ntitle = "Pinned"\nstatus = "accepted"\n'
+            'evidence = [ "claims/code.md", { path = "/abs/code.md", sha = "%s" },'
+            ' { path = "../code.md", sha = "%s" }, { path = "claims/code.md" } ]\n+++\nprose\n'
+            % ("0" * 40, "0" * 40),
+        )
+        graph, findings = self.parse()
+        self.assertEqual({(item.code, item.level) for item in findings}, {("bad-evidence", "error")})
+        self.assertEqual(len(findings), 4)
+        self.assertEqual(
+            [edge for edge in graph.edges if edge.kind == sdlc_graph.EVIDENCE],
+            [],
+        )
+
+    def test_a_pinned_file_that_is_gone_is_missing_not_dangling(self):
+        self.add_evidence_decision("claims/gone.md", "0" * 40)
+        _, findings = self.parse()
+        self.assertEqual(
+            [(item.code, item.level) for item in findings], [("evidence-missing", "error")]
+        )
+        self.assertEqual(findings[0].path, "decisions/pinned.md")
+
+    def test_cross_repo_evidence_is_unverified_without_a_repos_root(self):
+        self.add_evidence_decision("sdlc/sdlc_graph.py", "0" * 40, repo="dotfiles")
+        graph, findings = self.parse()
+        self.assertEqual(
+            [(item.code, item.level) for item in findings], [("evidence-unverified", "warning")]
+        )
+        # A hermetic load never reads a sibling checkout, so nothing is known here.
+        evidence = [edge for edge in graph.edges if edge.kind == sdlc_graph.EVIDENCE]
+        self.assertEqual([edge.actual for edge in evidence], [None])
+        self.assertIsNone(sdlc_graph.content_sha(self.root, "dotfiles", "sdlc/sdlc_graph.py"))
+
+    def test_cross_repo_evidence_resolves_against_a_repos_root(self):
+        hosted = os.path.join(self.root, "git", "github.com", "smores56", "dotfiles")
+        os.makedirs(hosted)
+        with open(os.path.join(hosted, "sdlc_graph.py"), "w") as handle:
+            handle.write("one\n")
+        self.add_evidence_decision(
+            "sdlc_graph.py", sdlc_graph.blob_sha(b"one\n"), repo="dotfiles"
+        )
+        repos_root = os.path.join(self.root, "git")
+        graph = sdlc_graph.load(self.root, repos_root)
+        self.assertEqual(sdlc_graph.check(graph, self.root, repos_root), [])
+
+        with open(os.path.join(hosted, "sdlc_graph.py"), "w") as handle:
+            handle.write("two\n")
+        findings = sdlc_graph.check(sdlc_graph.load(self.root, repos_root), self.root, repos_root)
+        self.assertEqual([item.code for item in findings], ["evidence-drift"])
+
+    def test_an_unknown_or_ambiguous_repo_is_a_warning(self):
+        self.add_evidence_decision("sdlc_graph.py", "0" * 40, repo="dotfiles")
+        repos_root = os.path.join(self.root, "git")
+        missing = sdlc_graph.load(self.root, repos_root)
+        self.assertEqual(
+            [(item.code, item.level) for item in sdlc_graph.check(missing, self.root, repos_root)],
+            [("evidence-unavailable", "warning")],
+        )
+
+        for owner in ("smores56", "someone"):
+            os.makedirs(os.path.join(repos_root, "github.com", owner, "dotfiles"))
+        ambiguous = sdlc_graph.load(self.root, repos_root)
+        self.assertEqual(
+            [(item.code, item.level) for item in sdlc_graph.check(ambiguous, self.root, repos_root)],
+            [("evidence-ambiguous", "warning")],
+        )
+
+    def test_an_accepted_decision_with_no_evidence_warns(self):
+        self.add_decision("loose")
+        _, findings = self.parse()
+        self.assertEqual(
+            [(item.code, item.level) for item in findings],
+            [("unevidenced-decision", "warning")],
+        )
+        self.assertEqual(findings[0].path, "decisions/loose.md")
+
+    def test_a_proposed_decision_may_have_no_evidence_yet(self):
+        self.add_decision("draft", status="proposed")
+        _, findings = self.parse()
+        self.assertEqual(findings, [])
+
+
 class EmptyRegistryTest(RegistryTest):
     def test_missing_root_is_an_error_not_a_traceback(self):
         missing = os.path.join(self.root, "absent")

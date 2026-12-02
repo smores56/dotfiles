@@ -159,6 +159,10 @@ def _declaration(alias: str, node, marker: bool = True) -> str:
     return '%s["%s"]' % (alias, label)
 
 
+def _is_artifact(node) -> bool:
+    return getattr(node, "kind", "") == "artifact"
+
+
 def _edge_key(edge) -> tuple:
     return (str(getattr(edge, "kind", "")), str(getattr(edge, "src", "")), str(getattr(edge, "dst", "")))
 
@@ -169,6 +173,10 @@ def _edge_lines(graph, alias: dict) -> list:
     for edge in sorted(_edges(graph), key=_edge_key):
         src, dst = getattr(edge, "src", ""), getattr(edge, "dst", "")
         if src not in nodes or dst not in nodes or src not in alias or dst not in alias:
+            continue
+        # Artifacts are synthesized for the gate, not drawn: the decision line
+        # reports how much evidence a decision stands on instead.
+        if _is_artifact(nodes[src]) or _is_artifact(nodes[dst]):
             continue
         a, b = alias[src], alias[dst]
         kind = getattr(edge, "kind", "")
@@ -247,6 +255,8 @@ def to_mermaid(graph, style: bool = True) -> str:
 
         drift = _drifting(graph)
         for node_id in sorted(nodes):
+            if _is_artifact(nodes[node_id]):
+                continue
             lines.append(
                 "    class %s %s" % (alias[node_id], _node_class(node_id, nodes[node_id], unmet, drift))
             )
@@ -368,8 +378,28 @@ def _superseded(graph) -> dict:
     return replaced
 
 
+def _evidence_edges(graph, decision_id: str) -> list:
+    return [
+        edge
+        for edge in _edges(graph)
+        if getattr(edge, "kind", "") == "evidence" and getattr(edge, "src", "") == decision_id
+    ]
+
+
+def _evidence_state(node, edges: list) -> str:
+    """current, stale, unknown, or historical -- derived from the graph, never stored."""
+    if _status(node) in ("superseded", "deprecated"):
+        return "historical"
+    # A None address is a repo or file the load could not see; drift needs both.
+    if any(getattr(edge, "actual", None) is None for edge in edges):
+        return "unknown"
+    if any(_drifted(edge) for edge in edges):
+        return "stale"
+    return "current"
+
+
 def _decision_lines(graph, nodes, decision_ids: list) -> list:
-    """One line per decision: id, title, status, and what it supersedes."""
+    """One line per decision: id, title, status, evidence count, and what it supersedes."""
     replaced = _superseded(graph)
     id_width = max(len(decision) for decision in decision_ids)
     title_width = max(len(_title(nodes[decision])) for decision in decision_ids)
@@ -380,6 +410,14 @@ def _decision_lines(graph, nodes, decision_ids: list) -> list:
             _title(nodes[decision]).ljust(title_width),
             _status(nodes[decision]),
         )
+        # A decision that pins nothing reads as before: the column exists to show
+        # how much evidence a rule stands on, not to say "none" on every line.
+        evidence = _evidence_edges(graph, decision)
+        if evidence:
+            line += "  %d evidence, %s" % (
+                len(evidence),
+                _evidence_state(nodes[decision], evidence),
+            )
         older = sorted(replaced.get(decision, ()))
         if older:
             line += "  supersedes %s" % ", ".join(older)
