@@ -313,7 +313,7 @@ exp_() { # exp_ <name>: an abbreviation's expansion, or nothing
         | string replace -- 'abbr -a -- $1 ' 'printf %s\\n ' | source"
 }
 
-@test "the tool, sdlc and update abbreviations expand to what they name" {
+@test "the tool and sdlc abbreviations expand to what they name" {
     use_home personal-home
     run --separate-stderr exp_ e
     assert_output hx
@@ -331,8 +331,110 @@ exp_() { # exp_ <name>: an abbreviation's expansion, or nothing
     assert_output maki
     run --separate-stderr exp_ s
     assert_output 'sdlc tui'
+}
+
+# `d` pulls ~/.dotfiles and applies only what the pull changed. The fixture repo
+# has a local origin, so nothing here touches the network, and a mise stub
+# records the bootstrap `d` would have run.
+dotfiles_repo() {
+    repo=$h/.dotfiles
+    upstream=$BATS_TEST_TMPDIR/dotfiles-upstream
+    git init -q --bare -b main "$upstream"
+    git init -q -b main "$repo"
+    git -C "$repo" config user.email t@t
+    git -C "$repo" config user.name t
+    printf 'x\n' >"$repo/dotfile"
+    git -C "$repo" add dotfile
+    git -C "$repo" commit -qm init
+    git -C "$repo" remote add origin "$upstream"
+    git -C "$repo" push -qu origin main
+    cat >"$h/.local/bin/mise" <<'EOF'
+#!/bin/sh
+printf 'mise %s\n' "$*" >>"$MISE_CALLS"
+EOF
+    chmod 755 "$h/.local/bin/mise"
+    fish_extra=(MISE_CALLS=$BATS_TEST_TMPDIR/mise.calls)
+}
+
+push_change() { # push_change <path> <content>: a new commit on the fixture's origin
+    other=$BATS_TEST_TMPDIR/dotfiles-other
+    [ -d "$other" ] || git clone -q "$upstream" "$other"
+    git -C "$other" config user.email t@t
+    git -C "$other" config user.name t
+    mkdir -p "$(dirname "$other/$1")"
+    printf '%s\n' "$2" >"$other/$1"
+    git -C "$other" add -A
+    git -C "$other" commit -qm change
+    git -C "$other" push -q
+}
+
+mise_calls() { cat "$BATS_TEST_TMPDIR/mise.calls" 2>/dev/null || true; }
+
+@test "d does nothing when the pull is already up to date" {
+    use_home personal-home
+    dotfiles_repo
+    run --separate-stderr fi_ d
+    assert_success
+    # fish startup asks mise for a tool, so the file exists; assert on the
+    # bootstrap, not on the file.
+    run test -s "$BATS_TEST_TMPDIR/mise.calls"
+    assert_success
+    run grep -q bootstrap "$BATS_TEST_TMPDIR/mise.calls"
+    assert_failure
+    assert_no_fish_noise
+}
+
+# The old command applied the working tree; an edit without a pull is still work.
+@test "d applies an uncommitted change instead of skipping" {
+    use_home personal-home
+    dotfiles_repo
+    printf 'local\n' >"$repo/local-edit"
+    run --separate-stderr fi_ d
+    assert_success
+    run mise_calls
+    assert_output --partial 'bootstrap --prune-dotfiles'
+    refute_output --partial '--skip'
+}
+
+@test "d skips the tool and repo checks when the pull only changes dotfiles" {
+    use_home personal-home
+    dotfiles_repo
+    push_change home/.config/fish/extra.fish '# change'
+    run --separate-stderr fi_ d
+    assert_success
+    run mise_calls
+    assert_output --partial 'bootstrap --prune-dotfiles --skip repos,tools'
+}
+
+@test "d runs the full bootstrap when the pull changes the mise config" {
+    use_home personal-home
+    dotfiles_repo
+    push_change mise.toml '# change'
+    run --separate-stderr fi_ d
+    assert_success
+    run mise_calls
+    assert_output --partial 'bootstrap --prune-dotfiles'
+    refute_output --partial '--skip'
+}
+
+# ~/.config/mise is a symlink to global/, so that tree is the real tool config.
+@test "d runs the full bootstrap when the pull touches the global tool config" {
+    use_home personal-home
+    dotfiles_repo
+    push_change global/config.toml '# change'
+    run --separate-stderr fi_ d
+    assert_success
+    run mise_calls
+    assert_output --partial 'bootstrap --prune-dotfiles'
+    refute_output --partial '--skip'
+}
+
+@test "d is a function, not an abbreviation" {
+    use_home personal-home
+    run --separate-stderr fi_ 'functions -q d; and echo yes'
+    assert_output yes
     run --separate-stderr exp_ d
-    assert_output "git -C ~/.dotfiles pull --ff-only && mise -C ~/.dotfiles bootstrap --prune-dotfiles"
+    assert_output ''
 }
 
 # The todo list is one file on the Syncthing plane, so the abbreviation names it

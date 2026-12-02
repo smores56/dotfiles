@@ -28,6 +28,7 @@ usable_shell() {  # usable_shell <shell>: print its path when it runs
 @test "every fish file parses (fish)" {
     fish_bin=$(usable_shell fish) || skip "fish not installed"
     for fish_file in "$dotfiles_root"/home/.config/fish/*.fish \
+            "$dotfiles_root"/home/.config/fish/functions/*.fish \
             "$dotfiles_root"/*/.config/fish/conf.d/*.fish "$dotfiles_root"/*/.config/fish/conf.d/*.fish.tera; do
         [ -f "$fish_file" ] || continue
         run "$fish_bin" --no-config -n "$fish_file"

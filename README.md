@@ -65,11 +65,15 @@ The environments are picked from the machine (see the table above); set
 ## Day to day
 
 ```sh
-d                    # pull the dotfiles and re-bootstrap
+d                    # pull the dotfiles and apply what changed
 td                   # edit the shared todo list in tuxedo
 mise dot diff        # preview what an apply would change
 gc owner/repo        # clone a repository under /srv/git
 ```
+
+`d` only applies what a pull changed. Run `mise bootstrap` by hand to repair a
+machine that already matches its checkout: secrets, user units, and git
+maintenance are repairs, not pulls.
 
 Personal repositories are plain clones under `/srv/git/<host>/<owner>/<repo>`,
 with the default branch checked out there; task worktrees live inside the repo
