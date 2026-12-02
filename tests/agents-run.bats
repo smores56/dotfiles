@@ -164,3 +164,74 @@ CHILD
     assert_failure
     assert_output --partial "already has a result.json"
 }
+
+# commit_child writes a child that commits the empty patch and reports success.
+commit_child() {
+    cat >"$BATS_TEST_TMPDIR/child" <<'CHILD'
+#!/bin/sh
+git commit -q --allow-empty -m "chore: work"
+printf '%s\n' '{"result":"did it","num_turns":1,"total_cost_usd":0}'
+CHILD
+    chmod +x "$BATS_TEST_TMPDIR/child"
+}
+
+@test "collect says green only over a commit with a passing gate" {
+    start_thing
+    assert_success
+    commit_child
+    run "$agent" exec --task-dir "$run_dir/tasks/thing" --child "$BATS_TEST_TMPDIR/child"
+    assert_success
+
+    run "$agent" collect --task-dir "$run_dir/tasks/thing"
+    assert_success
+    run python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["verdict"] == "green", d; assert d["gate"]["exit_code"] == 0; assert d["diff"]["head"] != d["diff"]["base"]; assert d["dirty"] == ""' "$run_dir/tasks/thing/verdict.json"
+    assert_success
+    assert_equal "$(cat "$run_dir/tasks/thing/status")" green
+}
+
+@test "collect refuses green when the child did not commit" {
+    start_thing
+    assert_success
+    cat >"$BATS_TEST_TMPDIR/child" <<'CHILD'
+#!/bin/sh
+printf 'scratch\n' >scratch.txt
+printf '%s\n' '{"result":"did it","num_turns":1,"total_cost_usd":0}'
+CHILD
+    chmod +x "$BATS_TEST_TMPDIR/child"
+    run "$agent" exec --task-dir "$run_dir/tasks/thing" --child "$BATS_TEST_TMPDIR/child"
+    assert_success
+
+    run "$agent" collect --task-dir "$run_dir/tasks/thing"
+    assert_failure
+    report=$output
+    run grep -q 'no commit' <<<"$report"
+    assert_success
+    run grep -q 'uncommitted changes' <<<"$report"
+    assert_success
+    assert_equal "$(cat "$run_dir/tasks/thing/status")" red
+}
+
+@test "collect re-runs the gate itself and records its summary" {
+    start 'Edit README.md only.' --run run1 --task thing --repo "$repo" \
+        --worktree "$worktree" --gate 'echo 331 ok >&2; false' --goal 'make the thing'
+    assert_success
+    commit_child
+    run "$agent" exec --task-dir "$run_dir/tasks/thing" --child "$BATS_TEST_TMPDIR/child"
+    assert_success
+
+    run "$agent" collect --task-dir "$run_dir/tasks/thing"
+    assert_failure
+    run python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["verdict"] == "red", d; assert d["gate"]["exit_code"] == 1; assert d["gate"]["summary"] == "331 ok"' "$run_dir/tasks/thing/verdict.json"
+    assert_success
+}
+
+@test "collect calls a child with no result.json killed" {
+    start_thing
+    assert_success
+
+    run "$agent" collect --task-dir "$run_dir/tasks/thing"
+    assert_failure
+    run python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["verdict"] == "killed", d; assert d["gate"]["exit_code"] == 0' "$run_dir/tasks/thing/verdict.json"
+    assert_success
+    assert_equal "$(cat "$run_dir/tasks/thing/status")" killed
+}

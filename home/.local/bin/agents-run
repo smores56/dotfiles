@@ -289,6 +289,104 @@ def cmd_launch(args):
     return done.returncode
 
 
+def shortstat(base, head, worktree):
+    spread = "%s...%s" % (base, head)
+    done = git(worktree, "diff", "--shortstat", spread)
+    stat = done.stdout.strip() if done.returncode == 0 else ""
+    numbers = git(worktree, "diff", "--numstat", spread)
+    files = insertions = deletions = 0
+    if numbers.returncode == 0:
+        for line in numbers.stdout.splitlines():
+            parts = line.split("\t")
+            if len(parts) != 3 or parts[0] == "-":
+                continue
+            files += 1
+            insertions += int(parts[1])
+            deletions += int(parts[2])
+    return {"base": base, "head": head, "files": files, "insertions": insertions, "deletions": deletions, "shortstat": stat}
+
+
+def run_gate(command, worktree, log_path):
+    done = subprocess.run(["sh", "-c", command], cwd=worktree, capture_output=True, text=True)
+    output = (done.stdout + done.stderr).strip()
+    with open(log_path, "a", encoding="utf-8") as handle:
+        handle.write("$ %s\n%s\n" % (command, output))
+    summary = next((line.strip() for line in reversed(output.splitlines()) if line.strip()), "")
+    return {"command": command, "exit_code": done.returncode, "summary": summary}
+
+
+def cmd_collect(args):
+    task_dir = os.path.realpath(args.task_dir)
+    contract = read_contract(os.path.join(task_dir, "task.toml"))
+    if not contract:
+        fail("%s has no readable task.toml" % task_dir)
+    worktree = contract["worktree"]
+    base = contract["base"]
+
+    result_file = os.path.join(task_dir, "result.json")
+    facts = None
+    if os.path.isfile(result_file):
+        try:
+            with open(result_file, encoding="utf-8") as handle:
+                facts = json.load(handle)
+        except ValueError:
+            facts = None
+
+    head = rev(worktree)
+    dirty = git(worktree, "status", "--porcelain").stdout.strip()
+    diff = shortstat(base, head, worktree)
+    gate = None if args.no_gate else run_gate(contract["gate"], worktree, os.path.join(task_dir, "log"))
+
+    reasons = []
+    if facts is None:
+        reasons.append("no result.json: the child was killed before it exited")
+    elif (facts.get("run"), facts.get("task")) != (contract["run"], contract["task"]):
+        reasons.append("result.json belongs to another task")
+    elif facts.get("exit_code") != 0:
+        reasons.append("the child exited %s" % facts.get("exit_code"))
+    if head == base:
+        reasons.append("no commit: HEAD is still the base commit")
+    if dirty:
+        reasons.append("uncommitted changes: %d paths" % len(dirty.splitlines()))
+    if gate is not None and gate["exit_code"] != 0:
+        reasons.append("gate exited %s" % gate["exit_code"])
+
+    if facts is None:
+        verdict = "killed"
+    elif reasons:
+        verdict = "red"
+    elif gate is None:
+        verdict = "unverified"
+    else:
+        verdict = "green"
+
+    elapsed = facts.get("seconds") if facts else None
+    over = elapsed is not None and elapsed > contract["deadline_s"]
+    verdict_file = os.path.join(task_dir, "verdict.json")
+    write_atomic(
+        verdict_file,
+        json.dumps(
+            {
+                "schema": SCHEMA,
+                "run": contract["run"],
+                "task": contract["task"],
+                "verdict": verdict,
+                "reasons": reasons,
+                "gate": gate,
+                "diff": diff,
+                "dirty": dirty,
+                "over_deadline": over,
+                "result": result_file if facts else None,
+            },
+            indent=2,
+        )
+        + "\n",
+    )
+    write_atomic(os.path.join(task_dir, "status"), verdict + "\n")
+    print(json.dumps({"task": contract["task"], "verdict": verdict, "reasons": reasons, "verdict_file": verdict_file}))
+    return 0 if verdict == "green" else 1
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="agents-run")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -306,6 +404,11 @@ def main(argv=None):
     execute.add_argument("--task-dir", required=True, help="the task directory start created")
     execute.add_argument("--child", nargs=argparse.REMAINDER, help="command to run (default: maki -p)")
     execute.set_defaults(func=cmd_launch)
+
+    collect = sub.add_parser("collect", help="re-run the gate and record the parent's verdict")
+    collect.add_argument("--task-dir", required=True, help="the task directory start created")
+    collect.add_argument("--no-gate", action="store_true", help="skip the gate (diff and commit checks only)")
+    collect.set_defaults(func=cmd_collect)
 
     args = parser.parse_args(argv)
     return args.func(args)
