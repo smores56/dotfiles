@@ -1,4 +1,6 @@
 export SDLC_REPO=smohr-blitzy/sdlc
+# The work Mac reaches the terminal through the public edge, not the tailnet.
+export ZELLIJ_REMOTE_URL=https://terminal.sammohr.dev/main
 # smortress's sudo gate asks the client's ssh-agent for a signature (design
 # #767), so the agent has to be reachable from every shell: the work Mac runs it
 # as a LaunchAgent on a fixed socket rather than one socket per terminal. Only

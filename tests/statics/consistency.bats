@@ -34,6 +34,17 @@ load ../helpers
     assert_success
 }
 
+# The terminal URL follows the machine so the VPS hop is only paid off-tailnet:
+# personal machines use the tailnet service, the work Mac the public edge.
+@test "the terminal URL is the tailnet on personal machines and public on work" {
+    run grep -qxF 'export ZELLIJ_REMOTE_URL=https://terminal.stonecat-jazz.ts.net/main' \
+        "$dotfiles_root/identity/.config/shell/env.d/20-identity.sh"
+    assert_success
+    run grep -qxF 'export ZELLIJ_REMOTE_URL=https://terminal.sammohr.dev/main' \
+        "$dotfiles_root/work/.config/shell/env.d/30-work.sh"
+    assert_success
+}
+
 # sudo's touch factor is a signature from the client's agent, so the agent has to
 # travel with the session (design #767). Scoped to the smortress host and never a
 # global default: the forwarded socket is a signature oracle that any process

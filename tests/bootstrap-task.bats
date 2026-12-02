@@ -291,6 +291,9 @@ setup_file() {
     assert_success
     run links_into_repo "$h/.ssh/smortress.conf"
     assert_success
+    # The terminal URL is per-environment, so identity's link has to land.
+    run links_into_repo "$h/.config/shell/env.d/20-identity.sh"
+    assert_success
     # identity is an overlay: the base links stay.
     run links_into_repo "$h/.config/helix/config.toml"
     assert_success
