@@ -1,0 +1,51 @@
+#!/usr/bin/env python3
+"""Fixture stand-in for the zellij CLI, used by test_mcp.py."""
+import json
+import os
+import sys
+
+args = sys.argv[1:]
+with open(os.path.join(os.environ["FIX"], "args.log"), "a", encoding="utf-8") as log:
+    log.write(json.dumps(args) + "\n")
+
+if "--session" not in args:
+    sys.stderr.write("missing --session\n")
+    sys.exit(2)
+session = args[args.index("--session") + 1]
+if session == "missing":
+    sys.stderr.write("session 'missing' not found\n")
+    sys.exit(1)
+
+command = args[args.index("action") + 1] if "action" in args else ""
+fixtures = os.environ["FIX"]
+
+if command == "list-tabs":
+    sys.stdout.write(open(os.path.join(fixtures, "tabs.json"), encoding="utf-8").read())
+elif command == "list-panes":
+    sys.stdout.write(open(os.path.join(fixtures, "panes.json"), encoding="utf-8").read())
+elif command == "list-clients":
+    sys.stdout.write(open(os.path.join(fixtures, "clients.txt"), encoding="utf-8").read())
+elif command == "dump-screen":
+    sys.stdout.write(open(os.path.join(fixtures, "screen.txt"), encoding="utf-8").read())
+elif command == "new-pane":
+    sys.stdout.write("terminal_9\n")
+elif command == "new-tab":
+    sys.stdout.write("2\n")
+elif command in (
+    "close-pane",
+    "close-tab-by-id",
+    "focus-pane-id",
+    "go-to-tab-by-id",
+    "go-to-tab-name",
+    "rename-pane",
+    "override-layout",
+    "apply-tiled-swap-layout",
+    "stack-panes",
+    "write-chars",
+    "send-keys",
+    "paste",
+):
+    pass
+else:
+    sys.stderr.write("unexpected action: %s\n" % command)
+    sys.exit(2)

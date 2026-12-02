@@ -1,0 +1,950 @@
+#!/usr/bin/env python3
+"""agents-mcp: MCP server for one Zellij session.
+
+Zero dependencies. Speaks MCP over stdio (newline-delimited JSON-RPC) and
+shells out to `zellij --session <name> action ...`. Bound to one session by
+AGENTS_SESSION or --session; every call targets it explicitly.
+
+Read tools are always available. Write tools (spawn, focus, close, rename,
+stack, layouts, docs) can be disabled with --read-only, which also filters
+them out of tools/list. Closing refuses unseen NeedsYou or Failed attention
+unless the caller passes force=true.
+"""
+
+import argparse
+import hashlib
+import json
+import logging
+import os
+import shutil
+import subprocess
+import sys
+
+LOG = logging.getLogger("agents-mcp")
+SERVER_NAME = "agents-mcp"
+SERVER_VERSION = "0.1.0"
+PROTOCOL_VERSIONS = ("2024-11-05", "2025-03-26", "2025-06-18")
+DEFAULT_SESSION = "agents"
+MAX_BYTES = 64 * 1024
+ROOT = os.path.abspath(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd())
+DOCS_TAB = "docs"
+LAST_WRITTEN = {}
+
+
+class ToolError(Exception):
+    pass
+
+
+def zellij(session, *args, timeout=20):
+    cmd = ["zellij", "--session", session, "action"] + list(args)
+    LOG.debug("run %s", " ".join(cmd))
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+    except FileNotFoundError:
+        raise ToolError("zellij is not on PATH")
+    except subprocess.TimeoutExpired:
+        raise ToolError("zellij timed out after %ss: %s" % (timeout, " ".join(cmd)))
+    if proc.returncode != 0:
+        detail = (proc.stderr or proc.stdout or "exit %d" % proc.returncode).strip()
+        raise ToolError(detail)
+    return proc.stdout
+
+
+def zellij_json(session, *args):
+    out = zellij(session, *args)
+    try:
+        return json.loads(out)
+    except ValueError as exc:
+        raise ToolError("zellij returned invalid JSON: %s" % exc)
+
+
+def attention_of(pane):
+    return pane.get("attention") or {}
+
+
+def pane_row(pane):
+    attention = attention_of(pane)
+    command_state = pane.get("command_state") or {}
+    cwd = command_state.get("cwd") or {}
+    return {
+        "id": pane.get("id"),
+        "tab_id": pane.get("tab_id"),
+        "tab_name": pane.get("tab_name"),
+        "title": pane.get("title"),
+        "command": pane.get("pane_command"),
+        "cwd": cwd.get("path"),
+        "is_focused": pane.get("is_focused"),
+        "is_floating": pane.get("is_floating"),
+        "is_suppressed": pane.get("is_suppressed"),
+        "exited": pane.get("exited"),
+        "exit_status": pane.get("exit_status"),
+        "attention": {
+            "status": attention.get("status"),
+            "source": attention.get("source"),
+            "text": attention.get("text"),
+            "kind": (attention.get("detail") or {}).get("kind"),
+            "progress": (attention.get("detail") or {}).get("progress"),
+            "seen": attention.get("seen"),
+        },
+        "phase": command_state.get("phase"),
+    }
+
+
+def trim(text, max_lines):
+    lines = text.splitlines()
+    if len(lines) > max_lines:
+        lines = lines[-max_lines:]
+    clipped = "\n".join(lines)
+    if len(clipped.encode("utf-8")) > MAX_BYTES:
+        clipped = clipped.encode("utf-8")[-MAX_BYTES:].decode("utf-8", "replace")
+    return clipped
+
+
+def tool_session_info(session, _args):
+    tabs = zellij_json(session, "list-tabs", "-j")
+    panes = zellij_json(session, "list-panes", "-j")
+    try:
+        clients_raw = zellij(session, "list-clients")
+    except ToolError:
+        clients_raw = ""
+    clients = [line for line in clients_raw.splitlines()[1:] if line.strip()]
+
+    counts = {"needs_you": 0, "failed": 0, "done": 0, "working": 0, "quiet": 0, "new_output": 0}
+    for tab in tabs:
+        tab_counts = (tab.get("attention") or {}).get("counts") or {}
+        for key in counts:
+            counts[key] += int(tab_counts.get(key) or 0)
+
+    return {
+        "session": session,
+        "clients": clients,
+        "tabs": [
+            {
+                "id": tab.get("tab_id"),
+                "position": tab.get("position"),
+                "name": tab.get("name"),
+                "active": tab.get("active"),
+                "attention": tab.get("attention"),
+            }
+            for tab in tabs
+        ],
+        "panes": {
+            "total": len(panes),
+            "terminal": sum(1 for pane in panes if not pane.get("is_plugin")),
+            "plugin": sum(1 for pane in panes if pane.get("is_plugin")),
+            "exited": sum(1 for pane in panes if pane.get("exited")),
+        },
+        "attention_counts": counts,
+    }
+
+
+def tool_pane_list(session, args):
+    panes = zellij_json(session, "list-panes", "-j")
+    tab = args.get("tab")
+    include_plugins = bool(args.get("include_plugins"))
+    rows = []
+    for pane in panes:
+        if pane.get("is_plugin") and not include_plugins:
+            continue
+        if tab is not None and pane.get("tab_id") != tab:
+            continue
+        rows.append(pane_row(pane))
+    return {"session": session, "panes": rows}
+
+
+def tool_pane_read(session, args):
+    pane_id = args.get("pane")
+    if not pane_id:
+        raise ToolError("pane is required")
+    lines = int(args.get("lines") or 80)
+    if lines < 1:
+        lines = 1
+    if lines > 400:
+        lines = 400
+    scrollback = args.get("scrollback", True)
+    cmd = ["dump-screen", "-p", str(pane_id)]
+    if scrollback:
+        cmd.append("-f")
+    text = zellij(session, *cmd)
+    return {
+        "session": session,
+        "pane": str(pane_id),
+        "scrollback": bool(scrollback),
+        "lines": lines,
+        "text": trim(text, lines),
+    }
+
+
+ATTENTION_RANK = {"NeedsYou": 0, "Failed": 1, "Working": 2, "Done": 3, "Quiet": 4, "NewOutput": 5}
+
+
+def tool_attention_list(session, args):
+    panes = zellij_json(session, "list-panes", "-j")
+    include_done = bool(args.get("include_done"))
+    rows = []
+    for pane in panes:
+        if pane.get("is_plugin"):
+            continue
+        attention = attention_of(pane)
+        status = attention.get("status")
+        if not status or status == "Idle":
+            continue
+        if status == "Done" and not include_done:
+            continue
+        row = pane_row(pane)
+        rows.append(row)
+    rows.sort(key=lambda row: (ATTENTION_RANK.get(row["attention"]["status"], 9), row["id"] or ""))
+    return {"session": session, "attention": rows}
+
+
+def find_pane(session, pane_id):
+    panes = zellij_json(session, "list-panes", "-j")
+    for pane in panes:
+        if str(pane.get("id")) == str(pane_id):
+            return pane, panes
+    raise ToolError("pane not found: %s" % pane_id)
+
+
+def risky_panes(panes, tab=None, pane_id=None):
+    risky = []
+    for pane in panes:
+        if pane.get("is_plugin"):
+            continue
+        if pane_id is not None and str(pane.get("id")) != str(pane_id):
+            continue
+        if tab is not None and pane.get("tab_id") != tab:
+            continue
+        attention = attention_of(pane)
+        if attention.get("status") in ("NeedsYou", "Failed") and not attention.get("seen"):
+            risky.append(pane)
+    return risky
+
+
+def guard_close(session, pane_id=None, tab=None, force=False):
+    panes = zellij_json(session, "list-panes", "-j")
+    risky = risky_panes(panes, tab=tab, pane_id=pane_id)
+    if risky and not force:
+        detail = ", ".join(
+            "%s (%s: %s)" % (pane.get("id"), attention_of(pane).get("status"), attention_of(pane).get("text") or "no text")
+            for pane in risky
+        )
+        raise ToolError(
+            "refusing to close; unseen attention: %s. Pass force=true to close anyway." % detail
+        )
+
+
+def tool_pane_spawn(session, args):
+    command = args.get("command")
+    if not command:
+        raise ToolError("command is required")
+    extra = args.get("args") or []
+    if not isinstance(extra, list) or not all(isinstance(item, str) for item in extra):
+        raise ToolError("args must be a list of strings")
+    floating = bool(args.get("floating"))
+    stacked = bool(args.get("stacked"))
+    pinned = bool(args.get("pinned"))
+    if pinned and not floating:
+        raise ToolError("pinned requires floating")
+    if stacked and (floating or args.get("direction")):
+        raise ToolError("stacked conflicts with floating and direction")
+
+    cmd = ["new-pane"]
+    if args.get("tab") is not None:
+        cmd += ["--tab-id", str(int(args["tab"]))]
+    if args.get("direction"):
+        cmd += ["-d", str(args["direction"])]
+    if floating:
+        cmd.append("-f")
+    if pinned:
+        cmd += ["--pinned", "true"]
+    if stacked:
+        cmd.append("--stacked")
+    if args.get("cwd"):
+        cmd += ["--cwd", str(args["cwd"])]
+    if args.get("name"):
+        cmd += ["-n", str(args["name"])]
+    if args.get("no_focus"):
+        cmd.append("--no-focus")
+    if args.get("close_on_exit"):
+        cmd.append("-c")
+    cmd += ["--", str(command)] + extra
+    pane = zellij(session, *cmd).strip()
+    return {"session": session, "pane": pane, "command": [str(command)] + extra}
+
+
+def tool_pane_focus(session, args):
+    pane_id = args.get("pane")
+    if not pane_id:
+        raise ToolError("pane is required")
+    zellij(session, "focus-pane-id", str(pane_id))
+    return {"session": session, "focused": str(pane_id)}
+
+
+def tool_pane_close(session, args):
+    pane_id = args.get("pane")
+    if not pane_id:
+        raise ToolError("pane is required")
+    guard_close(session, pane_id=pane_id, force=bool(args.get("force")))
+    zellij(session, "close-pane", "-p", str(pane_id))
+    return {"session": session, "closed": str(pane_id)}
+
+
+def tool_pane_rename(session, args):
+    pane_id = args.get("pane")
+    name = args.get("name")
+    if not pane_id or not name:
+        raise ToolError("pane and name are required")
+    zellij(session, "rename-pane", "-p", str(pane_id), "--", str(name))
+    return {"session": session, "renamed": str(pane_id), "name": str(name)}
+
+
+def tool_panes_stack(session, args):
+    panes = args.get("panes") or []
+    if not isinstance(panes, list) or len(panes) < 2:
+        raise ToolError("panes must be a list of at least two pane ids")
+    values = [str(item) for item in panes]
+    zellij(session, "stack-panes", "--", *values)
+    return {"session": session, "stacked": values}
+
+
+def tool_tab_create(session, args):
+    cmd = ["new-tab"]
+    if args.get("name"):
+        cmd += ["-n", str(args["name"])]
+    if args.get("cwd"):
+        cmd += ["-c", str(args["cwd"])]
+    if args.get("layout"):
+        cmd += ["-l", str(args["layout"])]
+    if args.get("layout_string"):
+        cmd += ["--layout-string", str(args["layout_string"])]
+    if args.get("no_focus"):
+        cmd.append("--no-focus")
+    if args.get("close_on_exit"):
+        cmd.append("--close-on-exit")
+    command = args.get("command")
+    if command:
+        extra = args.get("args") or []
+        if not isinstance(extra, list) or not all(isinstance(item, str) for item in extra):
+            raise ToolError("args must be a list of strings")
+        cmd += ["--", str(command)] + extra
+    tab = zellij(session, *cmd).strip()
+    return {"session": session, "tab": tab}
+
+
+def tool_tab_list(session, _args):
+    return {"session": session, "tabs": zellij_json(session, "list-tabs", "-j")}
+
+
+def tool_tab_focus(session, args):
+    if args.get("id") is not None:
+        tab_id = int(args["id"])
+        zellij(session, "go-to-tab-by-id", str(tab_id))
+        return {"session": session, "focused_tab": tab_id}
+    if args.get("name"):
+        zellij(session, "go-to-tab-name", str(args["name"]))
+        return {"session": session, "focused_tab": str(args["name"])}
+    raise ToolError("id or name is required")
+
+
+def tool_tab_close(session, args):
+    if args.get("id") is None:
+        raise ToolError("id is required")
+    tab_id = int(args["id"])
+    guard_close(session, tab=tab_id, force=bool(args.get("force")))
+    zellij(session, "close-tab-by-id", str(tab_id))
+    return {"session": session, "closed_tab": tab_id}
+
+
+def tool_layout_apply(session, args):
+    cmd = ["override-layout"]
+    if args.get("layout_string"):
+        cmd += ["--layout-string", str(args["layout_string"])]
+    elif args.get("layout"):
+        cmd.append(str(args["layout"]))
+    else:
+        raise ToolError("layout or layout_string is required")
+    if args.get("only_active"):
+        cmd.append("--apply-only-to-active-tab")
+    if args.get("retain_existing"):
+        cmd.append("--retain-existing-terminal-panes")
+    zellij(session, *cmd)
+    return {"session": session, "applied": "active tab"}
+
+
+def tool_swap_apply(session, args):
+    name = args.get("name")
+    if not name:
+        raise ToolError("name is required")
+    cmd = ["apply-tiled-swap-layout", str(name)]
+    if args.get("tab") is not None:
+        cmd += ["-t", str(int(args["tab"]))]
+    zellij(session, *cmd)
+    return {"session": session, "swap": str(name), "tab": args.get("tab")}
+
+
+def resolve_doc_path(path):
+    if not path:
+        raise ToolError("path is required")
+    base = path if os.path.isabs(path) else os.path.join(ROOT, path)
+    target = os.path.realpath(os.path.abspath(base))
+    root = os.path.realpath(ROOT)
+    if target != root and not target.startswith(root + os.sep):
+        raise ToolError("path escapes root %s: %s" % (root, path))
+    return target
+
+
+def doc_spec(path, line, col):
+    spec = path
+    if line is not None:
+        spec += ":%d" % int(line)
+        if col is not None:
+            spec += ":%d" % int(col)
+    return spec
+
+
+def docs_tab_id(session, name):
+    for tab in zellij_json(session, "list-tabs", "-j"):
+        if tab.get("name") == name:
+            return tab.get("tab_id")
+    return None
+
+
+def find_doc_pane(session, tab_id, title):
+    for pane in zellij_json(session, "list-panes", "-j"):
+        if pane.get("tab_id") == tab_id and pane.get("title") == title and not pane.get("is_plugin"):
+            return pane
+    return None
+
+
+def tool_doc_open(session, args):
+    target = resolve_doc_path(args.get("path"))
+    if not os.path.exists(target):
+        raise ToolError("no such file: %s" % target)
+    mode = args.get("mode") or "helix"
+    if mode == "helix":
+        exe = "hx"
+        exe_args = [doc_spec(target, args.get("line"), args.get("col"))]
+        prefix = "doc"
+    elif mode == "render":
+        exe = "bat"
+        exe_args = ["--style=plain", "--paging=always"]
+        if args.get("line") is not None:
+            exe_args += ["--line-range", "%d:" % int(args["line"])]
+        exe_args.append(target)
+        prefix = "render"
+    else:
+        raise ToolError("mode must be helix or render")
+    if shutil.which(exe) is None:
+        raise ToolError("%s is not on PATH" % exe)
+
+    title = "%s: %s" % (prefix, os.path.basename(target))
+    tab_name = args.get("tab") or DOCS_TAB
+    tab_id = docs_tab_id(session, tab_name)
+    focus = args.get("focus", True)
+    if tab_id is None:
+        cmd = ["new-tab", "-n", tab_name, "--no-focus", "--", exe] + exe_args
+        tab_id = int(zellij(session, *cmd).strip())
+        panes = zellij_json(session, "list-panes", "-j")
+        candidates = [pane for pane in panes if pane.get("tab_id") == tab_id and not pane.get("is_plugin")]
+        pane_id = candidates[-1]["id"] if candidates else None
+    else:
+        cmd = ["new-pane", "--tab-id", str(tab_id), "--stacked", "-n", title, "--no-focus", "--", exe] + exe_args
+        pane_id = zellij(session, *cmd).strip()
+    if pane_id and focus:
+        zellij(session, "focus-pane-id", str(pane_id))
+    return {
+        "session": session,
+        "path": target,
+        "mode": mode,
+        "tab": tab_id,
+        "pane": pane_id,
+        "focused": bool(pane_id and focus),
+    }
+
+
+def tool_doc_reveal(session, args):
+    target = resolve_doc_path(args.get("path"))
+    tab_name = args.get("tab") or DOCS_TAB
+    tab_id = docs_tab_id(session, tab_name)
+    if args.get("line") is None and tab_id is not None:
+        pane = find_doc_pane(session, tab_id, "doc: %s" % os.path.basename(target))
+        if pane:
+            zellij(session, "focus-pane-id", str(pane["id"]))
+            return {"session": session, "path": target, "tab": tab_id, "pane": pane["id"], "focused": True}
+    forwarded = dict(args)
+    forwarded["focus"] = True
+    return tool_doc_open(session, forwarded)
+
+
+def reload_helix_pane(session, pane_id):
+    zellij(session, "write-chars", "-p", str(pane_id), ":reload")
+    zellij(session, "send-keys", "-p", str(pane_id), "Enter")
+
+
+def tool_doc_update(session, args):
+    target = resolve_doc_path(args.get("path"))
+    content = args.get("content")
+    if not isinstance(content, str):
+        raise ToolError("content must be a string")
+    force = bool(args.get("force"))
+    expected = args.get("expected_sha256")
+    if os.path.exists(target):
+        with open(target, "rb") as handle:
+            current = handle.read()
+        digest = hashlib.sha256(current).hexdigest()
+        current_text = current.decode("utf-8", "replace")
+        if expected and digest != expected:
+            raise ToolError("sha256 mismatch: file is %s, expected %s" % (digest, expected))
+        last = LAST_WRITTEN.get(target)
+        if not force and last is not None and current_text != last:
+            raise ToolError("conflict: %s changed since the last doc_update; pass force=true" % target)
+        if not force and last is None and current_text.strip() and current_text != content:
+            raise ToolError("refusing to overwrite existing %s; pass force=true or expected_sha256" % target)
+    parent = os.path.dirname(target)
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+    tmp = target + ".agents-mcp.tmp"
+    with open(tmp, "w", encoding="utf-8") as handle:
+        handle.write(content)
+    os.replace(tmp, target)
+    LAST_WRITTEN[target] = content
+    pane_id = args.get("pane")
+    if pane_id:
+        reload_helix_pane(session, pane_id)
+    return {
+        "session": session,
+        "path": target,
+        "bytes": len(content.encode("utf-8")),
+        "sha256": hashlib.sha256(content.encode("utf-8")).hexdigest(),
+        "reloaded": str(pane_id) if pane_id else None,
+        "note": "pass pane to send :reload; otherwise helix reloads an unmodified buffer when its pane next gains focus",
+    }
+
+
+def tool_doc_reload(session, args):
+    pane_id = args.get("pane")
+    if not pane_id:
+        raise ToolError("pane is required")
+    reload_helix_pane(session, pane_id)
+    return {"session": session, "reloaded": str(pane_id)}
+
+
+def tool_doc_focus(session, args):
+    return tool_pane_focus(session, args)
+
+
+def tool_doc_close(session, args):
+    return tool_pane_close(session, args)
+
+
+TOOLS = [
+    {
+        "name": "session_info",
+        "description": "Summarize the bound Zellij session: clients, tabs with attention, pane counts, and attention totals.",
+        "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
+    },
+    {
+        "name": "pane_list",
+        "description": "List terminal panes with stable pane id, tab, title, running command, cwd, attention status, and phase. Plugin panes are hidden unless include_plugins is true.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "tab": {"type": "integer", "description": "Only panes in this tab id."},
+                "include_plugins": {"type": "boolean", "description": "Include plugin panes such as bars and the session manager."},
+            },
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "pane_read",
+        "description": "Read a pane's screen with dump-screen. Returns the last N lines (default 80, max 400), newest at the end. Works for background tabs and for any TUI, not just agents.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "pane": {"type": "string", "description": "Pane id such as terminal_3, plugin_2, or 3."},
+                "lines": {"type": "integer", "description": "Maximum lines to return, from the end. Default 80, max 400."},
+                "scrollback": {"type": "boolean", "description": "Include scrollback above the viewport. Default true."},
+            },
+            "required": ["pane"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "attention_list",
+        "description": "List panes that need attention, ordered NeedsYou, Failed, Working, Done. Done is hidden unless include_done is true. Use this instead of scanning every pane.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "include_done": {"type": "boolean", "description": "Include panes whose last turn finished. Default false."},
+            },
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "pane_spawn",
+        "description": "Open a pane running a command in the bound session. Returns the created pane id. Prefer no_focus=true so the human is not yanked. stacked adds it to a pane stack; floating/pinned create an overlay.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "command": {"type": "string", "description": "Executable to run, e.g. maki, claude, hx, or sh. Passed directly, never through a shell."},
+                "args": {"type": "array", "items": {"type": "string"}, "description": "Arguments passed to command."},
+                "tab": {"type": "integer", "description": "Target tab id. Default: the active tab."},
+                "cwd": {"type": "string", "description": "Working directory for the pane."},
+                "direction": {"type": "string", "enum": ["right", "down"], "description": "Split direction for a tiled pane."},
+                "stacked": {"type": "boolean", "description": "Open into the tab's pane stack. Conflicts with floating and direction."},
+                "floating": {"type": "boolean", "description": "Open as a floating pane."},
+                "pinned": {"type": "boolean", "description": "Keep a floating pane visible when floats are toggled. Requires floating."},
+                "name": {"type": "string", "description": "Pane title shown in the frame and stack."},
+                "no_focus": {"type": "boolean", "description": "Open without changing any client's focus."},
+                "close_on_exit": {"type": "boolean", "description": "Close the pane as soon as the command exits."},
+            },
+            "required": ["command"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "pane_focus",
+        "description": "Focus a pane by id, switching tab if needed.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"pane": {"type": "string", "description": "Pane id such as terminal_3 or 3."}},
+            "required": ["pane"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "pane_close",
+        "description": "Close a pane. Refuses when the pane has unseen NeedsYou or Failed attention unless force=true.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "pane": {"type": "string", "description": "Pane id."},
+                "force": {"type": "boolean", "description": "Close despite unseen attention."},
+            },
+            "required": ["pane"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "pane_rename",
+        "description": "Rename a pane. Titles are for humans; keep using the pane id for addressing.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "pane": {"type": "string", "description": "Pane id."},
+                "name": {"type": "string", "description": "New pane title."},
+            },
+            "required": ["pane", "name"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "panes_stack",
+        "description": "Stack two or more existing panes into one pane stack, showing their titles in a list with one expanded.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "panes": {"type": "array", "items": {"type": "string"}, "description": "Pane ids to stack, at least two."},
+            },
+            "required": ["panes"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "tab_create",
+        "description": "Create a tab, optionally with a name, cwd, layout, or an initial command. Returns the tab id.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "name": {"type": "string", "description": "Tab name."},
+                "cwd": {"type": "string", "description": "Working directory for the tab's panes."},
+                "layout": {"type": "string", "description": "Named layout or path to a layout file."},
+                "layout_string": {"type": "string", "description": "Raw KDL layout string."},
+                "command": {"type": "string", "description": "Initial command for the tab's pane."},
+                "args": {"type": "array", "items": {"type": "string"}, "description": "Arguments for command."},
+                "no_focus": {"type": "boolean", "description": "Create without changing any client's focus."},
+                "close_on_exit": {"type": "boolean", "description": "Close the pane as soon as its command exits."},
+            },
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "tab_list",
+        "description": "List tabs with stable tab id, name, active flag, and attention counts.",
+        "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
+    },
+    {
+        "name": "tab_focus",
+        "description": "Focus a tab by stable id or by name.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "id": {"type": "integer", "description": "Stable tab id."},
+                "name": {"type": "string", "description": "Tab name."},
+            },
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "tab_close",
+        "description": "Close a tab by stable id. Refuses when its panes have unseen NeedsYou or Failed attention unless force=true.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "id": {"type": "integer", "description": "Stable tab id."},
+                "force": {"type": "boolean", "description": "Close despite unseen attention."},
+            },
+            "required": ["id"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "layout_apply",
+        "description": "Apply a layout to the active tab, by named layout/path or raw KDL. Keeps the tab's panes only when retain_existing is true.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "layout": {"type": "string", "description": "Named layout or path to a layout file."},
+                "layout_string": {"type": "string", "description": "Raw KDL layout string."},
+                "only_active": {"type": "boolean", "description": "Apply only the layout's first tab."},
+                "retain_existing": {"type": "boolean", "description": "Keep existing terminal panes that do not fit."},
+            },
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "swap_apply",
+        "description": "Apply a named tiled swap layout, optionally to a specific tab. Swap layouts rearrange panes for a given pane count.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "name": {"type": "string", "description": "Swap layout name from the layout file."},
+                "tab": {"type": "integer", "description": "Target tab id. Default: active tab."},
+            },
+            "required": ["name"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "doc_open",
+        "description": "Open a file in the docs tab: helix at path:line:col, or bat for a read-only render. Focuses the pane by default. Creates the docs tab if needed and stacks subsequent docs.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "path": {"type": "string", "description": "File path relative to the server root."},
+                "line": {"type": "integer", "description": "1-based line to open at."},
+                "col": {"type": "integer", "description": "1-based column to open at."},
+                "mode": {"type": "string", "enum": ["helix", "render"], "description": "helix (default) for editing, render for a read-only bat view."},
+                "focus": {"type": "boolean", "description": "Focus the doc pane after opening. Default true."},
+                "tab": {"type": "string", "description": "Docs tab name. Default: docs."},
+            },
+            "required": ["path"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "doc_reveal",
+        "description": "Focus an already-open doc, or open it at a line. With no line, reuses an existing 'doc: <name>' pane; with a line, opens a new pane at that line so unsaved edits are not lost.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "path": {"type": "string", "description": "File path relative to the server root."},
+                "line": {"type": "integer", "description": "1-based line to reveal."},
+                "col": {"type": "integer", "description": "1-based column."},
+                "tab": {"type": "string", "description": "Docs tab name. Default: docs."},
+            },
+            "required": ["path"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "doc_update",
+        "description": "Atomically write a file under the server root. Refuses to overwrite an existing file it has not written in this process, or one changed since its last write, unless force=true. Helix reloads an unmodified buffer when its pane next gains focus.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "path": {"type": "string", "description": "File path relative to the server root."},
+                "content": {"type": "string", "description": "Full new file content."},
+                "force": {"type": "boolean", "description": "Overwrite despite a conflict."},
+                "expected_sha256": {"type": "string", "description": "Write only if the current file has this hash."},
+                "pane": {"type": "string", "description": "Helix pane id to send :reload to after writing."},
+            },
+            "required": ["path", "content"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "doc_reload",
+        "description": "Send :reload to a helix pane after the file changed on disk. Prefer passing pane to doc_update; use this when the write happened elsewhere.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"pane": {"type": "string", "description": "Helix pane id."}},
+            "required": ["pane"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "doc_focus",
+        "description": "Focus an existing doc pane.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"pane": {"type": "string", "description": "Pane id."}},
+            "required": ["pane"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "doc_close",
+        "description": "Close a doc pane. Refuses unseen NeedsYou or Failed attention unless force=true.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "pane": {"type": "string", "description": "Pane id."},
+                "force": {"type": "boolean", "description": "Close despite unseen attention."},
+            },
+            "required": ["pane"],
+            "additionalProperties": False,
+        },
+    },
+]
+
+HANDLERS = {
+    "session_info": tool_session_info,
+    "pane_list": tool_pane_list,
+    "pane_read": tool_pane_read,
+    "attention_list": tool_attention_list,
+    "pane_spawn": tool_pane_spawn,
+    "pane_focus": tool_pane_focus,
+    "pane_close": tool_pane_close,
+    "pane_rename": tool_pane_rename,
+    "panes_stack": tool_panes_stack,
+    "tab_create": tool_tab_create,
+    "tab_list": tool_tab_list,
+    "tab_focus": tool_tab_focus,
+    "tab_close": tool_tab_close,
+    "layout_apply": tool_layout_apply,
+    "swap_apply": tool_swap_apply,
+    "doc_open": tool_doc_open,
+    "doc_reveal": tool_doc_reveal,
+    "doc_update": tool_doc_update,
+    "doc_reload": tool_doc_reload,
+    "doc_focus": tool_doc_focus,
+    "doc_close": tool_doc_close,
+}
+
+WRITE_TOOLS = {
+    "pane_spawn", "pane_focus", "pane_close", "pane_rename", "panes_stack",
+    "tab_create", "tab_focus", "tab_close", "layout_apply", "swap_apply",
+    "doc_open", "doc_reveal", "doc_update", "doc_reload", "doc_focus", "doc_close",
+}
+
+READ_ONLY = False
+
+
+def dispatch(session, name, args):
+    handler = HANDLERS.get(name)
+    if handler is None:
+        raise ToolError("unknown tool: %s" % name)
+    return handler(session, args or {})
+
+
+def write_message(message):
+    sys.stdout.write(json.dumps(message, separators=(",", ":")) + "\n")
+    sys.stdout.flush()
+
+
+def reply(request_id, result):
+    write_message({"jsonrpc": "2.0", "id": request_id, "result": result})
+
+
+def reply_error(request_id, code, message):
+    write_message({"jsonrpc": "2.0", "id": request_id, "error": {"code": code, "message": message}})
+
+
+def handle(request, session):
+    method = request.get("method")
+    request_id = request.get("id")
+    params = request.get("params") or {}
+
+    if method == "initialize":
+        requested = params.get("protocolVersion")
+        version = requested if requested in PROTOCOL_VERSIONS else PROTOCOL_VERSIONS[-1]
+        reply(request_id, {
+            "protocolVersion": version,
+            "capabilities": {"tools": {"listChanged": False}},
+            "serverInfo": {"name": SERVER_NAME, "version": SERVER_VERSION},
+        })
+        return
+    if method in ("notifications/initialized", "notifications/cancelled"):
+        return
+    if method == "ping":
+        reply(request_id, {})
+        return
+    if method == "tools/list":
+        tools = [tool for tool in TOOLS if not READ_ONLY or tool["name"] not in WRITE_TOOLS]
+        reply(request_id, {"tools": tools})
+        return
+    if method == "tools/call":
+        name = params.get("name") or ""
+        args = params.get("arguments") or {}
+        if READ_ONLY and name in WRITE_TOOLS:
+            reply(request_id, {"content": [{"type": "text", "text": "read-only mode: %s is disabled" % name}], "isError": True})
+            return
+        try:
+            result = dispatch(session, name, args)
+        except ToolError as exc:
+            reply(request_id, {"content": [{"type": "text", "text": str(exc)}], "isError": True})
+            return
+        except Exception as exc:  # noqa: BLE001 - a tool must not kill the server
+            LOG.exception("tool %s failed", name)
+            reply(request_id, {"content": [{"type": "text", "text": "internal error: %s" % exc}], "isError": True})
+            return
+        reply(request_id, {
+            "content": [{"type": "text", "text": json.dumps(result, indent=2)}],
+            "structuredContent": result,
+            "isError": False,
+        })
+        return
+    reply_error(request_id, -32601, "unknown method: %s" % method)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--session", default=os.environ.get("AGENTS_SESSION", DEFAULT_SESSION))
+    parser.add_argument("--log", default=None, help="Log file; MCP uses stdout, so logs go to stderr or this file.")
+    parser.add_argument("--verbose", action="store_true")
+    parser.add_argument("--read-only", action="store_true", help="Expose only the read tools, regardless of what the client asks for.")
+    parser.add_argument("--root", default=os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd(), help="Doc root; paths outside it are refused.")
+    parser.add_argument("--docs-tab", default=os.environ.get("AGENTS_DOCS_TAB", "docs"), help="Tab name for docs.")
+    options = parser.parse_args(argv)
+
+    global READ_ONLY, ROOT, DOCS_TAB
+    READ_ONLY = options.read_only
+    ROOT = os.path.abspath(options.root)
+    DOCS_TAB = options.docs_tab
+
+    logging.basicConfig(
+        level=logging.DEBUG if options.verbose else logging.INFO,
+        stream=open(options.log, "a", encoding="utf-8") if options.log else sys.stderr,
+        format="%(asctime)s %(levelname)s %(message)s",
+    )
+    LOG.info("bound to session %s", options.session)
+
+    for line in sys.stdin:
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            request = json.loads(line)
+        except ValueError as exc:
+            LOG.warning("dropping invalid JSON: %s", exc)
+            continue
+        try:
+            handle(request, options.session)
+        except Exception:  # noqa: BLE001 - keep serving
+            LOG.exception("request failed")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
