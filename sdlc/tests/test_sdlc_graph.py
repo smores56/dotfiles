@@ -61,6 +61,31 @@ def decision_md(slug, status="accepted", supersedes=(), feature=None):
     return "\n".join(lines) + "\nprose\n"
 
 
+def detailed_decision_md(
+    slug, status="accepted", feature=None, supersedes=(), scope=(), evidence=()
+):
+    """A decision with every optional key step 4 reads, in the §4.1 order."""
+    lines = [
+        "+++",
+        'id = "decision:%s"' % slug,
+        'title = "A decision"',
+        'status = "%s"' % status,
+    ]
+    if feature:
+        lines.append('feature = "%s"' % feature)
+    if supersedes:
+        lines.append("supersedes = [%s]" % ", ".join('"%s"' % ref for ref in supersedes))
+    if scope:
+        lines.append("scope = [%s]" % ", ".join('"%s"' % glob for glob in scope))
+    if evidence:
+        lines.append(
+            "evidence = [ %s ]"
+            % ", ".join('{ path = "%s", sha = "%s" }' % (rel, sha) for rel, sha in evidence)
+        )
+    lines.append("+++")
+    return "\n".join(lines) + "\nprose\n"
+
+
 def evidence_decision_md(rel, sha, status="accepted", repo=None, slug="pinned"):
     entry = '{ path = "%s", sha = "%s" }' % (rel, sha)
     if repo:
@@ -642,6 +667,295 @@ class CheckCliTest(RegistryTest):
         )
         self.assertIn("not in the registry", proc.stdout)
         self.assertIn("1 error(s)", proc.stderr)
+
+
+class ScopeTest(RegistryTest):
+    def test_scope_must_be_a_list_of_globs(self):
+        self.add_feature()
+        self.write(
+            "decisions/wide.md",
+            '+++\nid = "decision:wide"\ntitle = "A decision"\nstatus = "proposed"\n'
+            'scope = "dotfiles:sdlc/**"\n+++\nprose\n',
+        )
+        graph, findings = self.parse()
+        self.assertEqual([(finding.code, finding.level) for finding in findings], [("bad-frontmatter", "error")])
+        self.assertIn("scope", findings[0].message)
+        self.assertNotIn("decision:wide", graph.nodes)
+
+    def test_a_scope_entry_must_be_a_non_empty_string(self):
+        self.add_feature()
+        self.write(
+            "decisions/wide.md",
+            '+++\nid = "decision:wide"\ntitle = "A decision"\nstatus = "proposed"\n'
+            'scope = ["dotfiles:sdlc/**", ""]\n+++\nprose\n',
+        )
+        graph, findings = self.parse()
+        self.assertEqual([(finding.code, finding.level) for finding in findings], [("bad-frontmatter", "error")])
+        self.assertIn("scope[1]", findings[0].message)
+        self.assertNotIn("decision:wide", graph.nodes)
+
+    def test_a_valid_scope_is_a_plain_node(self):
+        self.write(
+            "decisions/wide.md",
+            detailed_decision_md("wide", status="proposed", scope=["dotfiles:sdlc/**"]),
+        )
+        graph, findings = self.parse()
+        self.assertEqual(findings, [])
+        self.assertEqual(graph.nodes["decision:wide"].status, "proposed")
+
+
+class GraphWhatTest(RegistryTest):
+    def setUp(self):
+        super().setUp()
+        self.add_feature()
+        self.add_task("renderer")
+        self.write("decisions/nodes.md", detailed_decision_md("nodes", status="proposed"))
+
+    def render(self, *extra):
+        return run_cli(("graph", "--format", "ascii", "--dir", self.root) + extra, dict(os.environ))
+
+    def test_the_default_renders_work_and_decisions(self):
+        proc = self.render()
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("A feature", proc.stdout)
+        self.assertIn("decisions (1)", proc.stdout)
+
+    def test_work_hides_the_decisions(self):
+        proc = self.render("--what", "work")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("A feature", proc.stdout)
+        self.assertNotIn("decision:nodes", proc.stdout)
+
+    def test_decisions_hides_the_work(self):
+        proc = self.render("--what", "decisions")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("decision:nodes", proc.stdout)
+        # The renderer always draws its empty groups; the filter drops nodes, not headings.
+        self.assertNotIn("A feature", proc.stdout)
+        self.assertNotIn("A task", proc.stdout)
+
+
+class WhyTest(RegistryTest):
+    def why(self, target, *extra):
+        return run_cli(("why", target, "--dir", self.root) + extra, dict(os.environ))
+
+    def test_an_evidence_pin_names_the_decision(self):
+        self.write("claims/code.md", "one\n")
+        sha = sdlc_graph.blob_sha(b"one\n")
+        self.write(
+            "decisions/pinned.md",
+            detailed_decision_md("pinned", evidence=[("claims/code.md", sha)]),
+        )
+        proc = self.why("claims/code.md")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("decision:pinned (accepted)", proc.stdout)
+        self.assertIn("evidence: current, 1 pinned", proc.stdout)
+
+    def test_stale_evidence_is_reported_as_such(self):
+        self.write("claims/code.md", "two\n")
+        sha = sdlc_graph.blob_sha(b"one\n")
+        self.write(
+            "decisions/pinned.md",
+            detailed_decision_md("pinned", evidence=[("claims/code.md", sha)]),
+        )
+        proc = self.why("claims/code.md")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("evidence: stale, 1 pinned", proc.stdout)
+
+    def test_a_scope_glob_names_a_path_it_covers(self):
+        self.write(
+            "decisions/wide.md",
+            detailed_decision_md("wide", status="proposed", scope=["dotfiles:sdlc/**"]),
+        )
+        proc = self.why("dotfiles:sdlc/deep/nested/file.py")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("decision:wide (proposed)", proc.stdout)
+        self.assertIn("evidence: none", proc.stdout)
+
+        outside = self.why("dotfiles:other/file.py")
+        self.assertEqual(outside.returncode, 1)
+        self.assertIn("no decision governs", outside.stderr)
+
+    def test_a_single_star_stays_inside_one_directory(self):
+        self.write(
+            "decisions/shallow.md",
+            detailed_decision_md("shallow", status="proposed", scope=["dotfiles:sdlc/*"]),
+        )
+        self.assertEqual(self.why("dotfiles:sdlc/render.py").returncode, 0)
+        self.assertEqual(self.why("dotfiles:sdlc/deep/render.py").returncode, 1)
+
+    def test_the_chain_runs_from_the_matched_record_to_the_head(self):
+        self.write("claims/code.md", "one\n")
+        sha = sdlc_graph.blob_sha(b"one\n")
+        self.write(
+            "decisions/old.md",
+            detailed_decision_md(
+                "old", status="superseded", evidence=[("claims/code.md", sha)]
+            ),
+        )
+        self.write(
+            "decisions/new.md",
+            detailed_decision_md("new", supersedes=("decision:old",)),
+        )
+        proc = self.why("claims/code.md")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("decision:old (superseded)", proc.stdout)
+        self.assertIn("evidence: historical, 1 pinned", proc.stdout)
+        self.assertIn("decision:new (accepted) supersedes decision:old (superseded)", proc.stdout)
+
+    def test_no_match_exits_nonzero_and_says_so(self):
+        self.add_feature()
+        proc = self.why("sdlc/sdlc_graph.py")
+        self.assertEqual(proc.returncode, 1)
+        self.assertIn("no decision governs sdlc/sdlc_graph.py", proc.stderr)
+
+    def test_a_dangling_supersedes_target_is_left_to_check(self):
+        self.write(
+            "decisions/lonely.md",
+            detailed_decision_md(
+                "lonely", status="proposed", supersedes=("decision:absent",), scope=["sdlc/**"]
+            ),
+        )
+        proc = self.why("sdlc/x.py")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertNotIn("supersedes", proc.stdout)
+        self.assertIn("dangling-ref", self.parse()[1][0].code)
+
+
+class DecisionWriteTest(RegistryTest):
+    def run_decision(self, *args):
+        return run_cli(("decision",) + args + ("--dir", self.root), dict(os.environ))
+
+    def path(self, slug):
+        return os.path.join(self.root, "decisions", "%s.md" % slug)
+
+    def read(self, slug):
+        with open(self.path(slug)) as handle:
+            return handle.read()
+
+    def test_new_writes_the_template_as_proposed(self):
+        self.add_feature()
+        proc = self.run_decision("new", "my-call", "--title", "My call")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("created", proc.stdout)
+        text = self.read("my-call")
+        data, _ = sdlc_graph.split_frontmatter(text)
+        self.assertEqual(data["id"], "decision:my-call")
+        self.assertEqual(data["title"], "My call")
+        self.assertEqual(data["status"], "proposed")
+        for heading in ("## Context", "## Decision", "## Consequences", "## Alternatives considered"):
+            self.assertIn(heading, text)
+        # The registry it wrote to is still clean, so `check` agrees with the template.
+        self.assertEqual(self.parse()[1], [])
+
+    def test_new_records_the_feature_and_the_status(self):
+        self.add_feature()
+        proc = self.run_decision(
+            "new", "my-call", "--title", "My call", "--feature", "feature:owned",
+            "--status", "accepted",
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        data, _ = sdlc_graph.split_frontmatter(self.read("my-call"))
+        self.assertEqual(data["feature"], "feature:owned")
+        self.assertEqual(data["status"], "accepted")
+
+    def test_new_refuses_to_overwrite(self):
+        self.add_feature()
+        self.write("decisions/my-call.md", detailed_decision_md("my-call"))
+        proc = self.run_decision("new", "my-call", "--title", "Again")
+        self.assertEqual(proc.returncode, 1)
+        self.assertIn("already exists", proc.stderr)
+        self.assertIn("decision:my-call", self.read("my-call"))
+
+    def test_new_refuses_a_slug_that_is_not_a_slug(self):
+        self.add_feature()
+        proc = self.run_decision("new", "../escape", "--title", "Escape")
+        self.assertEqual(proc.returncode, 1)
+        self.assertIn("must be lowercase", proc.stderr)
+        self.assertFalse(os.path.exists(os.path.join(self.root, "escape.md")))
+
+    def test_accept_rewrites_only_the_status_line(self):
+        self.add_feature()
+        self.write("claims/code.md", "one\n")
+        before = detailed_decision_md(
+            "mine",
+            status="proposed",
+            feature="feature:owned",
+            evidence=[("claims/code.md", sdlc_graph.blob_sha(b"one\n"))],
+        )
+        self.write("decisions/mine.md", before)
+        proc = self.run_decision("accept", "decision:mine")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(self.read("mine"), before.replace('status = "proposed"', 'status = "accepted"'))
+        self.assertEqual(self.parse()[1], [])
+
+    def test_accept_refuses_a_record_that_does_not_parse(self):
+        before = '+++\nid = "decision:mine"\ntitle = "A decision"\nstatus = \n+++\nprose\n'
+        self.write("decisions/mine.md", before)
+        proc = self.run_decision("accept", "mine")
+        self.assertEqual(proc.returncode, 1)
+        self.assertIn("does not parse", proc.stderr)
+        self.assertEqual(self.read("mine"), before)
+
+    def test_accept_refuses_a_status_line_it_cannot_find(self):
+        before = '+++\nid = "decision:mine"\ntitle = "A decision"\n+++\nprose\n'
+        self.write("decisions/mine.md", before)
+        proc = self.run_decision("accept", "mine")
+        self.assertEqual(proc.returncode, 1)
+        self.assertIn("status", proc.stderr)
+        self.assertEqual(self.read("mine"), before)
+
+    def test_accept_refuses_a_file_that_names_another_id(self):
+        before = detailed_decision_md("other", status="proposed")
+        self.write("decisions/mine.md", before)
+        proc = self.run_decision("accept", "mine")
+        self.assertEqual(proc.returncode, 1)
+        self.assertIn("decision:other", proc.stderr)
+        self.assertEqual(self.read("mine"), before)
+
+    def test_accept_refuses_to_revive_a_retired_record(self):
+        before = detailed_decision_md("mine", status="superseded")
+        self.write("decisions/mine.md", before)
+        proc = self.run_decision("accept", "mine")
+        self.assertEqual(proc.returncode, 1)
+        self.assertIn("supersede", proc.stderr)
+        self.assertEqual(self.read("mine"), before)
+
+    def test_supersede_creates_the_replacement_and_retires_the_old(self):
+        self.add_feature()
+        self.write("claims/code.md", "one\n")
+        sha = sdlc_graph.blob_sha(b"one\n")
+        before = detailed_decision_md("old", evidence=[("claims/code.md", sha)])
+        self.write("decisions/old.md", before)
+        proc = self.run_decision("supersede", "decision:old", "replacement", "--title", "Replacement")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(self.read("old"), before.replace('status = "accepted"', 'status = "superseded"'))
+        data, _ = sdlc_graph.split_frontmatter(self.read("replacement"))
+        self.assertEqual(data["id"], "decision:replacement")
+        self.assertEqual(data["title"], "Replacement")
+        self.assertEqual(data["supersedes"], ["decision:old"])
+        self.assertEqual(data["status"], "proposed")
+        self.assertEqual(self.parse()[1], [])
+
+    def test_supersede_refuses_an_existing_slug_before_touching_anything(self):
+        self.write("claims/code.md", "one\n")
+        before = detailed_decision_md(
+            "old", evidence=[("claims/code.md", sdlc_graph.blob_sha(b"one\n"))]
+        )
+        self.write("decisions/old.md", before)
+        self.write("decisions/taken.md", detailed_decision_md("taken", status="proposed"))
+        proc = self.run_decision("supersede", "decision:old", "taken", "--title", "Taken")
+        self.assertEqual(proc.returncode, 1)
+        self.assertIn("already exists", proc.stderr)
+        self.assertEqual(self.read("old"), before)
+        self.assertEqual(self.parse()[1], [])
+
+    def test_supersede_refuses_an_unknown_old_id(self):
+        self.add_feature()
+        proc = self.run_decision("supersede", "decision:absent", "replacement", "--title", "Replacement")
+        self.assertEqual(proc.returncode, 1)
+        self.assertIn("decision:absent", proc.stderr)
+        self.assertFalse(os.path.exists(self.path("replacement")))
 
 
 if __name__ == "__main__":

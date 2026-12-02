@@ -161,6 +161,31 @@ def sources(root):
     return [(kind, path) for kind, path in found if os.path.isfile(path)]
 
 
+def scopes(root):
+    """Decision id -> the `repo:glob` scope entries it declares.
+
+    Scope is blast-radius metadata for `why`, never a gate, so it is not part of
+    the node model: the graph reports nodes and edges, and this reads the field
+    a human asked about. A file whose scope does not parse contributes nothing
+    here; `check` already reported that as bad-frontmatter.
+    """
+    declared = {}
+    for kind, source in sources(root):
+        if kind != DECISION:
+            continue
+        try:
+            with open(source, encoding="utf-8") as handle:
+                data, _ = split_frontmatter(handle.read())
+        except (OSError, UnicodeDecodeError, FrontmatterError):
+            continue
+        if not _text(data.get("id")):
+            continue
+        globs = data.get("scope", [])
+        if _scope_problem(globs) is None:
+            declared[data["id"]] = tuple(globs)
+    return declared
+
+
 def _text(value):
     return isinstance(value, str) and bool(value.strip())
 
@@ -168,6 +193,56 @@ def _text(value):
 def _strings(value):
     """A usable list of id references; anything else yields nothing."""
     return [item for item in value if _text(item)] if isinstance(value, list) else []
+
+
+def _scope_problem(value):
+    """Why a `scope` value is unusable, or None; §4.1 makes it a list of globs."""
+    if not isinstance(value, list):
+        return "scope must be a list of `repo:glob` strings"
+    for index, entry in enumerate(value):
+        if not _text(entry):
+            return "scope[%d] must be a non-empty string" % index
+    return None
+
+
+def _glob_matches(pattern, path):
+    """Whether `path` matches a scope glob, where `**` crosses a slash and `*` does not.
+
+    Scope names a blast radius, so a single star stays inside one directory:
+    `sdlc/*` is the files directly under `sdlc/`, `sdlc/**` is the subtree.
+    """
+    out = []
+    index = 0
+    while index < len(pattern):
+        if pattern.startswith("**/", index):
+            # Zero directories too: `sdlc/**/x.py` names `sdlc/x.py`.
+            out.append("(?:.*/)?")
+            index += 3
+        elif pattern.startswith("**", index):
+            out.append(".*")
+            index += 2
+        elif pattern[index] == "*":
+            out.append("[^/]*")
+            index += 1
+        elif pattern[index] == "?":
+            out.append("[^/]")
+            index += 1
+        else:
+            out.append(re.escape(pattern[index]))
+            index += 1
+    return re.fullmatch("".join(out), path) is not None
+
+
+def scope_matches(scope, repo, path):
+    """Whether one `repo:glob` entry names `repo` and `path`.
+
+    A bare glob with no colon is registry-relative, which is how a decision
+    about the registry itself states its blast radius.
+    """
+    scope_repo, separator, glob = scope.partition(":")
+    if not separator or not glob:
+        scope_repo, glob = None, scope
+    return scope_repo == repo and _glob_matches(glob, path)
 
 
 def _artifact_id(repo, path):
@@ -245,6 +320,10 @@ def _node(kind, data, path):
         fatal.append("invariants must be a table of id = sha")
     if kind == DECISION and "evidence" in data and not isinstance(data.get("evidence"), list):
         fatal.append("evidence must be a list of tables")
+    if kind == DECISION and "scope" in data:
+        problem = _scope_problem(data["scope"])
+        if problem:
+            fatal.append(problem)
     problems = [("bad-frontmatter", message) for message in fatal]
     if kind == "task" and isinstance(data.get("blocked_by"), list):
         problems.extend(
@@ -518,6 +597,76 @@ def transitive_blockers(graph, node_id):
     with derived(graph) as conn:
         rows = conn.execute(_closure(BLOCKED_BY) + " WHERE start = ?", (node_id,)).fetchall()
     return tuple(sorted({node for _, node in rows}))
+
+
+def view(graph, what):
+    """The subgraph `graph --what` renders: `work` drops decisions, `decisions` drops work.
+
+    An edge survives only with both ends in the view, so a `decided_by` edge
+    leaves the decisions view with the feature it names instead of dangling.
+    """
+    if what == "all":
+        return graph
+    kinds = (DECISION, ARTIFACT) if what == "decisions" else ("feature", "task", "invariant")
+    nodes = {node_id: node for node_id, node in graph.nodes.items() if node.kind in kinds}
+    edges = tuple(edge for edge in graph.edges if edge.src in nodes and edge.dst in nodes)
+    return Graph(graph.root, nodes, edges)
+
+
+def evidence_state(node, edges):
+    """`current`, `stale`, `unknown`, or `historical` for a decision's evidence edges.
+
+    Derived and never written (§4.3): a retired record is history whatever its
+    pins say, and a pin neither side could read is unknown, not current.
+    """
+    if node.status not in ACTIVE_DECISION_STATUSES:
+        return "historical"
+    if any(edge.actual is None for edge in edges):
+        return "unknown"
+    if any(edge.actual != edge.expect for edge in edges):
+        return "stale"
+    return "current"
+
+
+def supersession_chain(graph, node_id):
+    """Every `supersedes` edge in `node_id`'s lineage, as (newer, older) pairs.
+
+    Both directions are walked: a record that replaced this one is the current
+    head of the chain, and a reader who asked about the old record needs it.
+    """
+    older, newer = {}, {}
+    for edge in graph.edges:
+        if edge.kind != SUPERSEDES:
+            continue
+        # A target outside the graph is `check`'s dangling-ref finding; `why`
+        # cannot print a status for a record that does not exist.
+        if edge.src in graph.nodes and edge.dst in graph.nodes:
+            older.setdefault(edge.src, set()).add(edge.dst)
+            newer.setdefault(edge.dst, set()).add(edge.src)
+    lineage = {node_id}
+    frontier = [node_id]
+    while frontier:
+        current = frontier.pop()
+        for neighbour in older.get(current, set()) | newer.get(current, set()):
+            if neighbour not in lineage:
+                lineage.add(neighbour)
+                frontier.append(neighbour)
+    return tuple(
+        sorted((src, dst) for src in lineage for dst in older.get(src, set()))
+    )
+
+
+def governing_decisions(graph, declared, repo, path):
+    """The decisions that name `repo`+`path`, by evidence pin or by scope glob, sorted."""
+    artifact = _artifact_id(repo, path)
+    pinned = {edge.src for edge in graph.edges if edge.kind == EVIDENCE and edge.dst == artifact}
+    globbed = {
+        decision
+        for decision, globs in declared.items()
+        if decision in graph.nodes
+        and any(scope_matches(scope, repo, path) for scope in globs)
+    }
+    return tuple(sorted(pinned | globbed))
 
 
 def _cycle_findings(conn, graph, kind):
