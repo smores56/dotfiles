@@ -11,8 +11,8 @@ local DEFAULT_THRESHOLD = 0.5
 
 local threshold = DEFAULT_THRESHOLD
 
-local function maybe_compact()
-  local s, err = maki.session.read()
+local function maybe_compact(session)
+  local s, err = maki.session.read(session and { session = session } or nil)
   if not s then
     maki.log.warn("auto_compact: read: " .. tostring(err))
     return
@@ -35,9 +35,14 @@ end
 maki.api.create_autocmd({ "TurnEnd", "TurnError" }, {
   callback = function(ev)
     if ev.data.reason == "dropped" then return end
+    -- Name the session that just ran: reading the focused one would compact a
+    -- background chat when a foreground turn ends, and skip the reverse.
+    local session = ev.data.session_id
     -- The status flips to idle just after the turn ends; read it late enough
     -- that the snapshot is the resting one.
-    maki.defer_fn(maybe_compact, 250)
+    maki.defer_fn(function()
+      maybe_compact(session)
+    end, 250)
   end,
 })
 
