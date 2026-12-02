@@ -86,7 +86,7 @@ if orchestrator_session and orchestrator_session ~= "" then
         -- The tab rename is this module's own doing, and the title changes
         -- after a turn ends, so reporting it would wake the session for itself.
         drop = function(line)
-          return line:find("^tab %d+ renamed: " .. SUSHI .. ": ") ~= nil
+          return line:find("^tab %d+ renamed: 🍣: ") ~= nil
         end,
       })
       if not wok then maki.log.warn("orchestrator: watch: " .. tostring(werr)) end
