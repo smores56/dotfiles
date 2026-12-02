@@ -94,6 +94,8 @@ stage_plugins() {
         printf '# fixture: the pinned clone ships plugin code here\n' \
             >"$home/.local/share/fish-plugins/$plugin/conf.d/fixture.fish"
     done
+    printf 'function _pure_prompt_git; echo FIXTURE; end\n' \
+        >"$home/.local/share/fish-plugins/pure/functions/_pure_prompt_git.fish"
 }
 
 # smoreswork's shell: pyenv, nvm and the mise shims in the employer's shapes,
@@ -230,6 +232,15 @@ assert_no_fish_noise() {
     use_home personal-home
     run --separate-stderr fc_ 'echo $PATH[1] $PAGER $EDITOR'
     assert_output "$h/.local/bin bat hx"
+    assert_no_fish_noise
+}
+
+# async-prompt runs each configured prompt function in a non-interactive fish,
+# so the plugin's functions/ directory must be on fish_function_path there too.
+@test "non-interactive fish autoloads a plugin prompt function" {
+    use_home personal-home
+    run --separate-stderr fc_ '_pure_prompt_git'
+    assert_output FIXTURE
     assert_no_fish_noise
 }
 

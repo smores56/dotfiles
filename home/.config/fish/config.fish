@@ -1,3 +1,10 @@
+# async-prompt runs each prompt function in a non-interactive fish, so the
+# plugins' functions must autoload there too; only their conf.d is interactive.
+for plugin in ~/.local/share/fish-plugins/{pure,async-prompt,done}
+    test -d $plugin/functions
+    and set fish_function_path $fish_function_path[1] $plugin/functions $fish_function_path[2..]
+end
+
 # Interactive fish. The environment came from conf.d/00-env.fish and the
 # abbreviations from the rest of conf.d, which fish reads before this file.
 status is-interactive; or return
@@ -12,8 +19,6 @@ set -g __done_exclude '^(hx|lazygit|yazi|zellij|maki|claude|bat)\b' '^git (?!pus
 # Pinned clones from mise.toml [bootstrap.repos], in load order: async-prompt
 # wraps pure's prompt functions, so pure comes first. No plugin manager.
 for plugin in ~/.local/share/fish-plugins/{pure,async-prompt,done}
-    test -d $plugin/functions
-    and set fish_function_path $fish_function_path[1] $plugin/functions $fish_function_path[2..]
     for f in $plugin/conf.d/*.fish
         source $f
     end
