@@ -129,13 +129,11 @@ PY
 
 # The config's section filters name this repo, the fixed keymap snippets are
 # POSIX, and update notices would paint over the dashboard, so the wrapper
-# decides all four instead of inheriting a work environment's.
-@test "the registry, transport, shell and update notices are pinned" {
+# decides all three instead of inheriting a work environment's.
+@test "the registry, shell and update notices are pinned" {
     run gh_sdlc
     assert_success
     run grep -F -- 'SDLC_REPO=smores56/sdlc' "$state/dash-env"
-    assert_success
-    run grep -F -- 'SDLC_TRANSPORT=gh' "$state/dash-env"
     assert_success
     run grep -F -- 'SHELL=/bin/sh' "$state/dash-env"
     assert_success
@@ -213,10 +211,9 @@ PY
     assert_equal "$(yq '[.issuesSections[] | select(.filters | contains("label:status:needs-reapproval"))] | length' "$config" 2>/dev/null)" 1
 }
 
-# --- act dispatcher: type and state guards, confirmations, exit codes ---------
+# --- act dispatcher: routing, confirmations, exit codes -----------------------
 
 @test "act routes every feature verb without the dashboard config" {
-    meta 824 "OPEN type:feature status:approved"
     rm "$h/.config/sdlc/gh-dash.yml"
     for verb in status next review approve; do
         clear_calls
@@ -226,8 +223,6 @@ PY
         # No tty here, so the action must not print the wait prompt.
         refute_output --partial 'Press Enter'
     done
-    # The guard reads the labels of the pinned registry, not of the row's repo.
-    run grep -F -- 'issue view 824 --repo smores56/sdlc --json labels,state' "$state/calls"
     assert_success
 }
 
@@ -293,50 +288,11 @@ PY
     assert_stderr --partial 'expected an issue number'
 }
 
-@test "a feature verb refuses a task and a task verb refuses a feature" {
-    meta 831 "OPEN status:todo"
-    clear_calls
-    run --separate-stderr gh_sdlc act status 831 smores56/sdlc
-    assert_failure
-    assert_stderr --partial 'not a feature'
-    assert_equal "$(sdlc_calls)" ""
-    meta 824 "OPEN type:feature status:approved"
-    run --separate-stderr gh_sdlc act start 824 smores56/sdlc
-    assert_failure
-    assert_stderr --partial 'not a task'
-    assert_equal "$(sdlc_calls)" ""
-}
-
-@test "a closed issue is refused" {
-    meta 900 "CLOSED type:feature status:done"
-    run --separate-stderr gh_sdlc act status 900 smores56/sdlc
-    assert_failure
-    assert_stderr --partial 'CLOSED'
-}
-
-@test "an unlabeled issue is not a task" {
-    meta 999 "OPEN enhancement"
-    run --separate-stderr gh_sdlc act start 999 smores56/sdlc
-    assert_failure
-    assert_stderr --partial 'status:'
-}
-
 @test "an unknown verb is refused" {
     meta 824 "OPEN type:feature status:approved"
     run --separate-stderr gh_sdlc act explode 824 smores56/sdlc
     assert_failure
     assert_stderr --partial 'unknown action: explode'
-}
-
-@test "missing or empty issue metadata fails" {
-    rm -f "$state/issue-824"
-    run --separate-stderr gh_sdlc act status 824 smores56/sdlc
-    assert_failure
-    assert_stderr --partial 'cannot read #824'
-    : >"$state/issue-824"
-    run --separate-stderr gh_sdlc act status 824 smores56/sdlc
-    assert_failure
-    assert_stderr --partial 'cannot read #824'
 }
 
 @test "the action's exit code propagates" {

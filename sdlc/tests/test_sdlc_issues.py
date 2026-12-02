@@ -1089,3 +1089,25 @@ class EntryPointTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TransitionRefusalTest(GhTest):
+    """The refusals the gh-dash keymap used to own live with the CLI."""
+
+    def test_a_task_verb_refuses_a_feature(self):
+        self.serve_issue(issue(5, "A feature", labels=["type:feature", "status:approved"]))
+        out = self.run_cli("task", "start", "5")
+        self.assertNotEqual(out.returncode, 0)
+        self.assertIn("not a task", out.stderr)
+
+    def test_a_feature_verb_refuses_a_task(self):
+        self.serve_issue(issue(6, "A task", labels=["status:todo"]))
+        out = self.run_cli("cancel", "6")
+        self.assertNotEqual(out.returncode, 0)
+        self.assertIn("not a feature", out.stderr)
+
+    def test_a_closed_issue_is_refused(self):
+        self.serve_issue(issue(7, "Done task", labels=["status:done"], state="CLOSED"))
+        out = self.run_cli("task", "start", "7")
+        self.assertNotEqual(out.returncode, 0)
+        self.assertIn("CLOSED", out.stderr)

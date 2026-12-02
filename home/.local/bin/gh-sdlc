@@ -2,9 +2,8 @@
 # gh sdlc: gh-dash configured for the sdlc registry.
 #
 # The config's section filters name this repo, so the wrapper pins the same
-# registry and the gh transport instead of inheriting a work environment's
-# SDLC_REPO/SDLC_TRANSPORT. SHELL=/bin/sh makes the fixed keymap snippets POSIX
-# regardless of the login shell.
+# registry instead of inheriting a work environment's SDLC_REPO. SHELL=/bin/sh
+# makes the fixed keymap snippets POSIX regardless of the login shell.
 set -eu
 
 die() { printf 'gh sdlc: %s\n' "$*" >&2; exit 1; }
@@ -18,10 +17,9 @@ confirm() {
     esac
 }
 
-# The keymap's verbs. The CLI does not check terminal state, and its task
-# transitions do not check that the issue is a task, so this is the one place
-# that refuses a closed issue or the wrong type. It also refuses a row from
-# another repo, because gh-dash can show one.
+# The keymap's verbs. The CLI refuses a closed issue or the wrong type; this
+# refuses an unknown verb, and a row from another repo, because gh-dash can
+# show one.
 act() {
     verb=${1:-}
     number=${2:-}
@@ -36,24 +34,6 @@ act() {
     [ "$repo" = "$SDLC_REPO" ] \
         || die "refusing #$number from ${repo:-an unknown repo}: expected $SDLC_REPO"
 
-    meta=$(gh issue view "$number" --repo "$SDLC_REPO" --json labels,state \
-        --jq '[.state, (.labels[].name)] | join(" ")') || die "cannot read #$number"
-    [ -n "$meta" ] || die "cannot read #$number"
-    state=${meta%% *}
-    labels=" ${meta#* } "
-    is_feature=false
-    case $labels in *" type:feature "*) is_feature=true ;; esac
-    has_status=false
-    case $labels in *" status:"*) has_status=true ;; esac
-
-    [ "$state" = OPEN ] || die "#$number is $state; only open issues can be acted on"
-    case $verb in
-        status|next|review|approve|complete|cancel)
-            [ "$is_feature" = true ] || die "#$number is not a feature (no type:feature label)" ;;
-        start|finish|abandon)
-            [ "$is_feature" = false ] && [ "$has_status" = true ] \
-                || die "#$number is not a task (needs a status:* label and no type:feature)" ;;
-    esac
     case $verb in
         complete|cancel|finish|abandon)
             confirm "$verb #$number" || { printf 'gh sdlc: not %s\n' "$verb" >&2; exit 0; } ;;
@@ -81,10 +61,9 @@ act() {
 }
 
 SDLC_REPO=smores56/sdlc
-SDLC_TRANSPORT=gh
 GH_NO_UPDATE_NOTIFIER=1
 SHELL=/bin/sh
-export SDLC_REPO SDLC_TRANSPORT GH_NO_UPDATE_NOTIFIER SHELL
+export SDLC_REPO GH_NO_UPDATE_NOTIFIER SHELL
 
 command -v gh >/dev/null 2>&1 || {
     printf 'gh sdlc: gh is not on PATH\n' >&2

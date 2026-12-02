@@ -11,18 +11,12 @@ import hashlib
 import json
 import os
 import re
-import shlex
 import shutil
 import subprocess
 import sys
-import tempfile
-import urllib.error
-import urllib.parse
-import urllib.request
 from collections import namedtuple
 
 DEFAULT_REPO = "smores56/sdlc"
-BROKER_PATH = "/github-sdlc"
 PAGE_SIZE = 100
 HASH_RE = re.compile(r"(?m)^[ \t]*Approved design sha256:([0-9a-f]{64})[ \t]*$")
 TERMINAL = ("done", "canceled")
@@ -107,7 +101,7 @@ def gh_json(*args, input=None, error=None):
 
 
 def fetch_issue(repo, number, fields=FEATURE_FIELDS):
-    return transport().view_issue(repo, number, fields)
+    return GH.view_issue(repo, number, fields)
 
 
 def split_repo(repo, what="registry repo"):
@@ -187,251 +181,8 @@ class GhTransport:
 
 
 
-def broker_base():
-    url = (os.environ.get("BROKER_URL") or "").strip()
-    if not url:
-        raise CliError(
-            "SDLC_TRANSPORT=broker needs BROKER_URL (e.g. http://broker:8080)"
-        )
-    return url.rstrip("/")
 
-
-class BrokerTransport:
-    """GitHub's REST API through the broker's path proxy.
-
-    The broker injects the GitHub App bearer, so the client must never send an
-    Authorization header: it would shadow the app's.
-    """
-
-    name = "broker"
-    timeout = 60
-
-    def __init__(self, base):
-        self.base = base
-
-    def call(self, method, path, body=None, query=None):
-        url = self.base + path
-        if query:
-            url += "?" + urllib.parse.urlencode(query)
-        data = json.dumps(body).encode("utf-8") if body is not None else None
-        headers = {"Accept": "application/vnd.github+json"}
-        if data is not None:
-            headers["Content-Type"] = "application/json"
-        request = urllib.request.Request(url, data=data, headers=headers, method=method)
-        try:
-            with urllib.request.urlopen(request, timeout=self.timeout) as response:
-                return response.read().decode("utf-8")
-        except urllib.error.HTTPError as exc:
-            raise CliError(
-                "broker %s %s failed: HTTP %d: %s"
-                % (method, path, exc.code, http_error_detail(exc))
-            )
-        except urllib.error.URLError as exc:
-            raise CliError("broker %s %s failed: %s" % (method, path, exc.reason))
-        except OSError as exc:
-            raise CliError("broker %s %s failed: %s" % (method, path, exc))
-
-    def json_call(self, method, path, body=None, query=None):
-        raw = self.call(method, path, body=body, query=query)
-        try:
-            return json.loads(raw) if raw.strip() else None
-        except ValueError:
-            raise CliError("broker %s %s returned invalid JSON" % (method, path))
-
-    def list_issues(self, repo, state="open", limit=500):
-        path = repo_path(repo, "/issues")
-        issues = []
-        page = 1
-        while len(issues) < limit:
-            batch = self.json_call(
-                "GET", path, query={"state": state, "per_page": PAGE_SIZE, "page": page}
-            ) or []
-            # gh's issue commands hide pull requests; REST lists them together.
-            batch = [item for item in batch if "pull_request" not in item]
-            issues.extend(batch)
-            if len(batch) < PAGE_SIZE:
-                break
-            page += 1
-        return [self.hydrate(repo, item) for item in issues[:limit]]
-
-    def hydrate(self, repo, data):
-        """REST lists carry no comments or sub-issues; only features need them.
-
-        Blockers are skipped: no list consumer reads them, and `sub_tasks`
-        refetches when it needs the real graph.
-        """
-        issue = rest_issue(data)
-        if "type:feature" in labels_of(issue):
-            number = issue["number"]
-            issue["comments"] = self.comments(repo, number)
-            tasks = self.sub_issues(repo, number, with_blockers=False)
-            issue["subIssues"] = {"nodes": tasks, "totalCount": len(tasks)}
-        return issue
-
-    def view_issue(self, repo, number, fields=FEATURE_FIELDS):
-        wanted = {name.strip() for name in fields.split(",") if name.strip()}
-        number = int(number)
-        issue = rest_issue(self.json_call("GET", repo_path(repo, "/issues/%d" % number)))
-        if "comments" in wanted:
-            issue["comments"] = self.comments(repo, number)
-        if "subIssues" in wanted:
-            tasks = self.sub_issues(repo, number)
-            issue["subIssues"] = {"nodes": tasks, "totalCount": len(tasks)}
-        if "blockedBy" in wanted:
-            issue["blockedBy"] = {"nodes": self.blocked_by(repo, number)}
-        return issue
-
-    def comments(self, repo, number):
-        rows = self.json_call("GET", repo_path(repo, "/issues/%d/comments" % number)) or []
-        return [
-            {
-                "author": {"login": (row.get("user") or {}).get("login") or "-"},
-                "body": row.get("body") or "",
-                "createdAt": row.get("created_at") or "",
-            }
-            for row in rows
-        ]
-
-    def sub_issues(self, repo, number, with_blockers=True):
-        rows = self.json_call("GET", repo_path(repo, "/issues/%d/sub_issues" % number)) or []
-        tasks = []
-        for row in rows:
-            task = rest_issue(row)
-            if with_blockers:
-                # REST has no bulk dependencies view: one call per task.
-                task["blockedBy"] = {"nodes": self.blocked_by(repo, task["number"])}
-            tasks.append(task)
-        return tasks
-
-    def blocked_by(self, repo, number):
-        rows = self.json_call(
-            "GET", repo_path(repo, "/issues/%d/dependencies/blocked_by" % number)
-        ) or []
-        return [
-            {
-                "number": row["number"],
-                "title": row.get("title") or "",
-                "state": (row.get("state") or "").upper(),
-            }
-            for row in rows
-        ]
-
-    def feature_graph(self, repo, number):
-        owner, name = split_repo(repo)
-        payload = self.json_call(
-            "POST",
-            "/graphql",
-            body={
-                "query": FEATURE_GRAPH_QUERY,
-                "variables": {"owner": owner, "name": name, "number": int(number)},
-            },
-        )
-        return feature_graph_issue(payload, repo, number)
-
-    def edit_labels(self, repo, number, add=(), remove=()):
-        if add:
-            self.json_call(
-                "POST",
-                repo_path(repo, "/issues/%d/labels" % int(number)),
-                body={"labels": list(add)},
-            )
-        for name in remove:
-            self.json_call(
-                "DELETE", repo_path(repo, "/issues/%d/labels/%s" % (int(number), path_quote(name)))
-            )
-
-    def close_issue(self, repo, number):
-        self.json_call(
-            "PATCH", repo_path(repo, "/issues/%d" % int(number)), body={"state": "closed"}
-        )
-
-    def edit_task(self, repo, number, title=None, add_blocked_by=(), remove_blocked_by=()):
-        number = int(number)
-        if title is not None:
-            self.json_call(
-                "PATCH", repo_path(repo, "/issues/%d" % number), body={"title": title}
-            )
-        for blocker in add_blocked_by:
-            self.json_call(
-                "POST",
-                repo_path(repo, "/issues/%d/dependencies/blocked_by" % number),
-                body={"issue_id": self.issue_id(repo, blocker)},
-            )
-        for blocker in remove_blocked_by:
-            self.json_call(
-                "DELETE",
-                repo_path(
-                    repo,
-                    "/issues/%d/dependencies/blocked_by/%d"
-                    % (number, self.issue_id(repo, blocker)),
-                ),
-            )
-
-    def create_issue(self, repo, title, body, labels=(), parent=None, blocked_by=()):
-        created = self.json_call(
-            "POST",
-            repo_path(repo, "/issues"),
-            body={"title": title, "body": body, "labels": list(labels)},
-        ) or {}
-        if "number" not in created:
-            raise CliError("broker POST /repos/%s/issues returned no issue number" % repo)
-        number = int(created["number"])
-        if parent is not None:
-            # REST sub-issues take the parent's issue *id*, not its number.
-            if "id" not in created:
-                raise CliError("broker POST /repos/%s/issues returned no issue id" % repo)
-            self.json_call(
-                "POST",
-                repo_path(repo, "/issues/%d/sub_issues" % int(parent)),
-                body={"sub_issue_id": int(created["id"])},
-            )
-        for blocker in blocked_by:
-            self.json_call(
-                "POST",
-                repo_path(repo, "/issues/%d/dependencies/blocked_by" % number),
-                body={"issue_id": self.issue_id(repo, blocker)},
-            )
-        url = created.get("html_url") or ""
-        if not url:
-            raise CliError("broker POST /repos/%s/issues returned no issue URL" % repo)
-        # Mirror `gh issue create`, which prints only the URL.
-        return url + "\n"
-
-    def issue_id(self, repo, number):
-        issue = self.json_call("GET", repo_path(repo, "/issues/%d" % int(number))) or {}
-        if "id" not in issue:
-            raise CliError("issue #%s not found in %s" % (number, repo))
-        return int(issue["id"])
-
-    def comment(self, repo, number, body=None, editor=False, body_file=False):
-        if editor:
-            body = edit_message()
-            if not body:
-                return ""
-        posted = self.json_call(
-            "POST",
-            repo_path(repo, "/issues/%d/comments" % int(number)),
-            body={"body": body},
-        ) or {}
-        return posted.get("html_url") or ""
-
-
-
-def transport(broker_path=BROKER_PATH):
-    name = os.environ.get("SDLC_TRANSPORT") or "gh"
-    if name == "gh":
-        return GhTransport()
-    if name == "broker":
-        return BrokerTransport(broker_base() + broker_path)
-    raise CliError(
-        "SDLC_TRANSPORT=%r is not a transport; expected 'gh' or 'broker'" % name
-    )
-
-
-
-
-def path_quote(value):
-    return urllib.parse.quote(str(value), safe="")
+GH = GhTransport()
 
 
 def repo_path(repo, suffix=""):
@@ -606,7 +357,7 @@ def comment_date(comment):
 
 
 def feature_issues(repo, all_states=False):
-    issues = transport().list_issues(
+    issues = GH.list_issues(
         repo, state="all" if all_states else "open", limit=500
     )
     features = []
@@ -902,7 +653,7 @@ def cmd_show(args):
 
 def cmd_status(args):
     repo = registry_repo()
-    feature = transport().feature_graph(repo, resolve_number(repo, args.feature))
+    feature = GH.feature_graph(repo, resolve_number(repo, args.feature))
     approval = approval_state(feature)
     tasks = sub_tasks(repo, feature)
     open_count, ready_count, blocked_count = task_counts(tasks)
@@ -943,7 +694,7 @@ def cmd_next(args):
         if not features:
             raise CliError("no active features in %s" % repo)
         number = features[0]["number"]
-    feature = transport().feature_graph(repo, number)
+    feature = GH.feature_graph(repo, number)
     approval = approval_state(feature)
     if approval.state == "stale":
         raise CliError(
@@ -988,6 +739,8 @@ def cmd_approve(args):
     feature = next_feature(repo, args.feature)
     if "type:feature" not in labels_of(feature):
         raise CliError("#%d is not a feature (missing type:feature); refusing to approve" % feature["number"])
+    if feature.get("state") != "OPEN":
+        raise CliError("#%d is %s; only open issues can be approved" % (feature["number"], feature.get("state")))
     digest = design_hash(feature.get("body"))
     if digest is None:
         raise CliError("#%d has no '## Design' section; refusing to approve" % feature["number"])
@@ -997,7 +750,7 @@ def cmd_approve(args):
     if not args.yes and not confirm(prompt):
         raise CliError("not approved")
     remove = ["status:needs-reapproval"] if "status:needs-reapproval" in labels_of(feature) else []
-    backend = transport()
+    backend = GH
     backend.edit_labels(repo, feature["number"], add=["status:approved"], remove=remove)
     backend.comment(repo, feature["number"], body="Approved design sha256:%s" % digest)
     print("approved #%d sha256:%s" % (feature["number"], digest))
@@ -1015,7 +768,7 @@ def cmd_new(args):
     name = split_repo(args.repo, "--repo")[1]
     title = args.title or args.slug.replace("-", " ")
     body = "## Design\n\nPending.\n\n## Plan\n\n- [ ] T1: Scope the design\n"
-    output = transport().create_issue(
+    output = GH.create_issue(
         registry_repo(),
         title,
         body,
@@ -1070,7 +823,7 @@ def cmd_task_add(args):
     repo = registry_repo()
     feature = resolve_feature(repo, args.feature)
     blocked = resolve_needs(repo, feature, args.needs)
-    output = transport().create_issue(
+    output = GH.create_issue(
         repo,
         args.title,
         "Part of #%d." % feature["number"],
@@ -1106,7 +859,7 @@ def cmd_task_edit(args):
                 "refusing a cycle: #%d already depends on #%d (%s)"
                 % (blocker, number, " -> ".join("#%d" % step for step in path))
             )
-    transport().edit_task(
+    GH.edit_task(
         repo, number, title=args.title, add_blocked_by=add, remove_blocked_by=remove
     )
     changes = ["blocked_by=%s" % desired]
@@ -1122,14 +875,26 @@ TASK_TRANSITIONS = {
 }
 
 
-def set_status(repo, number, add, remove, close):
+def set_status(repo, number, add, remove, close, kind):
     issue = fetch_issue(repo, number, NODE_FIELDS)
     labels = labels_of(issue)
-    transport().edit_labels(
+    if issue.get("state") != "OPEN":
+        raise CliError(
+            "#%d is %s; only open issues can be acted on" % (number, issue.get("state"))
+        )
+    is_feature = "type:feature" in labels
+    has_status = any(name.startswith("status:") for name in labels)
+    if kind == "feature" and not is_feature:
+        raise CliError("#%d is not a feature (no type:feature label)" % number)
+    if kind == "task" and (is_feature or not has_status):
+        raise CliError(
+            "#%d is not a task (needs a status:* label and no type:feature)" % number
+        )
+    GH.edit_labels(
         repo, number, add=[add], remove=[name for name in remove if name in labels]
     )
     if close:
-        transport().close_issue(repo, number)
+        GH.close_issue(repo, number)
 
 
 def cmd_task_transition(action):
@@ -1138,7 +903,9 @@ def cmd_task_transition(action):
         if not str(args.issue).isdigit():
             raise CliError("task %s takes an issue number, got %r" % (action, args.issue))
         add, remove = TASK_TRANSITIONS[action]
-        set_status(repo, int(args.issue), add, remove, close=action in ("done", "cancel"))
+        set_status(
+            repo, int(args.issue), add, remove, close=action in ("done", "cancel"), kind="task"
+        )
         print("#%s %s" % (args.issue, add))
 
     return run
@@ -1148,7 +915,7 @@ def cmd_feature_transition(terminal):
     def run(args):
         repo = registry_repo()
         if terminal == "done":
-            feature = transport().feature_graph(repo, resolve_number(repo, args.feature))
+            feature = GH.feature_graph(repo, resolve_number(repo, args.feature))
             open_tasks = [task for task in sub_tasks(repo, feature) if task.get("state") != "CLOSED"]
             if open_tasks:
                 raise CliError(
@@ -1163,7 +930,7 @@ def cmd_feature_transition(terminal):
             feature = resolve_feature(repo, args.feature)
         add = "status:%s" % terminal
         remove = tuple("status:%s" % name for name in ("todo", "in-progress", "done", "canceled") if name != terminal)
-        set_status(repo, feature["number"], add, remove, close=True)
+        set_status(repo, feature["number"], add, remove, close=True, kind="feature")
         print("#%d %s" % (feature["number"], add))
 
     return run
@@ -1215,7 +982,7 @@ def cmd_review(args):
     if args.dry_run:
         print(comment, end="")
         return
-    url = transport().comment(repo, feature["number"], body=comment, body_file=True)
+    url = GH.comment(repo, feature["number"], body=comment, body_file=True)
     print("posted review notes to #%d %s" % (feature["number"], url.strip()))
     print("tell the agent: read #%d" % feature["number"])
 
@@ -1223,7 +990,7 @@ def cmd_review(args):
 def cmd_comment(args):
     repo = registry_repo()
     feature = resolve_feature(repo, args.feature)
-    transport().comment(repo, feature["number"], editor=True)
+    GH.comment(repo, feature["number"], editor=True)
 
 
 def cmd_pick(args):

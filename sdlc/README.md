@@ -78,8 +78,8 @@ Keys on a selected issue:
 | `d` | `sdlc task done` (confirms) |
 | `ctrl+x` | `sdlc task cancel` (confirms) |
 
-The wrapper pins `SDLC_REPO=smores56/sdlc` and `SDLC_TRANSPORT=gh`; a second
-registry needs its own config and wrapper. Every key passes the row's repo, so a
+The wrapper pins `SDLC_REPO=smores56/sdlc`; a second registry needs its own
+config and wrapper. Every key passes the row's repo, so a
 row from another repo is refused. `--config` makes gh-dash read only this file;
 the global gh-dash config does not apply. The custom `x` replaces gh-dash's
 close; `t` remains smart filtering. `s` cycles gh-dash's views; only the
@@ -88,34 +88,6 @@ Closed section is browse-only: the verbs refuse closed issues. Press `R` to
 refresh every section after an action.
 
 [gh-dash]: https://github.com/dlvhdr/gh-dash
-
-## Transports
-
-`SDLC_TRANSPORT` picks the backend:
-
-- `gh` (default): shells out to `gh`, which owns the credential.
-- `broker`: plain HTTP to `${BROKER_URL}/github-sdlc/<api.github.com path>`, a
-  proxy that injects the GitHub App bearer. The client never sends an
-  `Authorization` header.
-
-REST issue reads carry no comments, sub-issues or blockers, so the broker
-transport fetches those from their own endpoints, and sub-issue and dependency
-writes resolve issue numbers to database ids first. `status`, `next` and
-`complete` use one GraphQL call because `blockedBy` has no bulk REST read.
-
-## Agents
-
-Agents hold no GitHub credential: they clone through the broker's git proxy
-and run the CLI from the checkout.
-
-```sh
-git clone "$BROKER_URL/github-sdlc-git/smores56/dotfiles.git"
-SDLC_TRANSPORT=broker ./dotfiles/sdlc/sdlc_issues.py list
-```
-
-The broker enforces no approval predicate, so the rule lives with the human
-and the `sdlc` skill: agents never run `sdlc approve` (or pass `--yes`) unless
-the user explicitly says to approve.
 
 ## Tests
 
