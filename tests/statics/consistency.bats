@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
-# Cross-file consistency: the checkout root, the clean-bare clone, the git get
-# instructions, the SDLC registries, and the ssh agent forwarding.
+# Cross-file consistency: the checkout root, the clean-bare clone, the shared
+# agent rules, the SDLC registries, and the ssh agent forwarding.
 load ../helpers
 
 @test "the checkout root matches in repos_root, bootstrap, and the link script" {
@@ -19,11 +19,7 @@ load ../helpers
     assert_success
 }
 
-@test "the agent docs tell agents to clone with git get" {
-    # CLAUDE.md imports the shared rules instead of copying them, so the rule is
-    # asserted once, against the file both agents read.
-    run grep -qF '`git get <owner/repo>`' "$dotfiles_root/home/.config/maki/AGENTS.md"
-    assert_success
+@test "CLAUDE.md imports the shared rules instead of copying them" {
     run grep -qxF '@~/.config/maki/AGENTS.md' "$dotfiles_root/home/.claude/CLAUDE.md"
     assert_success
 }

@@ -42,23 +42,6 @@ shell_files() {
         done
 }
 
-# Each root mise config pairs with mise.<env>.lock, the base one with
-# mise.lock; an unlocked tool cannot install.
-lock_pairs() {
-    python3 - "$dotfiles_root" <<'PY'
-import pathlib, sys, tomllib
-root = pathlib.Path(sys.argv[1])
-missing = []
-for config in sorted(root.glob("mise*.toml")):
-    env = config.stem.removeprefix("mise").lstrip(".")
-    lock_path = root / (f"mise.{env}.lock" if env else "mise.lock")
-    if tomllib.loads(config.read_text()).get("tools") and not lock_path.exists():
-        missing.append(f"{config.name} pins tools with no {lock_path.name}")
-print("\n".join(missing))
-sys.exit(1 if missing else 0)
-PY
-}
-
 @test "every scripts/*.sh is kebab-case" {
     offenders=''
     for script in "$dotfiles_root"/scripts/*.sh; do
@@ -119,9 +102,12 @@ PY
     assert_equal "$offenders" ""
 }
 
+# Each root mise config pairs with mise.<env>.lock, the base one with mise.lock;
+# an unlocked tool cannot install. The pairing and the check are
+# tests/statics/lockfiles.py, shared with lockfiles.bats.
 @test "every mise.*.toml that pins tools has its lock" {
     python3 -c 'import tomllib' >/dev/null 2>&1 || skip "python3 tomllib missing"
-    run lock_pairs
+    run python3 "$BATS_TEST_DIRNAME/lockfiles.py" unpaired "$dotfiles_root"
     assert_success
     assert_output ""
 }

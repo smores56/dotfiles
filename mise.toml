@@ -59,7 +59,9 @@ run = '''sh scripts/prune-dotfile-state.sh'''
 
 [tasks.check]
 description = "Run the gate: every suite and static check, in parallel"
-run = 'bats --jobs "$(nproc)" tests/ tests/statics/'
+# One path with -r: a directory argument is not recursive on its own, and a suite
+# in a subdirectory must not need a second argument here to be gated.
+run = 'bats --jobs "$(nproc)" -r tests/'
 
 [tasks."check:changed"]
 description = "Run the suites the changed paths select against origin/main"

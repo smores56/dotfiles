@@ -364,27 +364,9 @@ setup_file() {
     assert_equal "$(apply_status work-home)" 0
 }
 
-# The setup screen's permanent copy is not a dotfile: the bootstrap task owns it.
-@test "the bootstrap removes the zellij copy and the Linux mise install" {
-    run grep -qF 'remove_zellij_copy()' "$dotfiles_root/scripts/bootstrap-task.sh"
-    assert_success
-    run grep -qF '[ ! -L "$f" ]' "$dotfiles_root/scripts/bootstrap-task.sh"
-    assert_success
-    run grep -qF 'mise uninstall aqua:zellij-org/zellij --all' \
-        "$dotfiles_root/scripts/bootstrap-task.sh"
-    assert_success
-    run grep -qF 'remove_mise_zellij()' "$dotfiles_root/scripts/bootstrap-task.sh"
-    assert_success
-}
-
 # The emoji fallback is a download, not a dotfile: the bootstrap task owns it.
-@test "desktop links what the platform uses and the bootstrap pins Noto Color Emoji" {
+@test "desktop links what the platform uses" {
     use_home desktop-home
-    run grep -qF 'install_noto_color_emoji' "$dotfiles_root/scripts/bootstrap-task.sh"
-    assert_success
-    run grep -qF '15671215ab769fdc7162a045d56fd7d7e477c51b04e6b3c761d914d8fdd6cc44' \
-        "$dotfiles_root/scripts/bootstrap-task.sh"
-    assert_success
     if [ "$os" = Darwin ]; then
         run links_into_repo "$h/.config/aerospace/aerospace.toml"
         assert_success
@@ -425,13 +407,6 @@ setup_file() {
         run grep -qF 'add-sudo-credential.sh' "$h/.config/systemd/user/ssh-agent.service"
         assert_success
         run grep -q 'SSH_AUTH_SOCK' "$h/.config/shell/env.d/10-ssh-agent.sh"
-        assert_success
-        run grep -q 'load_ssh_agent_linux' "$dotfiles_root/scripts/bootstrap-task.sh"
-        assert_success
-        run grep -q 'load_wallpapers_linux' "$dotfiles_root/scripts/bootstrap-task.sh"
-        assert_success
-        run grep -q 'systemctl --user start wallpapers.timer' \
-            "$dotfiles_root/scripts/bootstrap-task.sh"
         assert_success
         run links_into_repo "$h/.local/share/fonts/GoogleSansCode-MONO-VF.ttf"
         assert_success
@@ -503,34 +478,13 @@ EOF
 }
 
 # The sudo tap on smortress asks the client's agent for a signature, so the Mac
-# needs an agent that outlives one terminal: a LaunchAgent on a fixed socket.
-# -D keeps it in the foreground: a forking agent exits 0, so KeepAlive respawns
-# it every throttle interval and each respawn deletes the live socket.
-# launchd has no ExecStartPost, so the Mac gets a script that runs the agent in
-# the foreground and loads the credentials into it once the socket is bound --
-# the same thing the Linux unit does with ExecStartPost. Apple's OpenSSH has no
-# built-in FIDO middleware, so the provider has to be in the launcher's
-# environment: launchd gives it none, and without it the tap silently costs a
-# password.
-@test "the ssh-agent LaunchAgent serves the socket and loads the sudo credentials" {
+# needs an agent that outlives one terminal, launched from the wrapper the
+# bootstrap writes (that script and its socket are driven in the bootstrap
+# section below).
+@test "the ssh-agent LaunchAgent runs the bootstrap's wrapper" {
     use_home work-home
     local agent=$h/Library/LaunchAgents/dev.sammohr.ssh-agent.plist
     run grep -qF 'exec "$HOME/.local/bin/ssh-agent-smortress"' "$agent"
-    assert_success
-    run grep -qF 'ssh-agent -D -a "$sock"' "$dotfiles_root/scripts/ssh-agent-serve.sh"
-    assert_success
-    run grep -qF 'SSH_SK_PROVIDER=${SSH_SK_PROVIDER:-/usr/lib/ssh-keychain.dylib}' \
-        "$dotfiles_root/scripts/ssh-agent-serve.sh"
-    assert_success
-    run grep -qF 'add-sudo-credential.sh' "$dotfiles_root/scripts/ssh-agent-serve.sh"
-    assert_success
-    run grep -qF 'write_wrapper ssh-agent-smortress' "$dotfiles_root/scripts/bootstrap-task.sh"
-    assert_success
-    # The serve script owns the socket directory now: 0700 before ssh-agent
-    # binds, and the stale socket removed before binding.
-    run grep -qF 'umask 077' "$dotfiles_root/scripts/ssh-agent-serve.sh"
-    assert_success
-    run grep -qF 'rm -f "$sock"' "$dotfiles_root/scripts/ssh-agent-serve.sh"
     assert_success
     # The shells carry the socket and the provider, so a login can add keys.
     run grep -q 'SSH_AUTH_SOCK=\$HOME/.local/state/ssh/agent.sock' \
@@ -543,15 +497,6 @@ EOF
     assert_success
     run grep -qF 'SSH_SK_PROVIDER /usr/lib/ssh-keychain.dylib' \
         "$h/.config/fish/conf.d/90-work.fish"
-    assert_success
-    # The bootstrap wires all of it: the credentials through the provider, and
-    # the image's pinned sk keys, so a spare key's tap cannot cost a password.
-    run grep -qF 'SSH_SK_PROVIDER=/usr/lib/ssh-keychain.dylib' \
-        "$dotfiles_root/scripts/add-sudo-credential.sh"
-    assert_success
-    run grep -qF 'add-sudo-credential.sh' "$dotfiles_root/scripts/bootstrap-task.sh"
-    assert_success
-    run grep -qF 'check-sudo-pins.sh' "$dotfiles_root/scripts/bootstrap-task.sh"
     assert_success
 }
 
@@ -652,4 +597,197 @@ EOF
     assert_failure
     run links_into_repo "$h/.config/gh/config.yml"
     assert_success
+}
+
+# --- the bootstrap task ------------------------------------------------------
+#
+# Every step of it touches the machine: it drops a copy, uninstalls a tool,
+# starts user units, downloads a font and loads keys into an agent. So it runs
+# the way `mise bootstrap` runs it -- a scratch HOME whose ~/.local/bin holds a
+# recording stub for every tool that would otherwise leave the fixture -- and the
+# tests assert the state it left, not the text that produces it. The platform is
+# a stub `uname`, so a Linux gate drives the Mac's steps too.
+
+# task_home <name> <os>: a private HOME whose tools record into $calls, and whose
+# platform is the fixture's.
+task_home() {
+    h=$BATS_TEST_TMPDIR/$1
+    calls=$BATS_TEST_TMPDIR/$1.calls
+    mkdir -p "$h/.local/bin" "$h/.ssh"
+    : >"$calls"
+    printf '#!/bin/sh\nprintf "%%s\\n" %s\n' "$2" >"$h/.local/bin/uname"
+    chmod 755 "$h/.local/bin/uname"
+    # One shim under every tool's name: $0 says which ran, `mise which` answers
+    # with a path the Mac's wrappers can exec, and curl writes a body the digest
+    # has to reject, so no download leaves the fixture.
+    cat >"$h/.local/bin/record" <<EOF
+#!/bin/sh
+printf '%s %s\n' "\${0##*/}" "\$*" >>'$calls'
+case \${0##*/} in
+    mise) case \$* in *' which '*) printf '%s\n' '$h/.local/bin/resolved' ;; esac ;;
+    curl) printf 'not the pin\n' >"\${5:-/dev/null}" ;;
+esac
+exit 0
+EOF
+    chmod 755 "$h/.local/bin/record"
+    for tool in mise systemctl launchctl ssh-add curl resolved; do
+        ln -s record "$h/.local/bin/$tool"
+    done
+}
+
+# run_task [VAR=value...]: scripts/bootstrap-task.sh against $h.
+run_task() {
+    env -i HOME="$h" PATH="/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin" \
+        DOTFILES_CHECKOUT="$h/no-checkout" "$@" \
+        sh "$dotfiles_root/scripts/bootstrap-task.sh"
+}
+
+# The mode ssh refuses to see loosened; stat spells it differently per platform.
+mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
+
+# serve <script> <home>: in the background, waiting for it to bind; $serve_pid is
+# the script, which stays in the foreground for as long as the agent lives.
+serve() {
+    env -i HOME="$2" PATH="$2/.local/bin:/usr/bin:/bin" \
+        "$1" >"$BATS_TEST_TMPDIR/serve.log" 2>&1 &
+    serve_pid=$!
+    local sock=$2/.local/state/ssh/agent.sock i=0
+    while [ ! -S "$sock" ] && [ "$i" -lt 100 ]; do
+        sleep 0.1
+        i=$((i + 1))
+    done
+}
+
+# await <line> <log>: the script under test is a service, so a step after the
+# bind lands a moment later; wait for it rather than assert on the race.
+await() {
+    local i=0
+    while ! grep -qF "$1" "$2" && [ "$i" -lt 100 ]; do
+        sleep 0.1
+        i=$((i + 1))
+    done
+}
+
+# A failed assertion skips the test's own kill, and the agent would outlive it.
+teardown() { [ -z "${serve_pid:-}" ] || kill "$serve_pid" 2>/dev/null || true; }
+
+# The setup screen's "Copy Zellij to a Permanent Folder" leaves a regular file in
+# ~/.local/bin, where it shadows the platform's binary; a symlink there is mise's
+# shim or a dotfile and stays. mise's own zellij install only covers a Linux host
+# whose image has none, so nothing else may uninstall it.
+@test "the bootstrap drops the zellij copy, keeps a link, and leaves mise alone" {
+    task_home copy FreeBSD
+    mkdir -p "$h/Applications/Zellij.app"
+    printf 'zellij\n' >"$h/.local/bin/zellij"
+    run run_task
+    assert_success
+    run test -e "$h/.local/bin/zellij"
+    assert_failure
+    run grep -q '^mise uninstall' "$calls"
+    assert_failure
+
+    task_home link FreeBSD
+    mkdir -p "$h/Applications/Zellij.app"
+    ln -s record "$h/.local/bin/zellij"
+    run run_task
+    assert_success
+    run test -L "$h/.local/bin/zellij"
+    assert_success
+}
+
+# A fresh host links the agent unit and the wallpaper timer but enables neither,
+# and the sudo tap and the wallpaper cache have no other way to come up.
+@test "the bootstrap enables and starts the Linux user units" {
+    task_home units Linux
+    run run_task
+    assert_success
+    for unit in ssh-agent.service wallpapers.timer; do
+        run grep -qx "systemctl --user enable --quiet $unit" "$calls"
+        assert_success
+        run grep -qx "systemctl --user start $unit" "$calls"
+        assert_success
+    done
+}
+
+# Google Sans Code carries no emoji, so the terminal falls back to Noto's, which is
+# too big for the repo: the task fetches it, and the pinned digest -- not the
+# download -- decides whether it lands.
+@test "a font download that does not match the pin is discarded" {
+    task_home noto FreeBSD
+    run run_task
+    assert_success
+    run grep -q 'NotoColorEmoji.ttf' "$calls"
+    assert_success
+    run test -e "$h/.local/share/fonts/NotoColorEmoji.ttf"
+    assert_failure
+    run test -e "$h/.local/share/fonts/NotoColorEmoji.ttf.new"
+    assert_failure
+}
+
+# Both sudo checks are silent at use time, so the bootstrap is where they speak:
+# every enrolled handle goes into the agent that signs, and a handle smortress
+# does not pin is named there and then.
+@test "the bootstrap loads the sudo handles and reports pin drift" {
+    command -v python3 >/dev/null 2>&1 || skip "python3 is not installed to make an agent socket"
+    task_home sudo Linux
+    mkdir -p "$h/.local/state/ssh"
+    python3 -c 'import socket,sys; socket.socket(socket.AF_UNIX).bind(sys.argv[1])' \
+        "$h/.local/state/ssh/agent.sock"
+    : >"$h/.ssh/id_smortress_sudo_1"
+    printf 'sk-ssh-ed25519@openssh.com AAAAone smores-sudo-key1\n' \
+        >"$h/.ssh/id_smortress_sudo_1.pub"
+    # A pin file that names a different key, so this machine's handle is the drift.
+    printf 'sk-ssh-ed25519@openssh.com AAAAother smores-sudo-key2\n' \
+        >"$BATS_TEST_TMPDIR/pins"
+    run --separate-stderr run_task "SUDO_PINS_FILE=$BATS_TEST_TMPDIR/pins"
+    assert_success
+    assert_stderr --partial 'smores-sudo-key1 is not pinned on smortress'
+    # The handle reaches the agent only because the loader found the socket.
+    run grep -qF "ssh-add $h/.ssh/id_smortress_sudo_1" "$calls"
+    assert_success
+}
+
+# The sudo tap signs through the client's agent, so the Mac needs one that
+# outlives a terminal: the LaunchAgent runs the wrapper the bootstrap wrote, and
+# that script binds the socket (-D, so KeepAlive sees a live process), loads the
+# credentials once it answers, and waits. launchd starts outside the checkout, so
+# the wrapper carries the path mise resolved.
+@test "the Mac wrapper serves a socket over a stale one and loads the credentials" {
+    [ -x /usr/bin/ssh-agent ] || skip "no /usr/bin/ssh-agent to serve"
+    task_home serve Darwin
+    run run_task
+    assert_success
+    local sock=$h/.local/state/ssh/agent.sock
+    # What a crash leaves behind: ssh-agent refuses to bind over one, and KeepAlive
+    # would restart into the same failure forever.
+    mkdir -p "$(dirname "$sock")"
+    : >"$sock"
+    : >"$h/.ssh/id_smortress_sudo_1"
+    printf 'sk-ssh-ed25519@openssh.com AAAAone smores-sudo-key1\n' \
+        >"$h/.ssh/id_smortress_sudo_1.pub"
+    serve "$h/.local/bin/ssh-agent-smortress" "$h"
+    run test -S "$sock"
+    assert_success
+    # The loader runs only once the socket answers, so a handle in the agent is
+    # the ordering the LaunchAgent has no ExecStartPost to provide.
+    await "ssh-add $h/.ssh/id_smortress_sudo_1" "$calls"
+    run grep -qF "ssh-add $h/.ssh/id_smortress_sudo_1" "$calls"
+    assert_success
+    # -D: a forking agent exits 0, and every KeepAlive restart would delete the
+    # live socket.
+    run kill -0 "$serve_pid"
+    assert_success
+}
+
+# launchd gives the script no environment and no shell, so the socket directory
+# is the script's own: 0700 before ssh-agent binds, because the socket it holds
+# is a signature oracle for anyone who can reach it.
+@test "the serve script creates its socket directory private" {
+    [ -x /usr/bin/ssh-agent ] || skip "no /usr/bin/ssh-agent to serve"
+    task_home private Darwin
+    serve "$dotfiles_root/scripts/ssh-agent-serve.sh" "$h"
+    run mode_of "$h/.local/state/ssh"
+    assert_output 700
+    run mode_of "$h/.local/state/ssh/agent.sock"
+    assert_output 600
 }
