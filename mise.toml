@@ -88,7 +88,7 @@ depends = ["build:cbonsai"]
 run = "sh scripts/bootstrap-task.sh"
 
 [tasks."build:cbonsai"]
-description = "Build the vendored cbonsai screensaver"
+description = "Build cbonsai from the pinned upstream source"
 run = "MISE_ENV=build mise -C . run cbonsai-build"
 
 [tasks."check:sops"]

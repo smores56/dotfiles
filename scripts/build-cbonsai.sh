@@ -1,17 +1,35 @@
 #!/bin/sh
-# Builds the vendored cbonsai into ~/.local/bin. Runs as the `build:cbonsai` task,
-# so mise has already put its task-scoped tools (zig and ncurses headers) on PATH.
+# Builds cbonsai from its pinned upstream source into ~/.local/bin. Runs as the
+# `build:cbonsai` task, so mise has already put its task-scoped tools (zig and
+# ncurses headers) on PATH.
+#
+# The tree carries no vendored source: this fetches the tag, checks it against
+# the recorded sha256, applies scripts/cbonsai-printstdscr.patch, and checks the
+# result against its own sha256 before compiling. Upstream stays at 1.4.2, so
+# the patch is a pin, not a rebase.
+#
 # macOS compiles with the Command Line Tools cc instead: zig 0.17.1's Mach-O
 # linker corrupts the heap on macOS 27 and libmalloc traps most links.
 set -eu
 
 root=$(CDPATH='' cd -- "$(dirname "$0")/.." && pwd)
-source=$root/vendor/cbonsai/cbonsai.c
 destdir=${HOME}/.local/bin
 version=1.4.2
+url=https://gitlab.com/jallbrit/cbonsai/-/raw/v${version}/cbonsai.c
+upstream_sha256=7a1900d505fb3947356b4e9f99fa8a8bf42d3e69fe7fdbc5eaa33ca3d2488fe4
+patched_sha256=3d74a154447a14b93e3c7d868eea51c5ccb770d8454de8f3541d887e89eb2622
+patch=$root/scripts/cbonsai-printstdscr.patch
 
 log() { printf 'cbonsai-build: %s\n' "$*" >&2; }
 die() { log "$*"; exit 1; }
+
+digest() {
+    if command -v sha256sum >/dev/null 2>&1; then
+        sha256sum "$1" | awk '{print $1}'
+    else
+        shasum -a 256 "$1" | awk '{print $1}'
+    fi
+}
 
 case $(uname -s) in
 Darwin)
@@ -24,13 +42,26 @@ Darwin)
     ;;
 esac
 command -v ncursesw6-config >/dev/null 2>&1 || die "ncurses headers are not on PATH; run this through mise"
+command -v curl >/dev/null 2>&1 || die "curl is not on PATH"
+command -v git >/dev/null 2>&1 || die "git is not on PATH"
+[ -f "$patch" ] || die "the cbonsai patch is missing: $patch"
+
+tmpdir=$(mktemp -d "${TMPDIR:-/tmp}/cbonsai-build.XXXXXX")
+mkdir -p "$destdir"
+tmp=$(mktemp "$destdir/.cbonsai.XXXXXX")
+trap 'rm -rf -- "$tmpdir"; rm -f -- "$tmp"' EXIT HUP INT TERM
+
+curl -fsSL --max-time 120 -o "$tmpdir/cbonsai.c" "$url" || die "could not fetch $url"
+[ "$(digest "$tmpdir/cbonsai.c")" = "$upstream_sha256" ] ||
+    die "upstream cbonsai.c does not match the pinned sha256"
+git apply --unsafe-paths -p1 --directory="$tmpdir" "$patch" ||
+    die "the cbonsai patch did not apply"
+[ "$(digest "$tmpdir/cbonsai.c")" = "$patched_sha256" ] ||
+    die "the patched cbonsai.c does not match its recorded sha256"
+source=$tmpdir/cbonsai.c
 
 # The conda ncurses package installs its config script into $prefix/.mise-bins.
 prefix=$(dirname -- "$(dirname -- "$(command -v ncursesw6-config)")")
-
-mkdir -p "$destdir"
-tmp=$(mktemp "$destdir/.cbonsai.XXXXXX")
-trap 'rm -f "$tmp"' EXIT HUP INT TERM
 
 flags="-O2 -Wall -Wextra -Wshadow -Wpointer-arith -Wcast-qual -pedantic -D_GNU_SOURCE -DNCURSES_WIDECHAR"
 build() {
@@ -79,4 +110,5 @@ chmod 0755 "$tmp"
 TERM=xterm-256color "$tmp" -p -L 4 >/dev/null 2>&1 || die "the built binary does not render"
 mv -f "$tmp" "$destdir/cbonsai"
 trap - EXIT HUP INT TERM
-log "installed $destdir/cbonsai ($version)"
+rm -rf -- "$tmpdir"
+log "installed $destdir/cbonsai ($version + color patch)"

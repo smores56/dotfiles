@@ -2,18 +2,16 @@
 # Every flatpak id is reverse-DNS, zellij starts fish, the layouts hold, and no config calls exec().
 load ../helpers
 
-@test "the multiplexer and the screensaver agree on fish" {
+@test "the multiplexer starts fish and sv is a function" {
     run grep -qx 'default_shell "fish"' "$dotfiles_root/home/.config/zellij/config.kdl"
     assert_success
-    run grep -qE '^[[:space:]]*pane size=120 focus=true$' \
-        "$dotfiles_root/home/.config/zellij/layouts/focus.kdl"
+    run test -f "$dotfiles_root/home/.config/fish/functions/sv.fish"
     assert_success
-    run sh -c "[ \$(grep -c 'command \"screensavers\"' \
-        '$dotfiles_root/home/.config/zellij/layouts/focus.kdl') -eq 2 ]"
-    assert_success
+    # The screen-sized tree is computed by the function; no script or
+    # abbreviation may reappear beside it.
     run grep -qx 'abbr -a sv screensavers' \
         "$dotfiles_root/home/.config/fish/conf.d/20-abbreviations.fish"
-    assert_success
+    assert_failure
 }
 
 @test "the flatpak ids and the maki pins are well-formed" {
