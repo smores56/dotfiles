@@ -1,11 +1,11 @@
 ---
 name: sdlc
-description: Full-lifecycle feature work for personal repos — research, brainstorm, optional grill, human-gated plan, build, and mandatory review & fix, with the design and tasks in the private GitHub Issues registry. Triggers "begin SDLC", "kick off a new feature", "run the SDLC on X", "charter X".
+description: Full-lifecycle feature work for personal repos — research, brainstorm, grill by default, human-gated plan, build, and mandatory review & fix, with the design and tasks in the private GitHub Issues registry. Triggers "begin SDLC", "kick off a new feature", "run the SDLC on X", "charter X".
 ---
 
 # SDLC
 
-Orchestrates feature work: research → brainstorm → [grill] → plan → human
+Orchestrates feature work: research → brainstorm → grill → plan → human
 approval → build → review & fix. State lives in one private GitHub Issues
 registry, so a later session resumes from the issue, never from conversation
 memory.
@@ -13,7 +13,8 @@ memory.
 ## Scope
 
 Features only; quick fixes and investigations skip this skill (AGENTS.md's
-first-move rule). Small features still run research and brainstorm.
+first-move rule). Small features still run the full funnel unless they are
+trivially obvious.
 
 In `pr`-flow repos, never write to the personal registry (`smores56/sdlc`):
 run the same phases in the conversation, the human approves design and plan
@@ -23,10 +24,14 @@ design/plan/gate layer.
 
 ## Lifecycle
 
-1. **Research** — always run `research`.
-2. **Brainstorm** — always run `design-brainstorm`.
-3. **Grill** — run `grill-me` when the brainstorm left real decision
-   branches or the user asks; skip only when the direction is obvious.
+1. **Research** — always run `research`, and go wide: every lane, prior art,
+   and the codebase, not the first answer that fits.
+2. **Brainstorm** — always run `design-brainstorm`: at least six distinct
+   approaches before any ranking, however obvious the first one looks.
+3. **Grill** — run `grill-me` by default, top-down and detailed: it is the step
+   that turns a direction into a decision record. Skip only when the brainstorm
+   left a single viable direction and no real trade-off, and say out loud that
+   you are skipping and why.
 4. **Plan** — from the code repo, `sdlc new <slug> --repo <owner/repo>`.
    Write `## Design` and `## Plan` into the body (`gh issue edit <n>
    --body-file`), then add task sub-issues with `sdlc task add <feature>
