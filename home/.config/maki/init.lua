@@ -80,7 +80,15 @@ if orchestrator_session and orchestrator_session ~= "" then
       maki.log.warn("orchestrator: setup: " .. tostring(serr))
     else
       -- The agents Zellij session's changes: a worker dying, a tab opened or closed.
-      local wok, werr = pcall(orchestrator.watch, { cmd = { "agents-watch", "--stream" }, prefix = "agents: " })
+      local wok, werr = pcall(orchestrator.watch, {
+        cmd = { "agents-watch", "--stream" },
+        prefix = "agents: ",
+        -- The tab rename is this module's own doing, and the title changes
+        -- after a turn ends, so reporting it would wake the session for itself.
+        drop = function(line)
+          return line:find("^tab %d+ renamed: " .. SUSHI .. ": ") ~= nil
+        end,
+      })
       if not wok then maki.log.warn("orchestrator: watch: " .. tostring(werr)) end
     end
   end

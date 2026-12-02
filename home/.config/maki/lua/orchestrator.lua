@@ -73,6 +73,7 @@ end
 
 local function enqueue(p, line)
   if not line or line == "" then return end
+  if p.drop and p.drop(line) then return end
   p.pending[#p.pending + 1] = line
   if p.debounce then p.debounce:stop() end
   p.debounce = maki.defer_fn(function()
@@ -412,10 +413,18 @@ function M.setup(opts)
 end
 
 -- Start a watch. {spec.cmd} is an argv table whose stdout lines are reported;
--- {spec.prefix} leads the transcript note and the log line.
+-- {spec.prefix} leads the transcript note and the log line, and {spec.drop} is
+-- a predicate for lines the watch produced itself and must not report.
 function M.watch(spec)
   assert(session, "orchestrator.setup must run before watch")
-  local p = { cmd = spec.cmd, prefix = spec.prefix or "", pending = {}, debounce = nil, job = nil }
+  local p = {
+    cmd = spec.cmd,
+    prefix = spec.prefix or "",
+    drop = spec.drop,
+    pending = {},
+    debounce = nil,
+    job = nil,
+  }
   producers[#producers + 1] = p
   start(p)
   return p

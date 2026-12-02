@@ -126,7 +126,8 @@ def describe(event):
     kind = event.get("event") or ""
     if kind.startswith("tab_"):
         tab = event.get("tab") or {}
-        name = tab.get("name")
+        # Renames arrive flat, with the name beside tab_id rather than nested.
+        name = tab.get("name") or event.get("name")
         return "tab %s %s%s" % (
             tab.get("tab_id", event.get("tab_id")),
             kind[4:],
