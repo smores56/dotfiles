@@ -3,6 +3,7 @@ id = "decision:parent-verifies-delegation"
 title = "The parent verifies a delegated result"
 status = "accepted"
 feature = "feature:owned-visual-sdlc"
+evidence = [ { repo = "dotfiles", path = "home/.local/bin/agents-run", sha = "c3dcfa721f53a930b244fac7087bce5232e83306" } ]
 +++
 ## Context
 
