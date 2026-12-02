@@ -1,0 +1,24 @@
+# The Zellij event stream for one session, instantiated by session name:
+# agents-events@agents.service. The journal is the ring buffer: bounded by
+# SystemMaxUse, vacuumed by age and size, and addressed by cursors, so a
+# one-shot agents-watch resumes exactly where it stopped across restarts.
+# agents-watch reads Zellij directly by default; this unit is the resumable
+# record for the CLI path, not something the maki plugin needs.
+[Unit]
+Description=Zellij event stream for the %i session
+Documentation=https://github.com/smores56/dotfiles
+After=agents-session.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+Environment=PATH=%h/.local/bin:%h/.local/share/mise/shims:/usr/local/bin:/usr/bin:/bin
+ExecStart=/usr/bin/env zellij --session %i events --no-initial-state
+Restart=always
+RestartSec=5
+# A burst of pane churn must not be dropped by journald's rate limiter; the
+# journal's size limit is what bounds this stream.
+LogRateLimitIntervalSec=0
+
+[Install]
+WantedBy=default.target

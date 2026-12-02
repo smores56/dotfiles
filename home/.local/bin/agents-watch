@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """Watch the agents Zellij session for changes this pane did not cause.
 
-Blocks on the agents-events journal unit, prints the first notable change plus
-one attention summary, and exits 0, so a maki background task wakes up with
-the state already in hand. --stream keeps printing every change instead and
-never exits, which is what the maki plugin pushes into the chat.
+Two sources, same output. The default reads Zellij's own event stream straight
+from the session, so it needs no daemon and works on any host with Zellij 0.47.
+--source journal reads the agents-events@.service unit instead, which is what
+makes a one-shot run resumable: the cursor is saved after every entry and
+picked up with --after-cursor, so nothing is missed between runs.
 
-The journal is the ring buffer: the cursor is saved after every entry and
-resumed with --after-cursor, so nothing is missed between runs.
+Blocks, prints the first notable change plus one attention summary, and exits
+0, so a maki background task wakes up with the state in hand. --stream keeps
+printing every change and never exits, which is what the maki plugin uses.
 
 Exit codes: 0 on an event, 2 on timeout, 1 on setup failure.
 """
@@ -20,9 +22,9 @@ import sys
 import threading
 import time
 
-UNIT = "agents-events"
 SESSION = "agents"
-STATE = os.path.expanduser("~/.local/state/agents/watch.cursor")
+UNIT = "agents"
+STATE_DIR = os.path.expanduser("~/.local/state/agents")
 # The changes that mean the workspace moved under the agent's feet. Hand-opened
 # shells, focus changes, and client attach/detach are noise; --type replaces
 # this list.
@@ -35,6 +37,29 @@ TYPES = (
     "tab_moved",
 )
 HOT = ("NeedsYou", "Failed")
+
+
+def state_path(unit):
+    return os.path.join(STATE_DIR, "watch.%s.cursor" % unit)
+
+
+def read_cursor(unit):
+    try:
+        with open(state_path(unit), encoding="utf-8") as handle:
+            return handle.read().strip() or None
+    except OSError:
+        return None
+
+
+def write_cursor(unit, cursor):
+    # One watcher runs per maki process and the plugin adds another; the path
+    # is per unit and the temp name per process, so they never clobber.
+    path = state_path(unit)
+    os.makedirs(STATE_DIR, exist_ok=True)
+    tmp = "%s.%d.tmp" % (path, os.getpid())
+    with open(tmp, "w", encoding="utf-8") as handle:
+        handle.write(cursor + "\n")
+    os.replace(tmp, path)
 
 
 def journal(unit, *args, timeout=None):
@@ -60,34 +85,6 @@ def latest_cursor(unit):
         except ValueError:
             continue
     return None
-
-
-def read_cursor():
-    try:
-        with open(STATE, encoding="utf-8") as handle:
-            return handle.read().strip() or None
-    except OSError:
-        return None
-
-
-def write_cursor(cursor):
-    # One watcher runs per maki process and the plugin adds another; a shared
-    # temp path would have them deleting each other's file.
-    os.makedirs(os.path.dirname(STATE), exist_ok=True)
-    tmp = "%s.%d.tmp" % (STATE, os.getpid())
-    with open(tmp, "w", encoding="utf-8") as handle:
-        handle.write(cursor + "\n")
-    os.replace(tmp, STATE)
-
-
-def event_of(entry):
-    message = entry.get("MESSAGE")
-    if not isinstance(message, str):
-        return None
-    try:
-        return json.loads(message)
-    except ValueError:
-        return None
 
 
 def bare(ident):
@@ -181,21 +178,48 @@ def wants(event, want, ignore):
     return not is_plugin_event(event) and not ignored(event, ignore)
 
 
+def open_stream(source, unit, session, cursor):
+    """Return a process whose stdout is one event per line, JSON either way."""
+    if source == "journal":
+        args = ["-f"]
+        args += ["--after-cursor", cursor] if cursor else ["-n", "0"]
+        cmd = ["journalctl", "--user", "-u", "agents-events@%s.service" % unit,
+               "--no-pager", "-o", "json", *args]
+    else:
+        cmd = ["zellij", "--session", session, "events", "--no-initial-state"]
+    return subprocess.Popen(cmd, stdout=subprocess.PIPE, text=True)
+
+
+def decode(line, source):
+    """Yield (event, cursor) for one output line, cursors only from the journal."""
+    try:
+        payload = json.loads(line)
+    except ValueError:
+        return None
+    if source == "journal":
+        message = payload.get("MESSAGE")
+        if not isinstance(message, str):
+            return None
+        try:
+            return json.loads(message), payload.get("__CURSOR")
+        except ValueError:
+            return None
+    return payload, None
+
+
 def drain(unit, cursor, want, ignore, limit=4):
     """Collect the siblings a burst wrote just after the first hit."""
-    result = journal(unit, "--after-cursor", cursor, "-n", "20", timeout=10)
+    result = journal("agents-events@%s.service" % unit, "--after-cursor", cursor, "-n", "20", timeout=10)
     if result is None or result.returncode != 0:
         return []
     found = []
     for line in (result.stdout or "").splitlines():
-        try:
-            entry = json.loads(line)
-        except ValueError:
+        decoded = decode(line, "journal")
+        if decoded is None:
             continue
-        saved = entry.get("__CURSOR")
+        event, saved = decoded
         if saved:
-            write_cursor(saved)
-        event = event_of(entry)
+            write_cursor(unit, saved)
         if wants(event, want, ignore):
             found.append(describe(event))
             if len(found) >= limit:
@@ -203,17 +227,11 @@ def drain(unit, cursor, want, ignore, limit=4):
     return found
 
 
-def follow(unit, cursor, want, ignore, session, summary, timeout, stream):
-    args = ["-f"]
-    args += ["--after-cursor", cursor] if cursor else ["-n", "0"]
+def follow(source, unit, session, cursor, want, ignore, summary, timeout, stream):
     try:
-        proc = subprocess.Popen(
-            ["journalctl", "--user", "-u", unit, "--no-pager", "-o", "json", *args],
-            stdout=subprocess.PIPE,
-            text=True,
-        )
+        proc = open_stream(source, unit, session, cursor)
     except OSError as exc:
-        sys.stderr.write("agents-watch: journalctl: %s\n" % exc)
+        sys.stderr.write("agents-watch: %s\n" % exc)
         return 1
     timer = None
     if timeout:
@@ -222,14 +240,12 @@ def follow(unit, cursor, want, ignore, session, summary, timeout, stream):
     matched = None
     try:
         for line in proc.stdout:
-            try:
-                entry = json.loads(line)
-            except ValueError:
+            decoded = decode(line, source)
+            if decoded is None:
                 continue
-            saved = entry.get("__CURSOR")
+            event, saved = decoded
             if saved:
-                write_cursor(saved)
-            event = event_of(entry)
+                write_cursor(unit, saved)
             if not wants(event, want, ignore):
                 continue
             if stream:
@@ -248,9 +264,10 @@ def follow(unit, cursor, want, ignore, session, summary, timeout, stream):
         return 2 if timeout else 1
     # A worker starting or dying writes several lines at once; one wake should
     # carry the whole burst, not one pane change per turn.
-    time.sleep(0.2)
-    rest = drain(unit, read_cursor() or cursor, want, ignore)
-    print("\n".join([matched] + rest))
+    if source == "journal":
+        time.sleep(0.2)
+        matched = [matched] + drain(unit, read_cursor(unit) or cursor, want, ignore)
+    print("\n".join(matched) if isinstance(matched, list) else matched)
     if summary:
         print(attention_summary(session))
     return 0
@@ -259,7 +276,9 @@ def follow(unit, cursor, want, ignore, session, summary, timeout, stream):
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--session", default=SESSION)
-    parser.add_argument("--unit", default=UNIT)
+    parser.add_argument("--source", choices=("events", "journal"), default="events",
+                        help="zellij's own stream, or the resumable journal unit")
+    parser.add_argument("--unit", default=UNIT, help="journal unit instance (agents-events@<unit>)")
     parser.add_argument("--type", action="append", dest="types", help="event type to report")
     parser.add_argument("--timeout", type=float, default=0, help="seconds before exiting 2")
     parser.add_argument("--no-summary", action="store_true")
@@ -279,17 +298,18 @@ def main():
     ignore = {bare(pane) for pane in args.ignore or []}
     if not args.ignore and os.environ.get("ZELLIJ_PANE_ID"):
         ignore.add(bare(os.environ["ZELLIJ_PANE_ID"]))
-    cursor = read_cursor()
-    if cursor is None:
-        cursor = latest_cursor(args.unit)
+    cursor = None
+    if args.source == "journal":
+        cursor = read_cursor(args.unit) or latest_cursor("agents-events@%s.service" % args.unit)
         if cursor:
-            write_cursor(cursor)
+            write_cursor(args.unit, cursor)
     return follow(
+        args.source,
         args.unit,
+        args.session,
         cursor,
         set(args.types or TYPES),
         ignore,
-        args.session,
         not args.no_summary and not args.stream,
         args.timeout,
         args.stream,

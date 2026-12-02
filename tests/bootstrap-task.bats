@@ -725,7 +725,7 @@ teardown() { [ -z "${serve_pid:-}" ] || kill "$serve_pid" 2>/dev/null || true; }
     task_home units Linux
     run run_task
     assert_success
-    for unit in ssh-agent.service wallpapers.timer agents-mcp.service agents-session.service agents-events.service; do
+    for unit in ssh-agent.service wallpapers.timer agents-mcp.service agents-session.service agents-events@agents.service; do
         run grep -qx "systemctl --user enable --quiet $unit" "$calls"
         assert_success
         run grep -qx "systemctl --user start $unit" "$calls"
@@ -737,12 +737,12 @@ teardown() { [ -z "${serve_pid:-}" ] || kill "$serve_pid" 2>/dev/null || true; }
 # on an already-running unit must not repeat either.
 @test "the bootstrap leaves already-running user units alone" {
     task_home units-up Linux
-    printf '%s\n' ssh-agent.service wallpapers.timer agents-mcp.service agents-session.service agents-events.service >"$h/systemd-state"
+    printf '%s\n' ssh-agent.service wallpapers.timer agents-mcp.service agents-session.service agents-events@agents.service >"$h/systemd-state"
     run run_task
     assert_success
     run grep -E '^systemctl --user (enable|start)' "$calls"
     assert_failure
-    for unit in ssh-agent.service wallpapers.timer agents-mcp.service agents-session.service agents-events.service; do
+    for unit in ssh-agent.service wallpapers.timer agents-mcp.service agents-session.service agents-events@agents.service; do
         run grep -qx "systemctl --user is-enabled --quiet $unit" "$calls"
         assert_success
         run grep -qx "systemctl --user is-active --quiet $unit" "$calls"

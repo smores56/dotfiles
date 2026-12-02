@@ -164,8 +164,8 @@ load_agents_mcp_linux() {
 load_agents_events_linux() {
     [ "$(uname -s)" = Linux ] || return 0
     command -v systemctl >/dev/null 2>&1 || return 0
-    ensure_user_unit agents-events.service \
-        "could not start agents-events.service; agents-watch has no event stream"
+    ensure_user_unit agents-events@agents.service \
+        "could not start agents-events@agents.service; the event record is missing"
 }
 
 # The systemd timers `start` installs run `for-each-repo` over the registered
