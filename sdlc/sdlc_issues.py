@@ -1118,13 +1118,27 @@ def cmd_graph(args):
 def cmd_check(args):
     import sdlc_graph
 
-    graph = sdlc_graph.load(args.dir)
-    findings = sdlc_graph.check(graph, args.dir)
+    graph = sdlc_graph.load(args.dir, args.repos_root)
+    _report(sdlc_graph.check(graph, args.dir, args.repos_root), graph, args.dir)
+
+
+def cmd_drift(args):
+    """The evidence gate: `check`'s findings, with an unresolvable repo an error."""
+    import sdlc_graph
+
+    if not args.repos_root:
+        raise CliError("--repos-root must not be empty")
+    graph = sdlc_graph.load(args.dir, args.repos_root)
+    _report(sdlc_graph.drift(graph, args.dir, args.repos_root), graph, args.dir)
+
+
+def _report(findings, graph, root):
+    """One line per finding, then the verdict; any error fails the gate."""
     for finding in findings:
         print("%s  %s  %s: %s" % (finding.level, finding.code, finding.path, one_line(finding.message)))
     errors = sum(finding.level == "error" for finding in findings)
     if errors:
-        raise CliError("%d error(s), %d finding(s) in %s" % (errors, len(findings), args.dir))
+        raise CliError("%d error(s), %d finding(s) in %s" % (errors, len(findings), root))
     print("ok: %d nodes, %d edges" % (len(graph.nodes), len(graph.edges)))
 
 
@@ -1539,6 +1553,15 @@ def registry_dir_arg(parser):
     )
 
 
+def repos_root_arg(parser, required=False):
+    parser.add_argument(
+        "--repos-root",
+        required=required,
+        metavar="DIR",
+        help="resolve evidence in other repos under DIR, e.g. /srv/git",
+    )
+
+
 def build_parser():
     parser = argparse.ArgumentParser(
         prog="sdlc",
@@ -1627,7 +1650,13 @@ def build_parser():
 
     p = sub.add_parser("check", help="report findings in the file registry")
     registry_dir_arg(p)
+    repos_root_arg(p)
     p.set_defaults(fn=cmd_check)
+
+    p = sub.add_parser("drift", help="report decision evidence that drifted from the code")
+    registry_dir_arg(p)
+    repos_root_arg(p, required=True)
+    p.set_defaults(fn=cmd_drift)
 
     return parser
 

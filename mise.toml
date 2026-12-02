@@ -88,6 +88,12 @@ run = 'TMPDIR=/tmp bats --jobs "$(nproc)" -r tests/'
 description = "Run the suites the changed paths select against origin/main"
 run = 'sh tests/tags.sh --changed --base origin/main --run'
 
+# Decision evidence lives in the checkouts, so this gate cannot be hermetic and
+# stays out of `check`: CI mounts no siblings. It runs pre-push and by hand.
+[tasks."check:drift"]
+description = "Check decision evidence against the checkouts under /srv/git"
+run = 'python3 sdlc/sdlc_issues.py drift --dir sdlc/registry --repos-root /srv/git'
+
 # mise appends the arguments to the script as words, so the selection has to run
 # in a shell whose positional parameters are the appended ones.
 [tasks.test]

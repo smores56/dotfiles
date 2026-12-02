@@ -597,12 +597,14 @@ def _drift_findings(graph, root):
     return findings
 
 
-def _evidence_findings(graph, root, repos_root=None):
+def _evidence_findings(graph, root, repos_root=None, strict=False):
     """Resolve each active decision's evidence; a historical record is a snapshot.
 
     A registry-relative entry is always resolved, so the hermetic gate sees its
     drift. A cross-repo entry is a warning instead of an error unless the caller
     names a repos root: the default verdict must not depend on which clones exist.
+    With a root, `strict` (the drift gate) refuses to guess at a repo it cannot
+    resolve, because a gate that skipped it would report green over nothing.
     """
     findings = []
     for edge in graph.edges:
@@ -630,7 +632,7 @@ def _evidence_findings(graph, root, repos_root=None):
                 findings.append(
                     Finding(
                         problem,
-                        WARNING,
+                        ERROR if strict else WARNING,
                         "%s pins %s, whose repo %s matches %s under %s"
                         % (edge.src, label, repo, REPO_PROBLEM[problem], repos_root),
                         owner.path,
@@ -686,12 +688,27 @@ def _empty_finding(root):
 
 
 def check(graph, root, repos_root=None):
+    """The registry gate, hermetic unless a repos root resolves cross-repo evidence."""
+    return _findings(graph, root, repos_root, strict=False)
+
+
+def drift(graph, root, repos_root):
+    """The evidence gate: every pin must resolve, so a repo it cannot find is an error.
+
+    Same findings as `check`; only an uncloned or ambiguous repo changes level.
+    """
+    if not repos_root:
+        raise ValueError("drift needs a repos root; sdlc_graph.check is the hermetic gate")
+    return _findings(graph, root, repos_root, strict=True)
+
+
+def _findings(graph, root, repos_root=None, strict=False):
     """All findings for a graph. Parsing findings ride along because the Graph is pure data."""
     findings = list(scan(root).findings)
     if not graph.nodes:
         findings.append(_empty_finding(root))
     findings.extend(_drift_findings(graph, root))
-    findings.extend(_evidence_findings(graph, root, repos_root))
+    findings.extend(_evidence_findings(graph, root, repos_root, strict))
     findings.extend(
         _unevidenced_findings(
             graph, {finding.path for finding in findings if finding.code == "bad-evidence"}

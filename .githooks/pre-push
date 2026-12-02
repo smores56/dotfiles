@@ -7,4 +7,9 @@ root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 # git exports GIT_DIR and friends to a hook; the suite makes fixture repositories.
 . "$root/tests/hook-env-lib.bash"
 
-exec sh "$root/tests/tags.sh" --changed --base origin/main --run
+sh "$root/tests/tags.sh" --changed --base origin/main --run
+# Decision evidence is checked against the checkouts, so a machine without them
+# pushes the hermetic gate only, exactly as before. Never in CI: it has no repos.
+[ -d /srv/git ] || exit 0
+cd "$root"
+exec mise run check:drift

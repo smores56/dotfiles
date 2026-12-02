@@ -29,6 +29,12 @@ setup() {
     assert_success
 }
 
+@test "the decision modules" {
+    run python3 -m unittest test_sdlc_graph.DecisionTest test_sdlc_graph.EvidenceTest \
+        test_sdlc_graph.DriftTest
+    assert_success
+}
+
 @test "the checked-in registry is consistent" {
     run python3 ../sdlc_issues.py check --dir ../registry
     assert_success

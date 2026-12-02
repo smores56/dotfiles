@@ -61,6 +61,16 @@ def decision_md(slug, status="accepted", supersedes=(), feature=None):
     return "\n".join(lines) + "\nprose\n"
 
 
+def evidence_decision_md(rel, sha, status="accepted", repo=None, slug="pinned"):
+    entry = '{ path = "%s", sha = "%s" }' % (rel, sha)
+    if repo:
+        entry = '{ repo = "%s", %s' % (repo, entry[2:])
+    return (
+        '+++\nid = "decision:%s"\ntitle = "Pinned"\nstatus = "%s"\n'
+        "evidence = [ %s ]\n+++\nprose\n" % (slug, status, entry)
+    )
+
+
 class RegistryTest(unittest.TestCase):
     """A throwaway registry root, plus the writers that lay one out."""
 
@@ -489,6 +499,83 @@ class EvidenceTest(RegistryTest):
         self.add_decision("draft", status="proposed")
         _, findings = self.parse()
         self.assertEqual(findings, [])
+
+
+class DriftTest(RegistryTest):
+    """The evidence gate: check's findings, but a repo it cannot resolve is an error."""
+
+    def setUp(self):
+        super().setUp()
+        self.repos_root = os.path.join(self.root, "git")
+
+    def host(self, repo, relative, text):
+        path = os.path.join(self.repos_root, "github.com", "smores56", repo, relative)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as handle:
+            handle.write(text)
+
+    def drift(self):
+        return sdlc_graph.drift(
+            sdlc_graph.load(self.root, self.repos_root), self.root, self.repos_root
+        )
+
+    def test_a_registry_internal_pin_drifts_in_the_gate_too(self):
+        rel = self.write("claims/code.md", "one\n")
+        sha = sdlc_graph.content_sha(self.root, None, rel)
+        self.write("decisions/pinned.md", evidence_decision_md(rel, sha))
+        self.assertEqual(self.drift(), [])
+
+        self.write(rel, "two\n")
+        self.assertEqual(
+            [(item.code, item.level) for item in self.drift()], [("evidence-drift", "error")]
+        )
+
+    def test_a_resolvable_cross_repo_pin_is_clean(self):
+        self.host("dotfiles", "sdlc/sdlc_graph.py", "one\n")
+        self.write(
+            "decisions/pinned.md",
+            evidence_decision_md(
+                "sdlc/sdlc_graph.py", sdlc_graph.blob_sha(b"one\n"), repo="dotfiles"
+            ),
+        )
+        self.assertEqual(self.drift(), [])
+
+    def test_a_repo_the_gate_cannot_resolve_is_an_error(self):
+        self.write(
+            "decisions/pinned.md",
+            evidence_decision_md("sdlc/sdlc_graph.py", "0" * 40, repo="dotfiles"),
+        )
+        graph = sdlc_graph.load(self.root, self.repos_root)
+        # check keeps it a warning: only drift promises every pin resolves.
+        self.assertEqual(
+            [
+                (item.code, item.level)
+                for item in sdlc_graph.check(graph, self.root, self.repos_root)
+            ],
+            [("evidence-unavailable", "warning")],
+        )
+        self.assertEqual(
+            [(item.code, item.level) for item in self.drift()],
+            [("evidence-unavailable", "error")],
+        )
+        with self.assertRaises(ValueError):
+            sdlc_graph.drift(graph, self.root, "")
+
+        for owner in ("someone", "else"):
+            os.makedirs(os.path.join(self.repos_root, "github.com", owner, "dotfiles"))
+        self.assertEqual(
+            [(item.code, item.level) for item in self.drift()],
+            [("evidence-ambiguous", "error")],
+        )
+
+    def test_history_is_exempt_from_the_gate(self):
+        self.write(
+            "decisions/pinned.md",
+            evidence_decision_md(
+                "sdlc/sdlc_graph.py", "0" * 40, status="deprecated", repo="dotfiles"
+            ),
+        )
+        self.assertEqual(self.drift(), [])
 
 
 class EmptyRegistryTest(RegistryTest):
