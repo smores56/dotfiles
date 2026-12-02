@@ -1,5 +1,4 @@
 # Tools only machines with a display need.
 [tools]
-"github:Slackadays/Clipboard" = "0.10.0"
 "aqua:umlx5h/gtrash" = { version = "0.0.6", os = ["linux"] }
 "aqua:rclone/rclone" = { version = "1.76.0", os = ["linux"] }

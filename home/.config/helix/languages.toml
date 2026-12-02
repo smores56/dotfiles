@@ -12,10 +12,12 @@ name = "json"
 auto-format = false
 
 # oxide first: Helix takes each feature from the first server offering it, and
-# oxide's backlinks, tags, and daily notes beat marksman's.
+# oxide's backlinks, tags, and daily notes beat a pure linter's.
 [[language]]
 name = "markdown"
-language-servers = ["markdown-oxide", "marksman"]
+auto-format = true
+language-servers = ["markdown-oxide", "harper", "rumdl"]
+formatter = { command = "rumdl", args = ["fmt", "-"] }
 
 [[language]]
 name = "toml"
@@ -30,8 +32,12 @@ args = ["server"]
 command = "taplo"
 args = ["lsp", "stdio"]
 
-[language-server.marksman]
-command = "marksman"
+[language-server.harper]
+command = "harper-ls"
+
+[language-server.rumdl]
+command = "rumdl"
+args = ["server"]
 
 [language-server.markdown-oxide]
 command = "markdown-oxide"

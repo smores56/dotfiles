@@ -12,7 +12,8 @@ load ../helpers
         case $server in
             ruff) pkg='aqua:astral-sh/ruff' ;;
             taplo) pkg='aqua:tamasfe/taplo' ;;
-            marksman) pkg='aqua:artempyanykh/marksman' ;;
+            rumdl) pkg='aqua:rvben/rumdl' ;;
+            harper) pkg='github:Automattic/harper' ;;
             markdown-oxide) pkg='github:Feel-ix-343/markdown-oxide' ;;
             basedpyright) pkg='pipx:basedpyright' ;;
             *) helix_missing="$helix_missing $server(no pin)"; continue ;;

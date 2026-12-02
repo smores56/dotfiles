@@ -20,7 +20,6 @@ fd = "10.5.2"
 bat = "0.26.1"
 # vfox, not aqua: aqua has no darwin asset and would need cargo on the work Mac.
 eza = "0.23.5"
-just = "1.59.0"
 uv = "0.13.8"
 shellcheck = "0.11.0"
 # The homelab-platform gate runs both; yamllint is pipx like basedpyright.
@@ -55,4 +54,4 @@ shellcheck = "0.11.0"
 # todo.txt TUI; the list is the Syncthing file plane at /srv/files/todos.
 "github:webstonehq/tuxedo" = "2026.8.1"
 "aqua:tamasfe/taplo" = "0.10.0"
-"aqua:artempyanykh/marksman" = "2026-02-08"
+"aqua:rvben/rumdl" = "0.3.10"
