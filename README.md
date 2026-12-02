@@ -106,9 +106,9 @@ is set by hand with `gh auth login` and never comes from the cipher.
 
 ## Secrets
 
-Secrets shared across machines live encrypted in `sops.yaml`. Edit them with
-`sops sops.yaml` and commit; the next bootstrap decrypts them into mode-600
-files that only their one consumer reads.
+Secrets shared across machines live encrypted in `secrets/dotfiles.json`. Edit
+them with `sops secrets/dotfiles.json` and commit; the next bootstrap decrypts
+them into mode-600 files that only their one consumer reads.
 
 | Key | What it is | Lands in |
 | --- | --- | --- |
@@ -147,9 +147,11 @@ recovered afterwards. Copy them, `~/.ssh` and `~/.config/sops` somewhere
 off the machine:
 
 ```sh
-(cd /srv/git/github.com/smores56/nix-config && nix run .#key-backup)
 cp -a ~/.ssh ~/.config/sops /media/<usb>/
 ```
+
+The credential-handle backup itself is the sequence in homelab-platform's
+`docs/recovery-kit.md`; it needs the YubiKey that created the handle.
 
 Then install the OS ([the laptop image switch
 runbook](https://github.com/smores56/homelab-platform/blob/main/hosts/laptop/switch.md)
@@ -166,15 +168,15 @@ chmod 600 ~/.config/sops/fido2-identity.txt
 grep '^# public key:' ~/.config/sops/fido2-identity.txt   # the recipients
 # Put the new recipient in ~/.config/sops/sops.yaml in place of the reset key's
 # &yk anchor; every repo picks it up through SOPS_CONFIG.
-sops updatekeys sops.yaml
+sops updatekeys secrets/dotfiles.json
 ```
 
 With every key unplugged, this asks for the passphrase exactly once; with one
 key attached, it asks for one touch and no PIN:
 
 ```sh
-sops -d sops.yaml >/dev/null && echo admin-ok
-sops -d sops.yaml >/dev/null && echo yubikey-ok   # touch the one key
+sops -d secrets/dotfiles.json >/dev/null && echo admin-ok
+sops -d secrets/dotfiles.json >/dev/null && echo yubikey-ok   # touch the one key
 ```
 
 A few things are set once per host, outside the repository:
