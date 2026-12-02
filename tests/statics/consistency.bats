@@ -62,3 +62,10 @@ load ../helpers
     run sh -c "[ \"\$(grep -cx '    ControlMaster no' '$dotfiles_root/home/.ssh/smortress.conf')\" = 1 ]"
     assert_success
 }
+
+@test "zellij's ansi theme ships the standalone terminal palette config.kdl names" {
+    run grep -qxF 'theme "ansi"' "$dotfiles_root/home/.config/zellij/config.kdl"
+    assert_success
+    run grep -qF 'terminal_colors {' "$dotfiles_root/home/.config/zellij/themes/ansi.kdl"
+    assert_success
+}
