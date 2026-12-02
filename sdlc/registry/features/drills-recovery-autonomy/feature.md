@@ -32,6 +32,8 @@ Building an encrypted estate archive unless a drill shows the kit rows are insuf
 
 **Autonomy contract.** Merge a throwaway tenant app definition with no `tofu/`, `hosts/` or `lib/` change; confirm it is reachable at `/apps/<name>` and that `git diff --stat` shows no platform path. Then attempt a named `svc:` service and confirm there is no autonomous path, only an owner PR. Delete the app. Record the contract in the tenant docs.
 
+Decision: `decision:path-route-autonomy` (proposed until the drill proves it).
+
 **Kit pass.** Every row in `docs/core/recovery-kit.md` gets a date and an owner, or is deleted. Rows that depend on a machine that no longer exists are deleted.
 
 ### Alternatives considered

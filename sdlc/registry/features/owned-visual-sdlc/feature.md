@@ -15,3 +15,6 @@ The registry is GitHub Issues, so the shape of the work is only visible through
 The registry becomes files: markdown with TOML frontmatter, one feature
 directory of tasks, one directory of invariants. `sdlc graph` renders it and
 `sdlc check` gates it, both from the same parsed graph.
+
+Decision: `decision:file-registry-is-the-system-of-record`,
+`decision:one-graph-feeds-render-and-gate`.
