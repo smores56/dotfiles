@@ -122,6 +122,27 @@ assert_silent() {
 # Nothing from this checkout is recorded yet, as on a machine whose checkout
 # just moved: forgetting every record would lose prune's handle on retired
 # groups, so the script leaves them for prune.
+# The early exit reads only the group source, exactly as the loop does, so a
+# live record whose link sources point elsewhere is not something to prune.
+@test "a live record with a retired link source costs no rewrite" {
+    record "$state" live "$live" "$home/.config/gh" \
+        "$live/retired.yml:$home/.config/gh/retired.yml"
+    run --separate-stderr prune "$state_home"
+    assert_success
+    assert_silent
+    assert [ -f "$state/live.toml" ]
+}
+
+# The early exit must not read an unreadable record as "nothing to prune".
+@test "an unreadable record is an error, not a clean state dir" {
+    [ "$(id -u)" -eq 0 ] && skip "root reads a mode-000 file"
+    record "$state" live "$live" "$home/.config/gh"
+    chmod 000 "$state/live.toml"
+    run prune "$state_home"
+    assert_failure
+    chmod 644 "$state/live.toml"
+}
+
 @test "a state dir with no live record keeps its records" {
     record "$BATS_TEST_TMPDIR/state2/mise/dotfiles" stale "$home/old/home/.config/gh" "$home/.config/gh" \
         "$home/old/home/.config/gh/config.yml:$home/.config/gh/config.yml"

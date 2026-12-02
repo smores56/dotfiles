@@ -36,14 +36,6 @@ remove_zellij_copy() {
     log "removed the setup screen's zellij copy from ~/.local/bin"
 }
 
-# The global config pins zellij for macOS only; on Linux the image binary is
-# the terminal. Drop the install and its shim so neither shadows /usr/bin.
-remove_mise_zellij() {
-    [ "$(uname -s)" = Linux ] && [ -x /usr/bin/zellij ] || return 0
-    mise uninstall aqua:zellij-org/zellij --all >/dev/null 2>&1 || return 0
-    mise reshim >/dev/null 2>&1 || true
-}
-
 # mise resolves a tool version from the invocation cwd upward, so a shim works
 # only inside this checkout with MISE_ENV=work set. launchd runs at `/` and ssh
 # runs a ProxyCommand outside any checkout, so neither can use one: these
@@ -126,15 +118,25 @@ link_dotfiles_checkout() {
         || log "dotfiles link unchanged; see scripts/link-dotfiles-checkout.sh"
 }
 
+# `enable` rewrites the wants symlink and `start` is a bus round trip, so a
+# bootstrap on a running machine must not repeat either. The probes are cheap
+# enough to run every time; only a unit the manager disowns is touched.
+ensure_user_unit() {  # ensure_user_unit <unit> <failure message>
+    unit=$1
+    systemctl --user is-enabled --quiet "$unit" 2>/dev/null \
+        || systemctl --user enable --quiet "$unit" 2>/dev/null || true
+    systemctl --user is-active --quiet "$unit" 2>/dev/null \
+        || systemctl --user start "$unit" 2>/dev/null || log "$2"
+}
+
 # The Linux laptops get the same agent from a systemd user unit on the socket
 # the Mac's LaunchAgent binds. Started here because a fresh host has it linked
 # but not yet enabled, and the sudo tap has no other way to find it.
 load_ssh_agent_linux() {
     [ "$(uname -s)" = Linux ] || return 0
     command -v systemctl >/dev/null 2>&1 || return 0
-    systemctl --user enable --quiet ssh-agent.service 2>/dev/null || true
-    systemctl --user start ssh-agent.service 2>/dev/null \
-        || log "could not start ssh-agent.service; the sudo tap falls back to the password"
+    ensure_user_unit ssh-agent.service \
+        "could not start ssh-agent.service; the sudo tap falls back to the password"
 }
 
 # A fresh host has the wallpaper timer linked but never enabled, so the cache
@@ -143,15 +145,28 @@ load_ssh_agent_linux() {
 load_wallpapers_linux() {
     [ "$(uname -s)" = Linux ] || return 0
     command -v systemctl >/dev/null 2>&1 || return 0
-    systemctl --user enable --quiet wallpapers.timer 2>/dev/null || true
-    systemctl --user start wallpapers.timer 2>/dev/null \
-        || log "could not start wallpapers.timer; run wallpapers sync by hand"
+    ensure_user_unit wallpapers.timer "could not start wallpapers.timer; run wallpapers sync by hand"
+}
+
+# The systemd timers `start` installs run `for-each-repo` over the registered
+# list, so registration below keeps the repos current and `start` only has work
+# when the units are gone or git itself moved. SMORES_REPOS_ROOT lets the tests
+# name a throwaway root instead of the machine's.
+maintenance_scheduled() {
+    [ "$(uname -s)" = Linux ] || return 1
+    command -v systemctl >/dev/null 2>&1 || return 1
+    [ -f "${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/git-maintenance@.service" ] || return 1
+    [ "$(cat "${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles/git-maintenance.version" 2>/dev/null)" = "$(git --version)" ] || return 1
+    # is-enabled passes when any of its units is enabled, so each timer is its
+    # own question: a half-installed scheduler must be repaired.
+    for timer in hourly daily weekly; do
+        systemctl --user is-enabled --quiet "git-maintenance@$timer.timer" 2>/dev/null || return 1
+    done
 }
 
 # Background maintenance is per-user state: git's scheduler plus a registration
 # for every checkout. Registration is idempotent, so a re-run only adds clones
-# that appeared since the last bootstrap. SMORES_REPOS_ROOT lets the tests name
-# a throwaway root instead of the machine's.
+# that appeared since the last bootstrap.
 register_git_maintenance() {
     root=${SMORES_REPOS_ROOT:-$(git config --get smores.reposRoot 2>/dev/null || true)}
     if [ -z "$root" ] || [ ! -d "$root" ]; then
@@ -173,10 +188,19 @@ register_git_maintenance() {
         first=${first:-$dir}
     done
     [ -n "$first" ] || return 0
+    maintenance_scheduled && return 0
     # Start from a real checkout: start writes that repository's local config and
     # the systemd/launchd units. A host with no user bus must not fail bootstrap.
-    GIT_CONFIG_GLOBAL=$local_cfg git -C "$first" maintenance start --scheduler=auto 2>/dev/null \
-        || log "could not start the git maintenance scheduler; run it once by hand"
+    if GIT_CONFIG_GLOBAL=$local_cfg git -C "$first" maintenance start --scheduler=auto 2>/dev/null; then
+        # The version is part of the stamp because a git upgrade rewrites the
+        # units; a failed start must not latch, so only a success stamps.
+        version_file=${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles/git-maintenance.version
+        mkdir -p "${version_file%/*}" 2>/dev/null || true
+        printf '%s\n' "$(git --version)" >"$version_file.new" 2>/dev/null \
+            && mv -f "$version_file.new" "$version_file" 2>/dev/null || true
+    else
+        log "could not start the git maintenance scheduler; run it once by hand"
+    fi
     return 0
 }
 
@@ -223,7 +247,6 @@ install_noto_color_emoji() {
 link_dotfiles_checkout
 tighten_ssh_dir
 remove_zellij_copy || log "could not remove the setup screen's zellij copy"
-remove_mise_zellij || log "could not drop the Linux mise zellij install"
 sh "$(dirname "$0")/decrypt-secrets.sh" \
     || log "secrets refresh failed; run scripts/decrypt-secrets.sh by hand to see why"
 # Before the agent: its plist and the smortress ProxyCommand both exec a wrapper.

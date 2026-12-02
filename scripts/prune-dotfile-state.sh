@@ -15,6 +15,32 @@ log() { printf 'dotfiles-state: %s\n' "$*" >&2; }
 
 [ -d "$state" ] || exit 0
 
+# A state dir with no record from another checkout path is the common case and
+# has nothing to prune. One awk pass settles it; the loop below pays a sed and
+# an awk for every record, which is the bulk of a bootstrap on a current machine.
+state_from_elsewhere() {  # <state-dir>: any group source outside this checkout
+    set -- "$1"/*.toml
+    [ -f "$1" ] || return 1
+    awk -v root="$root/" '
+        FNR == 1 { seen = 0 }
+        !seen && /^source = "/ {
+            seen = 1
+            s = $0
+            sub(/^source = "/, "", s)
+            sub(/"$/, "", s)
+            if (index(s, root) != 1) found = 1
+        }
+        END { exit !found }
+    ' "$@"
+}
+rc=0
+state_from_elsewhere "$state" || rc=$?
+case $rc in
+    0) ;;          # another checkout's records exist: fall through and prune them
+    1) exit 0 ;;   # only this checkout's records: nothing to prune
+    *) exit "$rc" ;;  # an unreadable record is not a clean state dir
+esac
+
 work=$(mktemp -d) || exit 1
 trap 'rm -rf "$work"' EXIT HUP INT TERM
 

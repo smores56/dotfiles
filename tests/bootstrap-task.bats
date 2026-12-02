@@ -4,6 +4,7 @@
 load helpers
 
 mise_bin=${MISE_BIN:-$(command -v mise || true)}
+git_bin=$(command -v git)
 os=$(uname -s)
 
 # A mise shim whose version is unset is on PATH but fails at exec. Treating it
@@ -630,6 +631,14 @@ printf '%s %s\n' "\${0##*/}" "\$*" >>'$calls'
 case \${0##*/} in
     mise) case \$* in *' which '*) printf '%s\n' '$h/.local/bin/resolved' ;; esac ;;
     curl) printf 'not the pin\n' >"\${5:-/dev/null}" ;;
+    # A unit counts as running only when the test names it in systemd-state; by
+    # default the probes fail, so the task takes the enable/start path it used to.
+    systemctl) case \$* in
+        *' is-enabled '*|*' is-active '*)
+            for unit do :; done
+            [ -f '$h/systemd-state' ] && grep -qxF "\$unit" '$h/systemd-state' && exit 0
+            exit 1 ;;
+    esac ;;
 esac
 exit 0
 EOF
@@ -644,6 +653,17 @@ run_task() {
     env -i HOME="$h" PATH="/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin" \
         DOTFILES_CHECKOUT="$h/no-checkout" "$@" \
         sh "$dotfiles_root/scripts/bootstrap-task.sh"
+}
+
+# A recording git that still runs the real one, so a test can tell a scheduler
+# start from the registration that precedes it.
+git_wrapper() {
+    cat >"$h/.local/bin/git" <<EOF
+#!/bin/sh
+printf 'git %s\n' "\$*" >>'$calls'
+exec '$git_bin' "\$@"
+EOF
+    chmod 755 "$h/.local/bin/git"
 }
 
 # The mode ssh refuses to see loosened; stat spells it differently per platform.
@@ -713,6 +733,23 @@ teardown() { [ -z "${serve_pid:-}" ] || kill "$serve_pid" 2>/dev/null || true; }
     done
 }
 
+# `enable` rewrites the wants symlink and `start` is a bus round trip, so a run
+# on an already-running unit must not repeat either.
+@test "the bootstrap leaves already-running user units alone" {
+    task_home units-up Linux
+    printf '%s\n' ssh-agent.service wallpapers.timer >"$h/systemd-state"
+    run run_task
+    assert_success
+    run grep -E '^systemctl --user (enable|start)' "$calls"
+    assert_failure
+    for unit in ssh-agent.service wallpapers.timer; do
+        run grep -qx "systemctl --user is-enabled --quiet $unit" "$calls"
+        assert_success
+        run grep -qx "systemctl --user is-active --quiet $unit" "$calls"
+        assert_success
+    done
+}
+
 # Background maintenance is per-user state: git's scheduler plus a registration
 # for every checkout. The bootstrap is the only step that can create both, and
 # registration is idempotent, so re-runs only pick up new clones.
@@ -731,6 +768,64 @@ teardown() { [ -z "${serve_pid:-}" ] || kill "$serve_pid" 2>/dev/null || true; }
     assert_output --partial "$root/github.com/me/bare/.git"
     assert_output --partial "$root/github.com/me/plain"
     refute_output --partial "parked.old"
+}
+
+# The systemd unit runs `for-each-repo` over the registered list, so `start` is
+# only work when the units are gone or git itself moved. Re-running it rewrites
+# the units on every bootstrap for no change.
+@test "the bootstrap does not restart a scheduler that is already running" {
+    task_home maintenance-up Linux
+    mkdir -p "$h/.config/systemd/user" "$h/.local/state/dotfiles"
+    : >"$h/.config/systemd/user/git-maintenance@.service"
+    git --version >"$h/.local/state/dotfiles/git-maintenance.version"
+    printf '%s\n' git-maintenance@hourly.timer git-maintenance@daily.timer \
+        git-maintenance@weekly.timer >"$h/systemd-state"
+    git_wrapper
+    root=$BATS_TEST_TMPDIR/repos-up
+    git init -q "$root/github.com/me/plain"
+    run run_task SMORES_REPOS_ROOT="$root"
+    assert_success
+    run grep -q 'maintenance start' "$calls"
+    assert_failure
+    run grep -q 'maintenance register' "$calls"
+    assert_success
+    run env -i HOME="$h" PATH=/usr/bin:/bin \
+        git config --file "$h/.config/git/local.inc" --get-all maintenance.repo
+    assert_output --partial "$root/github.com/me/plain"
+}
+
+# A git upgrade rewrites the units, so the version stamp is what notices.
+@test "the bootstrap restarts the scheduler when git moved" {
+    task_home maintenance-version Linux
+    mkdir -p "$h/.config/systemd/user" "$h/.local/state/dotfiles"
+    : >"$h/.config/systemd/user/git-maintenance@.service"
+    printf 'old git\n' >"$h/.local/state/dotfiles/git-maintenance.version"
+    printf '%s\n' git-maintenance@hourly.timer git-maintenance@daily.timer \
+        git-maintenance@weekly.timer >"$h/systemd-state"
+    git_wrapper
+    root=$BATS_TEST_TMPDIR/repos-version
+    git init -q "$root/github.com/me/plain"
+    run run_task SMORES_REPOS_ROOT="$root"
+    assert_success
+    run grep -q 'maintenance start' "$calls"
+    assert_success
+}
+
+# is-enabled passes when any unit in its list is enabled, so a half-installed
+# scheduler must be caught one timer at a time.
+@test "the bootstrap restarts the scheduler when a timer is disabled" {
+    task_home maintenance-partial Linux
+    mkdir -p "$h/.config/systemd/user" "$h/.local/state/dotfiles"
+    : >"$h/.config/systemd/user/git-maintenance@.service"
+    git --version >"$h/.local/state/dotfiles/git-maintenance.version"
+    printf '%s\n' git-maintenance@hourly.timer git-maintenance@daily.timer >"$h/systemd-state"
+    git_wrapper
+    root=$BATS_TEST_TMPDIR/repos-partial
+    git init -q "$root/github.com/me/plain"
+    run run_task SMORES_REPOS_ROOT="$root"
+    assert_success
+    run grep -q 'maintenance start' "$calls"
+    assert_success
 }
 
 # The template hook is what makes a plain `git clone` join maintenance with no
