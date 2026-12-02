@@ -15,6 +15,7 @@ import os
 import subprocess
 import sys
 import threading
+import time
 
 UNIT = "agents-events"
 SESSION = "agents"
@@ -136,6 +137,31 @@ def attention_summary(session):
     return line
 
 
+def drain(unit, cursor, want, limit=4):
+    """Collect the siblings a burst wrote just after the first hit."""
+    result = journal(unit, "--after-cursor", cursor, "-n", "20", timeout=10)
+    if result is None or result.returncode != 0:
+        return []
+    found = []
+    for line in (result.stdout or "").splitlines():
+        try:
+            entry = json.loads(line)
+        except ValueError:
+            continue
+        saved = entry.get("__CURSOR")
+        if saved:
+            write_cursor(saved)
+        event = event_of(entry)
+        if not event or event.get("event") not in want:
+            continue
+        if (event.get("pane") or {}).get("is_plugin"):
+            continue
+        found.append(describe(event))
+        if len(found) >= limit:
+            break
+    return found
+
+
 def follow(unit, cursor, want, session, summary, timeout):
     args = ["-f"]
     if cursor:
@@ -178,7 +204,11 @@ def follow(unit, cursor, want, session, summary, timeout):
             timer.cancel()
     if matched is None:
         return 2 if timeout else 1
-    print(matched)
+    # A worker starting or dying writes several lines at once; one wake should
+    # carry the whole burst, not one pane change per turn.
+    time.sleep(0.2)
+    rest = drain(unit, read_cursor() or cursor, want)
+    print("\n".join([matched] + rest))
     if summary:
         print(attention_summary(session))
     return 0
