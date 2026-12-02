@@ -167,8 +167,10 @@ setup_file() {
 # use_home <fixture>: a private copy of a prepared HOME. The links into the
 # checkout are absolute, so a copy stays valid.
 use_home() {
-    h=$BATS_TEST_TMPDIR/home
-    cp -a "$BATS_FILE_TMPDIR/$1" "$h"
+    cp -a "$BATS_FILE_TMPDIR/$1" "$BATS_TEST_TMPDIR/home"
+    # Physical: fish_run's env -i drops PWD, so fish takes getcwd's spelling,
+    # and macOS's /tmp is a link to /private/tmp.
+    h=$(cd "$BATS_TEST_TMPDIR/home" && pwd -P)
 }
 
 # --- fish in a fixture HOME ---------------------------------------------------

@@ -15,13 +15,9 @@ verb_last='ssh-agent-serve.sh'
 
 # A script's suite is tests/<name>.bats. These are the declared exceptions: the
 # suites that cover a script under another name, and the scripts another layer
-# runs with no unit suite of their own. -g: bats runs a file's body in a
-# function, so a plain declare is local.
-declare -gA suite_of=(
-    [bootstrap.sh]=bootstrap-script
-    [install-mise.sh]=bootstrap-task
-    [ssh-agent-serve.sh]=bootstrap-task
-)
+# runs with no unit suite of their own. script=suite pairs, not an associative
+# array: macOS ships bash 3.2, which bats runs under there.
+suite_of='bootstrap.sh=bootstrap-script install-mise.sh=bootstrap-task ssh-agent-serve.sh=bootstrap-task'
 no_suite='build-cbonsai.sh install-bats-libs.sh install-homebrew.sh'
 
 # Every file in the tree, or about to be, that sh or bash runs: a .sh or .bash
@@ -71,7 +67,10 @@ shell_files() {
     for script in "$dotfiles_root"/scripts/*.sh; do
         name=$(basename "$script")
         case " $no_suite " in *" $name "*) continue ;; esac
-        suite=${suite_of[$name]:-${name%.sh}}
+        suite=${name%.sh}
+        for pair in $suite_of; do
+            [ "${pair%%=*}" = "$name" ] && suite=${pair#*=}
+        done
         [ -f "$dotfiles_root/tests/$suite.bats" ] || offenders="$offenders $name (tests/$suite.bats)"
     done
     assert_equal "$offenders" ""
@@ -79,9 +78,9 @@ shell_files() {
 
 @test "the declared exceptions still hold" {
     offenders=''
-    for name in $(printf '%s\n' "${!suite_of[@]}" | sort); do
-        [ -f "$dotfiles_root/scripts/$name" ] || offenders="$offenders scripts/$name"
-        [ -f "$dotfiles_root/tests/${suite_of[$name]}.bats" ] || offenders="$offenders tests/${suite_of[$name]}.bats"
+    for pair in $suite_of; do
+        [ -f "$dotfiles_root/scripts/${pair%%=*}" ] || offenders="$offenders scripts/${pair%%=*}"
+        [ -f "$dotfiles_root/tests/${pair#*=}.bats" ] || offenders="$offenders tests/${pair#*=}.bats"
     done
     for name in $no_suite $verb_last; do
         [ -f "$dotfiles_root/scripts/$name" ] || offenders="$offenders scripts/$name"

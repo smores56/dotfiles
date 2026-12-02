@@ -124,7 +124,7 @@ if $run; then
         # shellcheck disable=SC2046 # one suite path per line
         set -- $(listing)
     fi
-    exec bats --jobs "$(nproc)" "$@" "$root"/tests/statics/*.bats
+    TMPDIR=/tmp exec bats --jobs "$(nproc)" "$@" "$root"/tests/statics/*.bats
 fi
 
 listing
