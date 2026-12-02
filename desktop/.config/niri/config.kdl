@@ -44,7 +44,10 @@ layout {
         color "#00000050"
     }
 
-    background-color "#232136"
+    // Black, not Rose Pine: plymouth's bgrt splash is the firmware logo on
+    // #000000, and this is what greets the eye between the splash and
+    // Noctalia's first wallpaper. Change only if the splash background does.
+    background-color "#000000"
 
     insert-hint {
         on

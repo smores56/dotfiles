@@ -44,6 +44,11 @@ tooltip_format = "{:%-I:%M %p %a, %b %d}"
 [wallpaper]
 enabled = true
 fill_color = "#232136"
+# Fade in from black at startup so niri's first frame (black) and the splash
+# hand into the wallpaper instead of snapping to it.
+transition = ["fade"]
+transition_duration = 1500
+transition_on_startup = true
 automation.enabled = false
 
 [weather]
