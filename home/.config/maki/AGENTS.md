@@ -82,6 +82,8 @@ A worker that must be checked runs under the delegation contract, not a prose
 prompt: `agents-run start --task <id> --repo <path> --worktree <path> --gate
 '<cmd>' --goal '<one sentence>'` with the handover on stdin records
 `task.toml` and `brief.md` and prints the pane_spawn JSON; spawn with that JSON;
-on `pane_exited` run `agents-run collect --task-dir <dir>`. Only the parent's
-verdict counts — never a child's own green. Read-only research lanes in
+on `pane_exited` call the `run_collect` MCP tool with the task dir. Only the
+parent's verdict counts — never a child's own green. A `blocked` verdict means
+ask the human and start a new task with the answer in the brief; past the
+deadline, close the pane and keep the worktree. Read-only research lanes in
 `~/Documents` do not need a run.

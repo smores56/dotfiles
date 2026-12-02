@@ -225,6 +225,8 @@ def unit():
     env["PATH"] = FAKE + os.pathsep + env.get("PATH", "")
     env["FIX"] = root
     env["AGENTS_SESSION"] = "main"
+    state = tempfile.mkdtemp(prefix="agents-state.")
+    env["XDG_STATE_HOME"] = state
     client = Client(env, ["--root", workroot])
     try:
         init = client.request("initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "test", "version": "0"}})
@@ -446,6 +448,47 @@ def unit():
             expect(result["isError"] and "not found" in text, text)
         finally:
             bad.close()
+        # A verified run: the task lives under the agents state root, the
+        # worktree has a commit past the base, and the gate is the task's own.
+        repo = os.path.join(workroot, "repo")
+        os.makedirs(repo)
+        def git(*args):
+            subprocess.run(["git", "-C", repo, *args], check=True, capture_output=True, text=True)
+        git("init", "-q", "-b", "main")
+        git("config", "user.email", "test@example.com")
+        git("config", "user.name", "test")
+        with open(os.path.join(repo, "README.md"), "w", encoding="utf-8") as handle:
+            handle.write("one\n")
+        git("add", "README.md")
+        git("commit", "-qm", "init")
+        base = subprocess.run(["git", "-C", repo, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+        with open(os.path.join(repo, "FOO.txt"), "w", encoding="utf-8") as handle:
+            handle.write("done\n")
+        git("add", "FOO.txt")
+        git("commit", "-qm", "feat: add FOO")
+        task_dir = os.path.join(state, "agents", "runs", "run1", "tasks", "t")
+        os.makedirs(os.path.join(task_dir, "inbox"))
+        with open(os.path.join(task_dir, "task.toml"), "w", encoding="utf-8") as handle:
+            handle.write(
+                'schema = 1\nrun = "run1"\ntask = "t"\ngoal = "add FOO"\n'
+                'repo = "%s"\nbase = "%s"\nworktree = "%s"\n'
+                'gate = "true"\ndeadline_s = 60\ncreated = "2026-12-02T00:00:00Z"\n'
+                % (repo, base, repo)
+            )
+        with open(os.path.join(task_dir, "result.json"), "w", encoding="utf-8") as handle:
+            json.dump({"schema": 1, "run": "run1", "task": "t", "exit_code": 0,
+                       "seconds": 1.0, "summary": "did it", "budget": {"turns": 1, "cost_usd": 0}}, handle)
+        with open(os.path.join(task_dir, "status"), "w", encoding="utf-8") as handle:
+            handle.write("exited\n")
+
+        result, verdict = client.call("run_collect", {"task_dir": task_dir})
+        expect(not result.get("isError"), verdict)
+        expect(verdict["verdict"]["verdict"] == "green", verdict)
+        expect(verdict["verdict"]["diff"]["files"] == 1, verdict)
+
+        result, text = client.call("run_collect", {"task_dir": os.path.join(workroot, "outside")})
+        expect(result["isError"] and "under" in text, text)
+
         http_unit(root, workroot, env)
     finally:
         client.close()

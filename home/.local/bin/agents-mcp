@@ -758,6 +758,55 @@ def tool_doc_close(session, args):
     return result
 
 
+RUN_CLI = os.path.join(os.path.dirname(os.path.realpath(__file__)), "agents-run")
+# The gate is the slow part of a verdict; a collect that outlives this is not
+# going to answer, and the caller would rather see the timeout than hang.
+RUN_TIMEOUT_S = 1800
+
+
+def runs_root():
+    return os.path.join(
+        os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"),
+        "agents",
+        "runs",
+    )
+
+
+def tool_run_collect(session, args):
+    """The parent's verdict for one task: run the CLI that re-runs the gate.
+
+    The task directory is confined to the runs root so a prompt-injected path
+    cannot point the gate at the rest of the filesystem.
+    """
+    raw = args.get("task_dir")
+    if not isinstance(raw, str) or not raw.strip():
+        raise ToolError("task_dir is required")
+    task_dir = os.path.realpath(raw)
+    root = os.path.realpath(runs_root())
+    if task_dir != root and not task_dir.startswith(root + os.sep):
+        raise ToolError("task_dir must be under %s" % root)
+    if not os.path.isfile(os.path.join(task_dir, "task.toml")):
+        raise ToolError("%s has no task.toml" % task_dir)
+    try:
+        done = subprocess.run(
+            [RUN_CLI, "collect", "--task-dir", task_dir],
+            capture_output=True,
+            text=True,
+            timeout=RUN_TIMEOUT_S,
+        )
+    except subprocess.TimeoutExpired:
+        raise ToolError("collect did not finish within %ds" % RUN_TIMEOUT_S)
+    try:
+        with open(os.path.join(task_dir, "verdict.json"), encoding="utf-8") as handle:
+            verdict = json.load(handle)
+    except (OSError, ValueError) as exc:
+        raise ToolError(
+            "collect exited %s without a readable verdict: %s"
+            % (done.returncode, (done.stderr or str(exc)).strip())
+        )
+    return {"task_dir": task_dir, "exit_code": done.returncode, "verdict": verdict}
+
+
 TOOLS = [
     {
         "name": "session_info",
@@ -886,6 +935,18 @@ TOOLS = [
                 "no_focus": {"type": "boolean", "description": "Create without changing any client's focus."},
                 "close_on_exit": {"type": "boolean", "description": "Close the pane as soon as its command exits."},
             },
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "run_collect",
+        "description": "Run the delegation verdict for a task directory: re-runs its gate in the recorded worktree and returns verdict.json. Blocks until the gate finishes (up to 30 minutes).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "task_dir": {"type": "string", "description": "A task directory under ~/.local/state/agents/runs."},
+            },
+            "required": ["task_dir"],
             "additionalProperties": False,
         },
     },
@@ -1052,6 +1113,7 @@ HANDLERS = {
     "doc_reload": tool_doc_reload,
     "doc_focus": tool_doc_focus,
     "doc_close": tool_doc_close,
+    "run_collect": tool_run_collect,
 }
 
 READ_TOOLS = {"session_info", "pane_list", "pane_read", "attention_list", "tab_list"}
