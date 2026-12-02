@@ -93,6 +93,10 @@ def pane_id(event):
     return ("plugin_" if pane.get("is_plugin") else "terminal_") + ident
 
 
+def ignored(event, ignore):
+    return pane_id(event) in ignore
+
+
 def is_plugin_event(event):
     pane = event.get("pane")
     if pane is not None:
@@ -144,7 +148,7 @@ def attention_summary(session):
     return line
 
 
-def drain(unit, cursor, want, limit=4):
+def drain(unit, cursor, want, ignore, limit=4):
     """Collect the siblings a burst wrote just after the first hit."""
     result = journal(unit, "--after-cursor", cursor, "-n", "20", timeout=10)
     if result is None or result.returncode != 0:
@@ -161,7 +165,7 @@ def drain(unit, cursor, want, limit=4):
         event = event_of(entry)
         if not event or event.get("event") not in want:
             continue
-        if is_plugin_event(event):
+        if is_plugin_event(event) or ignored(event, ignore):
             continue
         found.append(describe(event))
         if len(found) >= limit:
@@ -169,7 +173,7 @@ def drain(unit, cursor, want, limit=4):
     return found
 
 
-def follow(unit, cursor, want, session, summary, timeout):
+def follow(unit, cursor, want, ignore, session, summary, timeout):
     args = ["-f"]
     if cursor:
         args += ["--after-cursor", cursor]
@@ -201,7 +205,7 @@ def follow(unit, cursor, want, session, summary, timeout):
                 write_cursor(saved)
             if not event or event.get("event") not in want:
                 continue
-            if is_plugin_event(event):
+            if is_plugin_event(event) or ignored(event, ignore):
                 continue
             matched = describe(event)
             break
@@ -214,7 +218,7 @@ def follow(unit, cursor, want, session, summary, timeout):
     # A worker starting or dying writes several lines at once; one wake should
     # carry the whole burst, not one pane change per turn.
     time.sleep(0.2)
-    rest = drain(unit, read_cursor() or cursor, want)
+    rest = drain(unit, read_cursor() or cursor, want, ignore)
     print("\n".join([matched] + rest))
     if summary:
         print(attention_summary(session))
@@ -228,6 +232,12 @@ def main():
     parser.add_argument("--type", action="append", dest="types", help="event type to wake on")
     parser.add_argument("--timeout", type=float, default=0, help="seconds before exiting 2")
     parser.add_argument("--no-summary", action="store_true")
+    parser.add_argument(
+        "--ignore-pane",
+        action="append",
+        dest="ignore",
+        help="pane to never wake on (default: this pane, when ZELLIJ_PANE_ID is set)",
+    )
     parser.add_argument("--status", action="store_true", help="print the attention summary and exit")
     args = parser.parse_args()
 
@@ -239,10 +249,14 @@ def main():
         cursor = latest_cursor(args.unit)
         if cursor:
             write_cursor(cursor)
+    ignore = set(args.ignore or [])
+    if not args.ignore and os.environ.get("ZELLIJ_PANE_ID"):
+        ignore.add(os.environ["ZELLIJ_PANE_ID"])
     return follow(
         args.unit,
         cursor,
         set(args.types or TYPES),
+        ignore,
         args.session,
         not args.no_summary,
         args.timeout,
