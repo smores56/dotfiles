@@ -7,3 +7,4 @@ headers = { Authorization = "Bearer ${TINYFISH_API_KEY}" }
 # loopback only and refuses non-local Host and Origin headers.
 [mcp.agents]
 url = "http://127.0.0.1:8765/mcp"
+headers = { Authorization = "Bearer ${AGENTS_MCP_TOKEN}" }

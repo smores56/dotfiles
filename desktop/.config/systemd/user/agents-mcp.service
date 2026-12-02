@@ -9,7 +9,14 @@ After=default.target
 
 [Service]
 Type=simple
-ExecStart=%h/.local/bin/agents-mcp --http --port 8765 --session agents --root /srv/git
+Environment=PATH=%h/.local/bin:%h/.local/share/mise/shims:/usr/local/bin:/usr/bin:/bin
+ExecStart=%h/.local/bin/agents-mcp --http --port 8765 --session agents --root /srv/git --token-file %h/.local/state/agents-mcp/token
+UMask=0077
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+MemoryMax=256M
+TasksMax=64
+LimitNOFILE=1024
 Restart=on-failure
 RestartSec=2
 

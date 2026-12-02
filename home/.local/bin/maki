@@ -42,4 +42,11 @@ while IFS= read -r line || [ -n "$line" ]; do
     esac
 done <"$secrets"
 
+token_file=${XDG_STATE_HOME:-$HOME/.local/state}/agents-mcp/token
+token=
+[ -r "$token_file" ] && token=$(cat "$token_file")
+# Inline, never exported: provider keys stay out of the shell environment.
+if [ -n "$token" ]; then
+    NEURALWATT_API_KEY=$neuralwatt TINYFISH_API_KEY=$tinyfish AGENTS_MCP_TOKEN=$token exec "$bin" "$@"
+fi
 NEURALWATT_API_KEY=$neuralwatt TINYFISH_API_KEY=$tinyfish exec "$bin" "$@"

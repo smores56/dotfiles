@@ -124,7 +124,8 @@ link_dotfiles_checkout() {
 ensure_user_unit() {  # ensure_user_unit <unit> <failure message>
     unit=$1
     systemctl --user is-enabled --quiet "$unit" 2>/dev/null \
-        || systemctl --user enable --quiet "$unit" 2>/dev/null || true
+        || systemctl --user enable --quiet "$unit" 2>/dev/null \
+        || log "could not enable $unit"
     systemctl --user is-active --quiet "$unit" 2>/dev/null \
         || systemctl --user start "$unit" 2>/dev/null || log "$2"
 }
@@ -153,6 +154,7 @@ load_wallpapers_linux() {
 load_agents_mcp_linux() {
     [ "$(uname -s)" = Linux ] || return 0
     command -v systemctl >/dev/null 2>&1 || return 0
+    systemctl --user daemon-reload >/dev/null 2>&1 || true
     ensure_user_unit agents-mcp.service \
         "could not start agents-mcp.service; maki's agents MCP will be unavailable"
 }

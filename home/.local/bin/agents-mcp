@@ -17,6 +17,7 @@ import json
 import logging
 import os
 import shlex
+import secrets
 import shutil
 import subprocess
 import sys
@@ -1039,6 +1040,8 @@ def error_message(request_id, code, message):
 
 def process(request, session):
     if isinstance(request, list):
+        if not request:
+            return error_message(None, -32600, "empty batch")
         responses = []
         for item in request:
             response = process(item, session)
@@ -1061,6 +1064,8 @@ def process(request, session):
         return None if is_notification else error_message(request_id, -32602, "params must be an object")
 
     if method == "initialize":
+        if is_notification:
+            return None
         requested = params.get("protocolVersion")
         version = requested if requested in PROTOCOL_VERSIONS else PROTOCOL_VERSIONS[-1]
         return result_message(request_id, {
@@ -1109,9 +1114,29 @@ def handle(request, session):
 HTTP_SESSION_ID = uuid.uuid4().hex
 
 
+def load_token(path):
+    if not path:
+        return None
+    try:
+        with open(path, encoding="utf-8") as handle:
+            token = handle.read().strip()
+        if token:
+            return token
+    except FileNotFoundError:
+        pass
+    token = secrets.token_urlsafe(32)
+    parent = os.path.dirname(path) or "."
+    os.makedirs(parent, mode=0o700, exist_ok=True)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        handle.write(token + "\n")
+    return token
+
+
 class MCPHTTPHandler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     server_version = "agents-mcp/" + SERVER_VERSION
+    timeout = 30
 
     def log_message(self, fmt, *args):
         LOG.debug("http: " + fmt, *args)
@@ -1123,8 +1148,20 @@ class MCPHTTPHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         if session_id:
             self.send_header("Mcp-Session-Id", session_id)
+        if self.close_connection:
+            self.send_header("Connection", "close")
         self.end_headers()
         self.wfile.write(body)
+
+    def _authorized(self):
+        token = self.server.token
+        if not token:
+            return True
+        if self.headers.get("Authorization") == "Bearer " + token:
+            return True
+        self.close_connection = True
+        self._json(401, error_message(None, -32001, "unauthorized"))
+        return False
 
     def _allowed(self):
         port = self.server.server_port
@@ -1139,17 +1176,27 @@ class MCPHTTPHandler(BaseHTTPRequestHandler):
         return True
 
     def do_POST(self):
+        if not self._authorized():
+            return
         if not self._allowed():
             return
         if not self.headers.get("Content-Type", "").startswith("application/json"):
+            self.close_connection = True
             self._json(415, error_message(None, -32600, "Content-Type must be application/json"))
             return
         if self.path.split("?", 1)[0] not in ("/mcp", "/"):
+            self.close_connection = True
             self.send_error(404)
             return
-        length = int(self.headers.get("Content-Length") or 0)
-        if length > MAX_LINE_BYTES:
-            self._json(413, error_message(None, -32600, "request too large"))
+        try:
+            length = int(self.headers.get("Content-Length"))
+        except (TypeError, ValueError):
+            self.close_connection = True
+            self._json(400, error_message(None, -32600, "Content-Length required"))
+            return
+        if length <= 0 or length > MAX_LINE_BYTES:
+            self.close_connection = True
+            self._json(413, error_message(None, -32600, "request size must be 1..%d bytes" % MAX_LINE_BYTES))
             return
         raw = self.rfile.read(length)
         try:
@@ -1157,10 +1204,14 @@ class MCPHTTPHandler(BaseHTTPRequestHandler):
         except ValueError:
             self._json(400, error_message(None, -32700, "parse error"))
             return
+        session_header = self.headers.get("Mcp-Session-Id")
+        if session_header and session_header != HTTP_SESSION_ID:
+            self._json(404, error_message(None, -32001, "unknown session"))
+            return
         with PROCESS_LOCK:
             response = process(request, self.server.session)
-        session_id = self.headers.get("Mcp-Session-Id")
-        if isinstance(request, dict) and request.get("method") == "initialize":
+        session_id = None
+        if session_header or (isinstance(request, dict) and request.get("method") == "initialize"):
             session_id = HTTP_SESSION_ID
         if response is None:
             self.send_response(202)
@@ -1183,18 +1234,33 @@ class MCPHTTPHandler(BaseHTTPRequestHandler):
         self._json(200, response, session_id)
 
     def do_GET(self):
-        self.send_error(405, "server-initiated streams are not supported")
-
-    def do_DELETE(self):
-        self.send_response(204)
+        if not self._authorized():
+            return
+        self.send_response(405)
+        self.send_header("Allow", "POST, DELETE")
         self.send_header("Content-Length", "0")
         self.end_headers()
 
+    def do_DELETE(self):
+        if not self._authorized():
+            return
+        session_header = self.headers.get("Mcp-Session-Id")
+        if session_header and session_header != HTTP_SESSION_ID:
+            self._json(404, error_message(None, -32001, "unknown session"))
+            return
+        self.send_response(204)
+        self.end_headers()
 
-def run_http(host, port, session):
+
+def run_http(host, port, session, token=None, token_file=None):
+    if host not in ("127.0.0.1", "localhost", "::1"):
+        raise SystemExit("refusing non-loopback --host %s" % host)
     server = ThreadingHTTPServer((host, port), MCPHTTPHandler)
+    server.daemon_threads = True
+    server.request_queue_size = 32
     server.session = session
-    LOG.info("http listening on http://%s:%d/mcp (session %s)", host, port, session)
+    server.token = token or load_token(token_file)
+    LOG.info("http listening on http://%s:%d/mcp (session %s, auth %s)", host, port, session, "on" if server.token else "off")
     try:
         server.serve_forever()
     finally:
@@ -1212,6 +1278,8 @@ def main(argv=None):
     parser.add_argument("--http", action="store_true", help="Serve MCP over streamable HTTP instead of stdio.")
     parser.add_argument("--host", default="127.0.0.1", help="HTTP bind address.")
     parser.add_argument("--port", type=int, default=8765, help="HTTP port.")
+    parser.add_argument("--token", default=None, help="Required bearer token for HTTP mode.")
+    parser.add_argument("--token-file", default=None, help="File holding the bearer token; created 0600 if absent.")
     options = parser.parse_args(argv)
 
     global READ_ONLY, ROOT, DOCS_TAB
@@ -1230,7 +1298,7 @@ def main(argv=None):
     )
     LOG.info("bound to session %s", options.session)
     if options.http:
-        run_http(options.host, options.port, options.session)
+        run_http(options.host, options.port, options.session, options.token, options.token_file)
         return 0
 
     for line in sys.stdin:
