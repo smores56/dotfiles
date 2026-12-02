@@ -23,14 +23,20 @@ local DEBOUNCE_MS = 700
 local RESTART_MS = 10000
 local MAX_PENDING = 20
 
+-- The title is one direct completion rather than a subagent, so naming costs no
+-- session and leaves no task in the list. Flash is three times cheaper than the
+-- weak tier for the same job, and reads better with thinking off.
+local API_URL = "https://api.neuralwatt.com/v1/chat/completions"
+local MODEL = "deepseek-v4.1-flash"
+local TIMEOUT_S = 15
+
 local session
-local weak_model
 local producers = {}
 local running = false
 
 -- One session, so the title state is scalars rather than per-id tables.
 local first_prompt, latest_prompt, slug
-local slugger_sess, busy, dirty
+local busy, dirty
 
 -- Prompts that only nudge the agent along name nothing, and neither does a slug
 -- built from the same words. A session resumed after a stall starts with one.
@@ -255,23 +261,47 @@ local function transcript()
   return #lines > 0 and table.concat(lines, "\n") or nil
 end
 
-local function slugger()
-  if slugger_sess then return slugger_sess end
-  local weak = maki.model.tier("weak")
-  slugger_sess = maki.agent.session({
-    session = session,
-    scope = "session",
-    name = "sushi-title",
-    thinking = "off",
-    model_spec = weak and weak.spec or weak_model,
-    system = "You title coding sessions. Reply with only a URL slug: 2 to 4 "
-      .. "lowercase words joined by hyphens, at most " .. MAX_SLUG
-      .. " characters, naming the project, files, or task the session "
-      .. "works on. Take that subject from the transcript, even when the "
-      .. "newest message only says \"continue\". Reuse the current slug "
-      .. "when it already fits. No quotes, punctuation, or explanation.",
+local SYSTEM = "You title coding sessions. Reply with only a URL slug: 2 to 4 "
+  .. "lowercase words joined by hyphens, at most " .. MAX_SLUG
+  .. " characters, naming the project, files, or task the session "
+  .. "works on. Take that subject from the transcript, even when the "
+  .. "newest message only says \"continue\". Reuse the current slug "
+  .. "when it already fits. No quotes, punctuation, or explanation."
+
+-- The completion text, or nil plus a reason the title could not be had.
+local function name_it(request)
+  local key = maki.uv.os_getenv("NEURALWATT_API_KEY")
+  if not key or key == "" then return nil, "NEURALWATT_API_KEY is unset" end
+  local body = maki.json.encode({
+    model = MODEL,
+    reasoning_effort = "none",
+    temperature = 0,
+    max_tokens = 40,
+    messages = {
+      { role = "system", content = SYSTEM },
+      { role = "user", content = request },
+    },
   })
-  return slugger_sess
+  if not body then return nil, "could not encode the request" end
+  local res, err = maki.net.request(API_URL, {
+    method = "POST",
+    headers = {
+      ["Authorization"] = "Bearer " .. key,
+      ["Content-Type"] = "application/json",
+    },
+    body = body,
+    timeout = TIMEOUT_S,
+  })
+  if not res then return nil, err end
+  if res.status < 200 or res.status >= 300 then
+    return nil, "HTTP " .. res.status
+  end
+  local parsed, perr = maki.json.decode(res.body, { luanil = { object = true, array = true } })
+  if not parsed then return nil, "bad JSON: " .. tostring(perr) end
+  local choice = parsed.choices and parsed.choices[1]
+  local text = choice and choice.message and choice.message.content
+  if type(text) ~= "string" or text == "" then return nil, "no content in the reply" end
+  return text
 end
 
 local function naming_request()
@@ -296,16 +326,16 @@ local function naming_request()
 end
 
 local function retitle()
-  local sess = slugger()
-  local text = sess and naming_request()
+  local text = naming_request()
   if not text then return end
-  local r, err = sess:prompt(text)
-  if err then
-    slugger_sess = nil
+  local reply, err = name_it(text)
+  if not reply then
+    -- The tab title is cosmetic: keep the previous slug and log one line rather
+    -- than raising inside the tail.
+    maki.log.warn("orchestrator: title: " .. tostring(err))
     return
   end
-  if not slugger_sess then return end -- the session ended under the prompt
-  local name = r and slugify(r.text) or ""
+  local name = slugify(reply)
   -- Keep the previous slug rather than let a nameless one through.
   if name ~= "" and not names_nothing(name) then
     slug = name
@@ -331,9 +361,8 @@ local function generate()
 end
 
 local function forget()
-  if slugger_sess then slugger_sess:close() end
   first_prompt, latest_prompt = nil, nil
-  slug, slugger_sess, busy, dirty = nil, nil, nil, nil
+  slug, busy, dirty = nil, nil, nil
 end
 
 local function install_title()
@@ -353,7 +382,7 @@ local function install_title()
       if first_prompt then return end
       first_prompt = text
       -- A bare nudge must not become the tab title: apply_title falls back to
-      -- the project directory until the slugger has read the transcript.
+      -- the project directory until the transcript has been read for one.
       if not is_nudge(text) then
         slug = slugify(text)
         apply_title()
@@ -379,11 +408,9 @@ end
 
 --- API --------------------------------------------------------------------
 
--- {session} is the orchestrator session id; {weak_model} backs the slugger when
--- the provider has no weak tier of its own.
+-- {session} is the orchestrator session id.
 function M.setup(opts)
   session = assert(opts and opts.session, "orchestrator.setup needs a session id")
-  weak_model = opts.weak_model
   maki.api.create_autocmd("TurnStart", {
     callback = function(ev)
       if ev.data.session_id ~= session then return end

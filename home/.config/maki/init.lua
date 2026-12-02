@@ -75,7 +75,7 @@ if orchestrator_session and orchestrator_session ~= "" then
   if not ok then
     maki.log.warn("orchestrator: load: " .. tostring(orchestrator))
   else
-    local sok, serr = pcall(orchestrator.setup, { session = orchestrator_session, weak_model = WEAK_MODEL })
+    local sok, serr = pcall(orchestrator.setup, { session = orchestrator_session })
     if not sok then
       maki.log.warn("orchestrator: setup: " .. tostring(serr))
     else

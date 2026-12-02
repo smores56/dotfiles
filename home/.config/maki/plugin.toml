@@ -4,11 +4,10 @@
 fs_read = true
 fs_write = true
 net = true
-# The sushi-title slugger opens a background subagent per chat session.
+# Part of the tool.*.input layer's broad set, not a grant used directly.
 agent = true
-# The guard makes no network calls; the empty list keeps the layer's price
-# without granting egress.
-net_hosts = []
+# The only egress this config makes is the sushi-title completion.
+net_hosts = ["api.neuralwatt.com"]
 run = true
 env = true
 session_read = true
