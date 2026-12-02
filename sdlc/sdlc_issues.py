@@ -1077,6 +1077,27 @@ def cmd_comment(args):
 # --- file registry ------------------------------------------------------------
 
 
+def _terminal_view(graph, width):
+    """Draw the diagram through mermaid-ascii; fall back to text when it cannot fit."""
+    import sdlc_render
+
+    source = sdlc_render.to_mermaid(graph, style=False)
+    if shutil.which("mermaid-ascii"):
+        try:
+            done = subprocess.run(
+                ["mermaid-ascii", "-f", "-", "--max-width", str(width)],
+                input=source,
+                capture_output=True,
+                text=True,
+                timeout=10,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            done = None
+        if done is not None and done.returncode == 0 and "could not fit" not in done.stderr:
+            return done.stdout.rstrip("\n")
+    return sdlc_render.to_ascii(graph, width=width)
+
+
 def cmd_graph(args):
     """Render the file registry; the renderer is optional, so import it here."""
     import sdlc_graph
@@ -1087,7 +1108,9 @@ def cmd_graph(args):
         raise CliError("sdlc graph needs sdlc_render: %s" % exc)
     graph = sdlc_graph.load(args.dir)
     if args.format == "ascii":
-        print(sdlc_render.to_ascii(graph))
+        print(sdlc_render.to_ascii(graph, width=args.width))
+    elif args.format == "terminal":
+        print(_terminal_view(graph, args.width or 80))
     else:
         print(sdlc_render.to_mermaid(graph, style=not args.no_style))
 
@@ -1596,7 +1619,8 @@ def build_parser():
 
     p = sub.add_parser("graph", help="render the file registry")
     registry_dir_arg(p)
-    p.add_argument("--format", choices=("mermaid", "ascii"), default="mermaid")
+    p.add_argument("--format", choices=("mermaid", "ascii", "terminal"), default="mermaid")
+    p.add_argument("--width", type=int, default=0, help="bound the view to N columns")
     # Terminal renderers treat `class` lines as nodes; drop them for a clean picture.
     p.add_argument("--no-style", action="store_true", help="omit classDef/class lines")
     p.set_defaults(fn=cmd_graph)

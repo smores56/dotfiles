@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import heapq
 import re
+import textwrap
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -30,6 +31,8 @@ STATUS_MARK = {
 }
 
 STATUS_BOX = {"done": "[x]", "in-progress": "[~]", "todo": "[ ]", "canceled": "[-]"}
+
+_INDENT_RE = re.compile(r"^(\s*)")
 
 # Dash-terminated CSS class names are unreliable in mermaid selectors.
 CLASS_STYLE = {
@@ -315,7 +318,23 @@ def _task_lines(graph, nodes, task_ids: list, sentences: dict) -> list:
     return lines
 
 
-def to_ascii(graph) -> str:
+def _wrap(line: str, width: int) -> list:
+    """Wrap to width, hanging continuations so a sentence stays one item."""
+    if width <= 0 or len(line) <= width:
+        return [line]
+    indent = _INDENT_RE.match(line).group(1)
+    body = line[len(indent):]
+    return textwrap.wrap(
+        body,
+        width=width,
+        initial_indent=indent,
+        subsequent_indent=indent + "    ",
+        break_long_words=False,
+        break_on_hyphens=False,
+    ) or [line]
+
+
+def to_ascii(graph, width: int = 0) -> str:
     """Render the graph as text grouped by feature; ASCII/Unicode only, no ANSI."""
     nodes = _nodes(graph)
     parent = _feature_of(graph)
@@ -360,5 +379,8 @@ def to_ascii(graph) -> str:
                 "  %s  %s  %s"
                 % (inv_id.ljust(id_width), _title(nodes[inv_id]).ljust(title_width), _pin_verdict(graph, inv_id))
             )
+
+    if width > 0:
+        lines = [wrapped for line in lines for wrapped in _wrap(line, width)]
 
     return "\n".join(lines)

@@ -283,3 +283,17 @@ class LoadedDriftTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class WidthTests(unittest.TestCase):
+    def test_no_line_exceeds_the_width(self):
+        out = sdlc_render.to_ascii(sample(), width=50)
+        for line in out.splitlines():
+            self.assertLessEqual(len(line), 50)
+
+    def test_continuations_hang_under_the_item(self):
+        out = sdlc_render.to_ascii(sample(), width=30)
+        self.assertTrue(any(line.startswith("      ") for line in out.splitlines()))
+
+    def test_zero_width_matches_unbounded_output(self):
+        self.assertEqual(sdlc_render.to_ascii(sample(), width=0), sdlc_render.to_ascii(sample()))
