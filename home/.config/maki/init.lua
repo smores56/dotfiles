@@ -62,7 +62,10 @@ if not orchestrator_session then
     or (maki.uv.os_homedir() .. "/.local/state")
   local recorded = pane and maki.fs.read(state .. "/agents-mcp/orchestrator.pane")
   if recorded and recorded:gsub("%s+$", "") == pane then
-    orchestrator_session = maki.session.current()
+    local saved = maki.fs.read(state .. "/agents-mcp/orchestrator.session")
+    -- maki.session.current() is nil while the config loads, so the id the
+    -- launcher wrote is the only one available this early.
+    orchestrator_session = saved and saved:gsub("%s+$", "") or nil
   end
 end
 maki.log.info(string.format(

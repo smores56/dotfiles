@@ -367,6 +367,9 @@ function M.setup(opts)
     end,
   })
   install_title()
+  -- The title outlives a reload only as the terminal's OSC title, so put it
+  -- back from the session now instead of waiting for the next turn.
+  pcall(apply_title)
 end
 
 -- Start a watch. {spec.cmd} is an argv table whose stdout lines are reported;

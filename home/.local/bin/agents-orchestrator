@@ -7,9 +7,11 @@ set -u
 state=${XDG_STATE_HOME:-$HOME/.local/state}/agents-mcp
 mkdir -p "$state"
 id=D8ji69XbVZJDpber7Mt5G1
-# The orchestrator map: maki plugins scope their housekeeping to this id.
+# The orchestrator map: maki plugins scope their housekeeping to this id. The
+# file is what a reload sees, since init.lua cannot ask for the session then.
 MAKI_ORCHESTRATOR_SESSION=$id
 export MAKI_ORCHESTRATOR_SESSION
+printf '%s\n' "$id" > "$state/orchestrator.session"
 
 [ -n "${ZELLIJ_PANE_ID:-}" ] && printf '%s\n' "$ZELLIJ_PANE_ID" > "$state/orchestrator.pane"
 
