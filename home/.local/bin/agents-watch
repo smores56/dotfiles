@@ -93,8 +93,16 @@ def pane_id(event):
     return ("plugin_" if pane.get("is_plugin") else "terminal_") + ident
 
 
+def bare(ident):
+    ident = str(ident)
+    for prefix in ("terminal_", "plugin_"):
+        if ident.startswith(prefix):
+            return ident[len(prefix):]
+    return ident
+
+
 def ignored(event, ignore):
-    return pane_id(event) in ignore
+    return bare(pane_id(event)) in ignore
 
 
 def is_plugin_event(event):
@@ -249,9 +257,9 @@ def main():
         cursor = latest_cursor(args.unit)
         if cursor:
             write_cursor(cursor)
-    ignore = set(args.ignore or [])
+    ignore = {bare(pane) for pane in args.ignore or []}
     if not args.ignore and os.environ.get("ZELLIJ_PANE_ID"):
-        ignore.add(os.environ["ZELLIJ_PANE_ID"])
+        ignore.add(bare(os.environ["ZELLIJ_PANE_ID"]))
     return follow(
         args.unit,
         cursor,
