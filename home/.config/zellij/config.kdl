@@ -51,3 +51,34 @@ keybinds {
         }
     }
 }
+explicit_theme_hue "dark"
+// The browser paints ANSI slots from this block alone: unlike `zellij
+// terminal`, it never reads themes/ansi.kdl's terminal_colors, so these
+// duplicate the Rose Pine Moon table the other clients take from the theme.
+web_client {
+    font_size 15
+    theme {
+        foreground "#e0def4"
+        background "#232136"
+        cursor "#e0def4"
+        cursor_accent "#232136"
+        selection_foreground "#e0def4"
+        selection_background "#44415a"
+        black "#393552"
+        red "#eb6f92"
+        green "#3e8fb0"
+        yellow "#f6c177"
+        blue "#9ccfd8"
+        magenta "#c4a7e7"
+        cyan "#ea9a97"
+        white "#e0def4"
+        bright_black "#6e6a86"
+        bright_red "#eb6f92"
+        bright_green "#3e8fb0"
+        bright_yellow "#f6c177"
+        bright_blue "#9ccfd8"
+        bright_magenta "#c4a7e7"
+        bright_cyan "#ea9a97"
+        bright_white "#e0def4"
+    }
+}
