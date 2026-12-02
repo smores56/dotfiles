@@ -392,14 +392,18 @@ have_pickers() {
         skip "fzf, fd or rg not installed"
 }
 
-# identity's r lists every checkout under the repositories root, which the
-# fixture stands in for; w jumps within this repo and never offers the bare gitdir.
-@test "r lists every worktree and w jumps to one, never the bare gitdir" {
+# identity's r lists every repo under the repositories root, which the fixture
+# stands in for, by name, and jumps to its default checkout; w jumps within this
+# repo and never offers the bare gitdir.
+@test "r jumps to a repo's default checkout and w to any worktree, never the bare gitdir" {
     use_home personal-home
     have_pickers
     pickers=$(picker_root)
+    run --separate-stderr pick_ r r "$h" /srv/git "$pickers"
+    assert_output "JUMP $pickers/github.com/o/r/main"
+    # Names only: a worktree's branch is not something r offers.
     run --separate-stderr pick_ r feat "$h" /srv/git "$pickers"
-    assert_output "JUMP $pickers/github.com/o/r/feat"
+    assert_output ""
     run --separate-stderr pick_ w feat "$pickers/github.com/o/r/main"
     assert_output "JUMP $pickers/github.com/o/r/feat"
     # The bare gitdir's line is the only one a `(bare)` query can match; the
