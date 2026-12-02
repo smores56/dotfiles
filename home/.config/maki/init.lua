@@ -68,21 +68,21 @@ if not orchestrator_session then
     orchestrator_session = saved and saved:gsub("%s+$", "") or nil
   end
 end
-maki.log.info(string.format(
-  "orchestrator: gate pane=%s recorded=%s session=%s",
-  tostring(maki.uv.os_getenv("ZELLIJ_PANE_ID")),
-  tostring(maki.fs.read((maki.uv.os_getenv("XDG_STATE_HOME") or (maki.uv.os_homedir() .. "/.local/state")) .. "/agents-mcp/orchestrator.pane")),
-  tostring(orchestrator_session)
-))
 if orchestrator_session and orchestrator_session ~= "" then
+  -- Wrapped so a broken module warns instead of silently leaving the session
+  -- unwatched; this failure mode already cost one afternoon.
   local ok, orchestrator = pcall(require, "orchestrator")
-  maki.log.info("orchestrator: require " .. tostring(ok) .. " " .. tostring(orchestrator))
-  if ok then
+  if not ok then
+    maki.log.warn("orchestrator: load: " .. tostring(orchestrator))
+  else
     local sok, serr = pcall(orchestrator.setup, { session = orchestrator_session, weak_model = WEAK_MODEL })
-    maki.log.info("orchestrator: setup " .. tostring(sok) .. " " .. tostring(serr))
-    -- The agents Zellij session's changes: a worker dying, a tab opened or closed.
-    local wok, werr = pcall(orchestrator.watch, { cmd = { "agents-watch", "--stream" }, prefix = "agents: " })
-    maki.log.info("orchestrator: watch " .. tostring(wok) .. " " .. tostring(werr))
+    if not sok then
+      maki.log.warn("orchestrator: setup: " .. tostring(serr))
+    else
+      -- The agents Zellij session's changes: a worker dying, a tab opened or closed.
+      local wok, werr = pcall(orchestrator.watch, { cmd = { "agents-watch", "--stream" }, prefix = "agents: " })
+      if not wok then maki.log.warn("orchestrator: watch: " .. tostring(werr)) end
+    end
   end
 end
 
