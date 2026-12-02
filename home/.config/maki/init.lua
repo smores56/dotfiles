@@ -30,6 +30,15 @@ maki.keymap.set({ "n", "i" }, "<Tab>", function()
   if maki.ui.action("ghost.accept") then return end
 end)
 
+-- Picking up a config or plugin edit means typing /reload; Ctrl-R does it in
+-- place, from the input or from normal mode.
+maki.keymap.set({ "n", "i" }, "<C-r>", function()
+  local ok, err = maki.api.run_command("/reload")
+  if not ok then
+    maki.ui.flash("reload failed: " .. tostring(err))
+  end
+end)
+
 -- TinyFish's MCP server ships wallet, monitor, and browser-automation tools.
 -- A deny rule cannot say "everything but search", and always_yolo bypasses a
 -- per-server default, so stop the rest here. plugin.toml carries the grants
