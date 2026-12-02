@@ -385,17 +385,6 @@ checksum = "sha256:713734314c3e71894b9e77513c5349835eefbd52908445a0d73b0c7dc4693
 url = "https://github.com/tamasfe/taplo/releases/download/0.10.0/taplo-darwin-aarch64.gz"
 url_api = "https://api.github.com/repos/tamasfe/taplo/releases/assets/257323110"
 
-[[tools."aqua:zellij-org/zellij"]]
-version = "0.46.1"
-backend = "aqua:zellij-org/zellij"
-specifiers = ["0.46.1"]
-
-[tools."aqua:zellij-org/zellij"."platforms.macos-arm64"]
-checksum = "sha256:97ace8e179b98576debd963870424cf208e1ef4fc9bd6180e3c73ff1d798087d"
-checksum_source = "mise-versions"
-url = "https://github.com/zellij-org/zellij/releases/download/v0.46.1/zellij-aarch64-apple-darwin.tar.gz"
-url_api = "https://api.github.com/repos/zellij-org/zellij/releases/assets/786127642"
-
 [[tools.bat]]
 version = "0.26.1"
 backend = "aqua:sharkdp/bat"
@@ -648,6 +637,20 @@ checksum = "sha256:7cde3e1d8418b218146241e7e68b0d5c2fb3b9dcdb0c7622deb6d9f4417a1
 checksum_source = "mise-versions"
 url = "https://github.com/olastor/age-plugin-fido2-hmac/releases/download/v0.5.0/age-plugin-fido2-hmac-v0.5.0-darwin-arm64.tar.gz"
 url_api = "https://api.github.com/repos/olastor/age-plugin-fido2-hmac/releases/assets/417696825"
+
+[[tools."github:smores56/zellij-build"]]
+version = "zellij-793aa61"
+backend = "github:smores56/zellij-build"
+specifiers = ["zellij-793aa61"]
+
+[tools."github:smores56/zellij-build".options]
+matching = "aarch64-apple-darwin.tar.gz"
+
+[tools."github:smores56/zellij-build"."platforms.macos-arm64"]
+checksum = "sha256:4b246fdf842f595a227eeb82ebdf3ffd709d23faea5ee2f023187877aaec6c19"
+checksum_source = "mise-versions"
+url = "https://github.com/smores56/zellij-build/releases/download/zellij-793aa61/zellij-aarch64-apple-darwin.tar.gz"
+url_api = "https://api.github.com/repos/smores56/zellij-build/releases/assets/820345320"
 
 [[tools."github:umputun/revdiff"]]
 version = "1.15.0"

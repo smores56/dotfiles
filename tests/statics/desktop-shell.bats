@@ -62,3 +62,15 @@ load ../helpers
         "$dotfiles_root/desktop/.config/mimeapps.list"
     assert_success
 }
+
+@test "Zellij.app is refreshed from the mise binary, not a version guess" {
+    hook=$dotfiles_root/mise.desktop.toml
+    run grep -qF 'bin=$(mise which zellij' "$hook"
+    assert_success
+    run grep -qF '"$bin" setup --install-desktop-entry' "$hook"
+    assert_success
+    # zellij compares the installed build itself; a version guard here would
+    # leave the app on the old build when a rebuild keeps the version.
+    run grep -qF 'CFBundleShortVersionString' "$hook"
+    assert_failure
+}

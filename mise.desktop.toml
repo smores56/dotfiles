@@ -48,16 +48,13 @@ run = '''if [ "$(uname -s)" = Linux ] && [ -d "$HOME/.local/share/fonts" ] \
 fi'''
 
 # Zellij.app embeds a copy of the binary, so a mise upgrade leaves the window
-# on the old one. Probe the mise-installed binary, never PATH: the setup
-# screen's ~/.local/bin copy would shadow it and freeze the app at one version.
+# on the old one. `setup --install-desktop-entry` is a no-op when the app is
+# already that build: zellij records the source's size and mtime in the plist
+# and compares them, which a version check here would miss for a rebuild that
+# keeps the version number. Probe the mise-installed binary, never PATH: the
+# setup screen's ~/.local/bin copy would shadow it.
 [bootstrap.hooks.post-tools]
 description = "install or refresh Zellij.app after a zellij upgrade"
 run = '''[ "$(uname -s)" = Darwin ] || exit 0
 bin=$(mise which zellij 2>/dev/null) || exit 0
-current=$("$bin" --version 2>/dev/null | awk '{print $2}')
-bundle=$HOME/Applications/Zellij.app
-bundled=$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' \
-    "$bundle/Contents/Info.plist" 2>/dev/null || true)
-if [ -z "$current" ] || [ "$bundled" != "$current" ]; then
-    "$bin" setup --install-desktop-entry
-fi'''
+"$bin" setup --install-desktop-entry'''
