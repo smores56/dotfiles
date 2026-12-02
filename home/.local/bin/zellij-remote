@@ -1,0 +1,25 @@
+#!/bin/sh
+# Attach the smortress terminal as a remote zellij session on this machine.
+#
+# Two tokens exist on the server and only one of them expires. The login token
+# never does; a *session* token lives four weeks from the login that minted it,
+# which is what `--remember` caches. So this never depends on the cached one: it
+# hands the login token over on every attach, and `--remember` only keeps the
+# cached session token fresh for a bare `zellij attach <url>` in between.
+#
+# The token is read from the file scripts/decrypt-secrets.sh writes -- one sops
+# decrypt at bootstrap, not one YubiKey touch per attach. It reaches the client
+# as an argument, which the owner's own processes can read; there is no flag
+# that takes it from a file, so the file stays 600 and nothing here logs it.
+set -eu
+
+url=${ZELLIJ_REMOTE_URL:-https://terminal.sammohr.dev/main}
+token_file=${XDG_CONFIG_HOME:-$HOME/.config}/zellij/web-token
+
+if [ ! -r "$token_file" ]; then
+    printf 'zellij-remote: no token at %s\n' "$token_file" >&2
+    printf 'zellij-remote: add ZELLIJ_WEB_TOKEN to secrets/dotfiles.json, then run scripts/decrypt-secrets.sh\n' >&2
+    exit 1
+fi
+
+exec zellij attach "$url" --token "$(cat "$token_file")" --remember

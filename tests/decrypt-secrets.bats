@@ -21,6 +21,7 @@ printf 'TINYFISH_API_KEY=%s\n' "$FAKE_TINYFISH"
 [ -n "$FAKE_PAT" ] && printf 'GITHUB_PERSONAL_PAT=%s\n' "$FAKE_PAT"
 [ -n "$FAKE_WORK_PAT" ] && printf 'GITHUB_WORK_PAT=%s\n' "$FAKE_WORK_PAT"
 [ -n "$FAKE_SMORTRESS_SSH_KEY" ] && printf 'SMORTRESS_SSH_KEY=%s\n' "$FAKE_SMORTRESS_SSH_KEY"
+[ -n "$FAKE_ZELLIJ_TOKEN" ] && printf 'ZELLIJ_WEB_TOKEN=%s\n' "$FAKE_ZELLIJ_TOKEN"
 exit 0
 EOF
     # The token is exported by the shell env, never handed to gh: any gh call is a
@@ -53,10 +54,12 @@ EOF
     fake_pat=ghp_test
     fake_work_pat=ghp_work
     fake_key=ssh-key-test
+    fake_zellij=
 
     secrets_env=$home/.config/maki/secrets.env
     token=$home/.config/gh/token
     ssh_key=$home/.ssh/id_smortress
+    zellij_token=$home/.config/zellij/web-token
     state=$home/.local/state/dotfiles/secrets.sha256
 }
 
@@ -70,7 +73,7 @@ secrets() {
         FAKE_MISE_ENV="$fake_mise_env" FAKE_MISE_FAIL="$fake_mise_fail" \
         FAKE_NEURALWATT="$fake_neuralwatt" FAKE_TINYFISH="$fake_tinyfish" \
         FAKE_PAT="$fake_pat" FAKE_WORK_PAT="$fake_work_pat" \
-        FAKE_SMORTRESS_SSH_KEY="$fake_key" \
+        FAKE_SMORTRESS_SSH_KEY="$fake_key" FAKE_ZELLIJ_TOKEN="$fake_zellij" \
         DOTFILES_SECRETS="$cipher" \
         sh "$dotfiles_root/scripts/decrypt-secrets.sh" "$@"
 }
@@ -81,7 +84,7 @@ secrets_default() {
     env -i HOME="$home" PATH="$bin:/usr/bin:/bin" SECRETS_LOG="$log" \
         FAKE_NEURALWATT="$fake_neuralwatt" FAKE_TINYFISH="$fake_tinyfish" \
         FAKE_PAT="$fake_pat" FAKE_WORK_PAT="$fake_work_pat" \
-        FAKE_SMORTRESS_SSH_KEY="$fake_key" \
+        FAKE_SMORTRESS_SSH_KEY="$fake_key" FAKE_ZELLIJ_TOKEN="$fake_zellij" \
         sh "$dotfiles_root/scripts/decrypt-secrets.sh" "$@"
 }
 
@@ -119,6 +122,23 @@ mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
     assert_success
     assert_equal "$(mode_of "$ssh_key")" 600
     assert_equal "$(mode_of "$home/.ssh")" 700
+}
+
+# The web terminal's login token: one decrypt at bootstrap, because the token
+# never expires and a per-attach decrypt would cost a YubiKey touch every time.
+@test "the web terminal token is written for its client, mode 600" {
+    fake_zellij=web-token-test
+    run secrets
+    assert_success
+    assert_equal "$(cat "$zellij_token" 2>/dev/null)" web-token-test
+    assert_equal "$(mode_of "$zellij_token" 2>/dev/null)" 600
+}
+
+@test "a cipher without the terminal token leaves the machine without one, and is not an error" {
+    run secrets
+    assert_success
+    run test -e "$zellij_token"
+    assert_failure
 }
 
 @test "the smortress key stays out of the Maki cache and the output" {
@@ -359,6 +379,7 @@ mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
     run secrets
     assert_failure
     fake_key=ssh-key-test
+    fake_zellij=
     run secrets
     assert_success
     run grep -qx 'ssh-key-test' "$ssh_key"

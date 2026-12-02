@@ -22,6 +22,7 @@ add-sudo-credential	scripts/add-sudo-credential.sh
 check-sudo-pins	scripts/check-sudo-pins.sh
 bootstrap-script	scripts/bootstrap.sh
 decrypt-secrets	scripts/decrypt-secrets.sh
+zellij-remote	home/.local/bin/zellij-remote
 wallpapers	desktop/.local/bin/wallpapers
 gh-sdlc	home/.local/bin/gh-sdlc home/.config/sdlc/*
 sdlc	sdlc/*

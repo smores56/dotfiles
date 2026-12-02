@@ -1,7 +1,8 @@
 #!/bin/sh
-# Decrypt secrets/dotfiles.json once (one passphrase prompt) into three
-# mode-600 files: the Maki provider keys, a personal machine's GitHub token, and
-# the smortress ssh key. A work machine's token is set by hand and never touched.
+# Decrypt secrets/dotfiles.json once (one passphrase prompt) into four
+# mode-600 files: the Maki provider keys, a personal machine's GitHub token, the
+# smortress ssh key, and the web terminal's login token. A work machine's token
+# is set by hand and never touched.
 set -eu
 
 root=$(cd -- "$(dirname -- "$0")/.." && pwd)
@@ -10,6 +11,9 @@ config=${XDG_CONFIG_HOME:-$HOME/.config}
 secrets=$config/maki/secrets.env
 token=$config/gh/token
 ssh_key=$HOME/.ssh/id_smortress
+# One decrypt at bootstrap rather than one YubiKey touch per attach: the token
+# never expires, so this is the file a machine keeps and its client reads.
+zellij_token=$config/zellij/web-token
 key=$config/sops/keys.age
 state=${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles/secrets.sha256
 
@@ -64,10 +68,11 @@ state_line=$(cat "$state" 2>/dev/null || true)
 have=
 token_marker=
 ssh_key_marker=
+zellij_marker=
 if [ -n "$state_line" ]; then
-    # <cipher sha> <token marker> <ssh key marker>; a missing marker forces a
-    # decrypt, so a state from an older script still settles.
-    read -r have token_marker ssh_key_marker _rest <<EOF
+    # <cipher sha> <token marker> <ssh key marker> <zellij marker>; a missing
+    # marker forces a decrypt, so a state from an older script still settles.
+    read -r have token_marker ssh_key_marker zellij_marker _rest <<EOF
 $state_line
 EOF
 fi
@@ -86,7 +91,14 @@ if ! $prune && [ "$want" = "$have" ] && [ -s "$secrets" ]; then
     case $ssh_key_marker in
         yes) [ -s "$ssh_key" ] && { chmod 600 "$ssh_key"; ssh_key_ok=yes; } ;;
     esac
-    if [ "$token_ok" = yes ] && [ "$ssh_key_ok" = yes ]; then
+    # none is the cipher having no token, which is not an error: the wrapper
+    # says so when a machine asks it to attach.
+    zellij_ok=no
+    case $zellij_marker in
+        none) zellij_ok=yes ;;
+        yes) [ -s "$zellij_token" ] && { chmod 600 "$zellij_token"; zellij_ok=yes; } ;;
+    esac
+    if [ "$token_ok" = yes ] && [ "$ssh_key_ok" = yes ] && [ "$zellij_ok" = yes ]; then
         exit 0
     fi
 fi
@@ -115,6 +127,7 @@ tinyfish=$(value_of TINYFISH_API_KEY)
 # sops writes a multi-line dotenv value on one double-quoted line with \n
 # escapes; ssh needs the real newlines back.
 ssh_key_value=$(printf '%b' "$(value_of SMORTRESS_SSH_KEY)")
+zellij_value=$(value_of ZELLIJ_WEB_TOKEN)
 pat=
 [ -z "$pat_name" ] || pat=$(value_of "$pat_name")
 
@@ -136,6 +149,14 @@ write_private() {  # write_private <path> <line>...: atomic, mode 600
 write_private "$secrets" "NEURALWATT_API_KEY=$neuralwatt" "TINYFISH_API_KEY=$tinyfish"
 write_private "$ssh_key" "$ssh_key_value"
 ssh_key_marker=yes
+zellij_marker=none
+if [ -n "$zellij_value" ]; then
+    write_private "$zellij_token" "$zellij_value"
+    zellij_marker=yes
+elif $prune; then
+    rm -f "$zellij_token"
+    log "$cipher has no ZELLIJ_WEB_TOKEN; removed $zellij_token"
+fi
 
 token_marker=$pat_name:none
 if [ -z "$pat_name" ]; then
@@ -151,5 +172,5 @@ else
 fi
 
 mkdir -p "$(dirname "$state")"
-printf '%s %s %s\n' "$want" "$token_marker" "$ssh_key_marker" >"$state"
+printf '%s %s %s %s\n' "$want" "$token_marker" "$ssh_key_marker" "$zellij_marker" >"$state"
 log "wrote $secrets"
