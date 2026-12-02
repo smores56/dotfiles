@@ -327,6 +327,8 @@ setup_file() {
     assert_equal "$(gitcfg "$h/scratch" user.name)" "Sam Mohr"
     assert_equal "$(gitcfg "$h/scratch" user.email)" sam@sammohr.dev
     assert_equal "$(gitcfg "$h/scratch" smores.flow)" local
+    # d's pull carries only --ff-only; the dirty-tree stash is config.
+    assert_equal "$(gitcfg "$h/scratch" rebase.autostash)" true
     run grep -qF 'd=/srv/git/github.com/' <<<"$(gitcfg "$h/scratch" alias.get)"
     assert_success
     run test -z "$(gitcfg "$h/scratch" commit.gpgsign)"
