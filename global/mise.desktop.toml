@@ -1,3 +1,4 @@
+# Tools for the desktop lane; this file's own dotfiles and packages live in the repository's mise.desktop.toml.
 # Tools only machines with a display need.
 [tools]
 "aqua:umlx5h/gtrash" = { version = "0.0.6", os = ["linux"] }

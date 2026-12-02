@@ -20,11 +20,12 @@ load ../helpers
 }
 
 @test "the agent docs tell agents to clone with git get" {
-    offenders=''
-    for doc in "$dotfiles_root/home/.claude/CLAUDE.md" "$dotfiles_root/home/.config/maki/AGENTS.md"; do
-        grep -qF '`git get <owner/repo>`' "$doc" || offenders="$offenders ${doc#"$dotfiles_root"/}"
-    done
-    assert_equal "$offenders" ""
+    # CLAUDE.md imports the shared rules instead of copying them, so the rule is
+    # asserted once, against the file both agents read.
+    run grep -qF '`git get <owner/repo>`' "$dotfiles_root/home/.config/maki/AGENTS.md"
+    assert_success
+    run grep -qxF '@~/.config/maki/AGENTS.md' "$dotfiles_root/home/.claude/CLAUDE.md"
+    assert_success
 }
 
 @test "the personal SDLC registry is hardcoded" {

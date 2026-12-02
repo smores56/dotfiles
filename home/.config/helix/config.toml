@@ -18,9 +18,6 @@ cursor-line = "hint"
 [editor.auto-save]
 focus-lost = true
 
-[editor.auto-save.after-delay]
-enable = true
-
 [editor.file-picker]
 hidden = false
 

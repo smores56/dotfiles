@@ -9,4 +9,4 @@ repos_root = "/srv/git"
 "~/.ssh/smortress.conf" = { source = "home/.ssh/smortress.conf" }
 "~/.config/fish/conf.d/85-identity.fish" = { source = "identity/.config/fish/conf.d/85-identity.fish.tera", mode = "template" }
 "~/.config/git/machine.inc" = { source = "identity/.config/git/machine.inc.tera", mode = "template" }
-"~/.config/git/work.inc" = { source = "identity/.config/git/work.inc.tera", mode = "template" }
+"~/.config/git/work.inc" = { source = "identity/.config/git/work.inc" }

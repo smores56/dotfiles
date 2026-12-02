@@ -1,3 +1,4 @@
+# The desktop lane's dotfiles and packages; the tools it needs live in global/mise.desktop.toml.
 # Machines with a display.
 [dotfiles]
 "~/.config/aerospace/aerospace.toml" = { source = "desktop/.config/aerospace/aerospace.toml", variants = [{ os = "macos" }] }

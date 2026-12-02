@@ -127,11 +127,9 @@ setup_file() {
     for target in .zshenv .config/shell/env.sh .config/fish/config.fish \
         .config/fish/conf.d/20-abbreviations.fish .config/helix/config.toml \
         .config/helix/languages.toml \
-        .config/zellij/config.kdl .config/zellij/themes/ansi.kdl .config/yazi/yazi.toml \
+        .config/zellij/config.kdl .config/yazi/yazi.toml \
         .config/gh/config.yml .config/sdlc/gh-dash.yml .local/bin/gh-sdlc \
         .local/share/gh/extensions/gh-sdlc/gh-sdlc .local/bin/sops-age-key \
-        .local/bin/maki .config/maki/init.lua .config/maki/mcp.toml \
-        .config/maki/plugin.toml .config/maki/permissions.toml \
         .agents/skills/sdlc/SKILL.md \
         .claude/CLAUDE.md .claude/agents/Explore.md; do
         run links_into_repo "$h/$target"
@@ -306,6 +304,12 @@ setup_file() {
     # the path the repo root var feeds has to have interpolated.
     run grep -qF 'path dirname /srv/git/*/*/*/*/.git' "$h/.config/fish/conf.d/85-identity.fish"
     assert_success
+    # maki is a personal-machine tool: the profile gate deploys it here, and
+    # AGENTS.md with it, while the shared base and the work Mac get neither.
+    run links_into_repo "$h/.local/bin/maki"
+    assert_success
+    run links_into_repo "$h/.config/maki/AGENTS.md"
+    assert_success
 }
 
 # The route is one file under home/, included by both ssh configs: the tailnet is
@@ -351,8 +355,9 @@ setup_file() {
 @test "the desktop and work applies exit 0, and desktop stays out of identity" {
     assert_equal "$(apply_status desktop-home)" 0
     use_home desktop-home
+    # maki is gated to the identity profile: a work Mac must not get the wrapper.
     run links_into_repo "$h/.local/bin/maki"
-    assert_success
+    assert_failure
     run test -e "$h/.config/git/config"
     assert_failure
     # The work identity applies the same desktop environment plus work/.
