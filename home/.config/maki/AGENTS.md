@@ -4,6 +4,7 @@
 - Resuming: the issues-only registry (`smores56/sdlc`, `$SDLC_REPO`) is driven by `s` (`sdlc tui`, the persistent fzf dashboard): features and tasks are views of one session, with the preview and every action in place. Agents call the CLI literally (`sdlc list`, `sdlc show <n>`, `sdlc status <n>`, `sdlc next <n>`) because the dashboard needs an interactive shell. Never resume from conversation memory
 - `/srv/git` is the repository root: repos are plain clones at `/srv/git/<host>/<owner>/<repo>` with the default branch checked out. Create one with `gc <owner/repo>` (a fish function: `gh repo clone <owner/repo> /srv/git/github.com/<owner/repo>`) and clone nowhere else
 - Worktrees live inside the repo at `<repo>/.worktrees/<slug>`, never beside it and never nested in the main checkout; create one with `git -C <repo> worktree add .worktrees/<slug> -b <branch> origin/main` after `git fetch` and use the path you named — no JSON
+- Files for the human to read or edit go in `~/Documents` (the shared scratchpad: ideas, notes, drafts). Every other throwaway file goes in `/tmp`. Write nothing else outside the repo
 - Branches have these shapes: `smores/<slug>` in personal repos, `{ticket}-<slug>` for ticketed work and `{type}/<slug>` for unticketed work in employer repos; never hand-build another shape
 - Sync with `git fetch` in any worktree
 - Run `research` before any non-trivial design; run `review` before merging non-trivial changes
