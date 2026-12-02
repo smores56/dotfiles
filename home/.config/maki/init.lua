@@ -65,11 +65,22 @@ if not orchestrator_session then
     orchestrator_session = maki.session.current()
   end
 end
+maki.log.info(string.format(
+  "orchestrator: gate pane=%s recorded=%s session=%s",
+  tostring(maki.uv.os_getenv("ZELLIJ_PANE_ID")),
+  tostring(maki.fs.read((maki.uv.os_getenv("XDG_STATE_HOME") or (maki.uv.os_homedir() .. "/.local/state")) .. "/agents-mcp/orchestrator.pane")),
+  tostring(orchestrator_session)
+))
 if orchestrator_session and orchestrator_session ~= "" then
-  local orchestrator = require("orchestrator")
-  orchestrator.setup({ session = orchestrator_session, weak_model = WEAK_MODEL })
-  -- The agents Zellij session's changes: a worker dying, a tab opened or closed.
-  orchestrator.watch({ cmd = { "agents-watch", "--stream" }, prefix = "agents: " })
+  local ok, orchestrator = pcall(require, "orchestrator")
+  maki.log.info("orchestrator: require " .. tostring(ok) .. " " .. tostring(orchestrator))
+  if ok then
+    local sok, serr = pcall(orchestrator.setup, { session = orchestrator_session, weak_model = WEAK_MODEL })
+    maki.log.info("orchestrator: setup " .. tostring(sok) .. " " .. tostring(serr))
+    -- The agents Zellij session's changes: a worker dying, a tab opened or closed.
+    local wok, werr = pcall(orchestrator.watch, { cmd = { "agents-watch", "--stream" }, prefix = "agents: " })
+    maki.log.info("orchestrator: watch " .. tostring(wok) .. " " .. tostring(werr))
+  end
 end
 
 -- Reset this session's history once it passes half the context window instead
