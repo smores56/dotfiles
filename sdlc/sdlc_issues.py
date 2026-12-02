@@ -98,9 +98,9 @@ TuiBinding = namedtuple("TuiBinding", "key action label scope")
 TUI_APPROVAL_MARK = {"approved": "A", "stale": "!", "missing": "-"}
 TUI_DESIGN_LINES = 40
 TUI_FZF_FLAGS = (
-    "--layout=reverse", "--border", "--info=inline",
+    "--layout=default", "--border", "--info=inline",
     "--id-nth=1", "--track", "--prompt", "sdlc> ",
-    "--preview-window", "right:60%,border-left,wrap",
+    "--preview-window", "up:60%,border-bottom,wrap",
 )
 # key, helper action, header label, where it applies. This table drives the
 # header and the fzf bindings; `tui_key` dispatches on the same action names
