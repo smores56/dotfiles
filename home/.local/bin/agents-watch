@@ -150,7 +150,7 @@ def tab_name(event):
 def scratch_pane(event):
     """A pane whose whole job is to switch session and exit."""
     title = (event.get("pane") or {}).get("title") or ""
-    return "zellij" in title and SCRATCH_COMMAND in title
+    return title in HIDDEN_TABS or ("zellij" in title and SCRATCH_COMMAND in title)
 
 
 def hidden(event, hidden_tabs):
@@ -160,8 +160,9 @@ def hidden(event, hidden_tabs):
     pane event carries only its tab_id.
     """
     key = tab_key(event)
-    if scratch_pane(event) and key is not None:
-        hidden_tabs.add(key)
+    if scratch_pane(event):
+        # A floating scratch pane lives in the tab it switches away from, so
+        # hiding that tab would hide the real workspace with it.
         return True
     if tab_name(event) in HIDDEN_TABS:
         if key is not None:

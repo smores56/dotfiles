@@ -15,6 +15,11 @@ main | agents) ;;
     ;;
 esac
 
+# Actions route to the client that owns the caller's pane, so a stale pane
+# context would send an action back to the session the helper happened to run
+# in. A keybind has none; an alias invoked inside a pane does.
+unset ZELLIJ_SESSION_NAME ZELLIJ_SESSION_ID ZELLIJ_PANE_ID
+
 zellij=${ZELLIJ_BIN:-$(command -v zellij || true)}
 [ -n "$zellij" ] || zellij=$HOME/Applications/Zellij.app/Contents/MacOS/zellij
 [ -x "$zellij" ] || {
@@ -106,37 +111,41 @@ focus_agents_pane() {
     [ -r "$state/orchestrator.pane" ] || return 0
     pane=$(cat "$state/orchestrator.pane")
     [ -n "$pane" ] || return 0
+    case $pane in
+    '' | *[!0-9]*) ;;
+    *) pane=terminal_$pane ;;
+    esac
     "$zellij" --session agents action list-panes 2>/dev/null |
         grep -q "^${pane}[[:space:]]" || return 0
     "$zellij" --session agents action focus-pane-id "$pane" >/dev/null 2>&1 || true
 }
 
-# The CLI's switch-session only acts on the client that owns the pane it runs
-# in, so give it a pane in the window's own session. --no-focus keeps the tab
-# invisible; the tab is closed after the attempt.
-switch_in_hidden_tab() {
-    switch_session=$1
-    switch_target=$2
-    switch_id=$3
-    switch_tab=$("$zellij" --session "$switch_session" action new-tab \
-        --no-focus --close-on-exit --name zellij-terminal-switch -- \
-        "$zellij" action switch-session "$switch_target" 2>/dev/null | tail -1) || switch_tab=
+# The CLI's switch-session only acts on a client attached to the window's own
+# session, so run it from a tiny unfocused floating pane there. A floating pane
+# never reaches the tab bar, so a session's tab watcher sees no new tab.
+switch_window_session() {
+    switch_target=$1
+    switch_id=$2
+    switch_rows=$(list_windows) || return 1
+    printf '%s\n' "$switch_rows" > "$tmp"
+    switch_title=$(awk -F '\t' -v id="$switch_id" '$1 == id { print $3; exit }' "$tmp")
+    switch_current=$(session_of "$switch_title")
+    case $switch_current in main | agents) ;; *) return 1 ;; esac
+    [ "$switch_current" = "$switch_target" ] && return 0
+    "$zellij" --session "$switch_current" action new-pane --floating --no-focus \
+        --close-on-exit --name zellij-terminal-switch --width 1% --height 1% \
+        --x 100% --y 100% -- "$zellij" action switch-session "$switch_target" \
+        >/dev/null 2>&1 || return 1
     switch_i=0
-    switch_ok=1
     while [ "$switch_i" -lt 10 ]; do
         switch_rows=$(list_windows) || break
         printf '%s\n' "$switch_rows" > "$tmp"
         switch_title=$(awk -F '\t' -v id="$switch_id" '$1 == id { print $3; exit }' "$tmp")
-        if [ "$(session_of "$switch_title")" = "$switch_target" ]; then
-            switch_ok=0
-            break
-        fi
+        [ "$(session_of "$switch_title")" = "$switch_target" ] && return 0
         switch_i=$((switch_i + 1))
         sleep 0.1
     done
-    [ -n "$switch_tab" ] && "$zellij" --session "$switch_session" action \
-        close-tab-by-id "$switch_tab" >/dev/null 2>&1 || true
-    return "$switch_ok"
+    return 1
 }
 
 tmp=$(mktemp)
@@ -164,12 +173,11 @@ while IFS=$(printf '\t') read -r id ws title; do
 done < "$tmp"
 
 # The target has no window here. If the other main/agents window is on this
-# workspace, switch that window in place from a hidden tab in its own session
+# workspace, switch that window in place from a floating pane in its own session
 # instead of closing it and spawning another.
 if [ -z "$target_id" ]; then
     other_id=
     other_ws=
-    other_session=
     while IFS=$(printf '\t') read -r id ws title; do
         [ -n "$id" ] || continue
         session=$(session_of "$title")
@@ -178,7 +186,6 @@ if [ -z "$target_id" ]; then
         if [ -z "$other_id" ] || { [ "$other_ws" != "$ws_id" ] && [ "$ws" = "$ws_id" ]; }; then
             other_id=$id
             other_ws=$ws
-            other_session=$session
         fi
     done < "$tmp"
 
@@ -189,7 +196,7 @@ if [ -z "$target_id" ]; then
             move_window "$other_id" "$ws_ref" >/dev/null 2>&1 || true
             focus_window "$other_id" >/dev/null 2>&1 || true
         fi
-        if switch_in_hidden_tab "$other_session" "$target" "$other_id"; then
+        if switch_window_session "$target" "$other_id"; then
             target_id=$other_id
             target_ws=$other_ws
         fi
