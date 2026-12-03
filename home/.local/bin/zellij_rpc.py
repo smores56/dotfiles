@@ -42,7 +42,7 @@ _KEYS = {"Enter": b"\r", "Esc": b"\x1b"}
 
 
 class Unavailable(Exception):
-    """The session has no socket this client can talk to; use the CLI instead."""
+    """The session has no socket this client can talk to."""
 
 
 class ServerError(Exception):
