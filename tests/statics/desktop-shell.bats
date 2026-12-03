@@ -14,16 +14,11 @@ load ../helpers
     assert_failure
 }
 
-@test "the flatpak ids and the maki pins are well-formed" {
+@test "the flatpak ids are well-formed" {
     run sh -c \
         "sed -n 's/^\"flatpak-user:\([^\"]*\)\".*/\1/p' '$dotfiles_root/mise.desktop.toml' \
             | grep -vE '^[A-Za-z0-9_]+(\.[A-Za-z0-9_-]+)+\$'"
     assert_failure
-    run sh -c \
-        "grep -qE '^MAKI_VERSION=v[0-9]+\.[0-9]+\.[0-9]+\$' '$dotfiles_root/maki/pins.env' \
-            && grep -qE '^MAKI_SHA256=[0-9a-f]{64}\$' '$dotfiles_root/maki/pins.env' \
-            && grep -qE '^MAKI_TARGET=[A-Za-z0-9_-]+\$' '$dotfiles_root/maki/pins.env'"
-    assert_success
 }
 
 # nym is provisioned as the Flathub GUI alone: the sudo-wrapped CLI it replaced

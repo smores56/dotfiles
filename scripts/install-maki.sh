@@ -1,10 +1,9 @@
 #!/usr/bin/env bash
-# Install the Maki release pinned in maki/pins.env into ~/.local/libexec, off
-# PATH, behind the ~/.local/bin/maki key wrapper. The tarball must match both
-# the pin and the release's sha256sums.txt, or nothing is installed.
+# Install the latest Maki release into ~/.local/libexec, off PATH, behind the
+# ~/.local/bin/maki key wrapper. The release's sha256sums.txt must name the
+# asset, and the tarball must match it, or nothing is installed.
 set -euo pipefail
 
-repo=$(cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 prefix=${HOME:+$HOME/.local}
 dry_run=false
 
@@ -15,7 +14,7 @@ usage() {
 usage: install-maki.sh [--prefix DIR] [--dry-run]
 
   --prefix DIR  install into DIR/libexec (default: ~/.local)
-  --dry-run     print the download URL and checksum; write nothing
+  --dry-run     print the target and destination; write nothing
 EOF
 }
 
@@ -34,49 +33,42 @@ done
 
 [ -n "$prefix" ] || { printf 'install-maki: no prefix: set HOME or pass --prefix\n' >&2; exit 2; }
 
-# shellcheck source=/dev/null
-. "$repo/maki/pins.env"
+# The release asset name carries the Rust target triple.
+detect_target() {
+    case $(uname -s)-$(uname -m) in
+        Linux-x86_64) printf '%s\n' x86_64-unknown-linux-musl ;;
+        Linux-aarch64|Linux-arm64) printf '%s\n' aarch64-unknown-linux-musl ;;
+        Darwin-x86_64) printf '%s\n' x86_64-apple-darwin ;;
+        Darwin-arm64) printf '%s\n' aarch64-apple-darwin ;;
+        *) fail "no Maki build for $(uname -s)-$(uname -m)" ;;
+    esac
+}
 
-: "${MAKI_VERSION:?pins.env must set MAKI_VERSION}"
-: "${MAKI_TARGET:?pins.env must set MAKI_TARGET}"
-: "${MAKI_SHA256:?pins.env must set MAKI_SHA256}"
-: "${MAKI_REPO:?pins.env must set MAKI_REPO}"
-
-case $(uname -s)-$(uname -m) in
-    Linux-x86_64) ;;
-    *) fail "no pinned build for $(uname -s)-$(uname -m); only linux-x86_64 is pinned ($MAKI_TARGET)" ;;
-esac
-
-asset="maki-${MAKI_VERSION}-${MAKI_TARGET}.tar.gz"
-base="https://github.com/${MAKI_REPO}/releases/download/${MAKI_VERSION}"
-url="${base}/${asset}"
-sums_url="${base}/sha256sums.txt"
+target=$(detect_target)
+base=https://github.com/tontinton/maki/releases/latest/download
 dest=$prefix/libexec/maki
 
 if $dry_run; then
-    printf 'would download %s\n' "$url"
-    printf 'would verify sha256 %s\n' "$MAKI_SHA256"
-    printf 'would install %s\n' "$dest"
+    printf 'would install the latest maki for %s at %s\n' "$target" "$dest"
     exit 0
 fi
 
 work=$(mktemp -d) || fail "cannot create a temporary directory"
 trap 'rm -rf "$work"' EXIT HUP INT TERM
 
-curl -fL --proto '=https' --tlsv1.2 -o "$work/$asset" "$url" \
-    || fail "could not download $url"
-curl -fL --proto '=https' --tlsv1.2 -o "$work/sha256sums.txt" "$sums_url" \
-    || fail "could not download $sums_url; refusing to install without a published checksum"
+curl -fL --proto '=https' --tlsv1.2 -o "$work/sha256sums.txt" "$base/sha256sums.txt" \
+    || fail "could not download $base/sha256sums.txt; refusing to install without a published checksum"
+
+asset=$(awk -v t="$target" '$2 ~ ("-" t "\\.tar\\.gz$") { print $2; exit }' "$work/sha256sums.txt")
+[ -n "$asset" ] || fail "sha256sums.txt has no entry for $target"
+want=$(awk -v n="$asset" '$2 == n { print $1; exit }' "$work/sha256sums.txt")
+[ -n "$want" ] || fail "sha256sums.txt has no checksum for $asset"
+
+curl -fL --proto '=https' --tlsv1.2 -o "$work/$asset" "$base/$asset" \
+    || fail "could not download $base/$asset"
 
 got=$({ sha256sum "$work/$asset" 2>/dev/null || shasum -a 256 "$work/$asset"; } | awk '{ print $1 }')
-[ "$got" = "$MAKI_SHA256" ] \
-    || fail "$asset is $got, not the pinned $MAKI_SHA256"
-
-published=$(awk -v name="$asset" '$2 == name { print $1; exit }' "$work/sha256sums.txt")
-[ -n "$published" ] \
-    || fail "sha256sums.txt has no entry for $asset"
-[ "$published" = "$MAKI_SHA256" ] \
-    || fail "sha256sums.txt publishes $published for $asset, not the pinned $MAKI_SHA256"
+[ "$got" = "$want" ] || fail "$asset is $got, not the published $want"
 
 tar -xzf "$work/$asset" -C "$work" || fail "could not extract $asset"
 binary=$(find "$work" -type f -name maki -perm -u+x | head -n 1)
@@ -85,4 +77,6 @@ binary=$(find "$work" -type f -name maki -perm -u+x | head -n 1)
 mkdir -p "$prefix/libexec"
 install -m 0755 "$binary" "$dest.tmp"
 mv -- "$dest.tmp" "$dest"
-printf 'installed maki %s at %s\n' "$MAKI_VERSION" "$dest"
+version=${asset#maki-}
+version=${version%-"$target".tar.gz}
+printf 'installed maki %s at %s\n' "$version" "$dest"

@@ -250,7 +250,8 @@ MISE_ENV=work mise lock --platform macos-arm64
 The `go:` backend builds from source, so its lock entries carry the version and
 no checksum; the toolchain it builds with is the tool that does.
 
-Maki is pinned in `maki/pins.env`; bump it and re-run `scripts/install-maki.sh`.
+Maki installs the latest release from `tontinton/maki`; re-run `scripts/install-maki.sh`
+to update it.
 
 Run the gate with `mise run check` (every suite in parallel); `mise run check:changed`
 narrows it to the suites the changed paths select, and `mise run test <suite>` runs one.

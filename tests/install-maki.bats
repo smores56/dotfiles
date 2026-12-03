@@ -85,8 +85,8 @@ maki: $secrets:3: skipped (no =)"
 }
 
 @test "the installer puts the binary off PATH" {
-    [ "$(uname -s)-$(uname -m)" = Linux-x86_64 ] || skip "the installer ships a Linux x86_64 binary only"
     run bash "$dotfiles_root/scripts/install-maki.sh" --dry-run --prefix "$BATS_TEST_TMPDIR/p"
     assert_success
-    assert_output --partial "would install $BATS_TEST_TMPDIR/p/libexec/maki"
+    assert_output --partial "would install the latest maki"
+    assert_output --partial "$BATS_TEST_TMPDIR/p/libexec/maki"
 }
