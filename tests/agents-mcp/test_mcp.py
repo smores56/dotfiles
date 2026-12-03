@@ -230,7 +230,7 @@ def socket_unit(env):
                 return value
         return None
 
-    def serve(server, seen, replies):
+    def serve(server, seen, stamps, replies):
         while True:
             try:
                 conn, _ = server.accept()
@@ -241,6 +241,7 @@ def socket_unit(env):
                 seen.append(body)
                 action = field_bytes(field_bytes(body, 9), 1)
                 variant = next(field for field, _, _ in zellij_rpc._fields(action))
+                stamps.append((variant, time.monotonic()))
                 conn.sendall(struct.pack("<I", len(replies[variant])) + replies[variant])
 
     def log(lines):
@@ -251,14 +252,15 @@ def socket_unit(env):
 
     def start(sockdir, ident, replies):
         seen = []
+        stamps = []
         server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         path = os.path.join(sockdir, ident)
         if os.path.exists(path):
             os.unlink(path)
         server.bind(path)
         server.listen(4)
-        threading.Thread(target=serve, args=(server, seen, replies), daemon=True).start()
-        return server, seen
+        threading.Thread(target=serve, args=(server, seen, stamps, replies), daemon=True).start()
+        return server, seen, stamps
 
     def session(parent, args=None):
         client = Client(parent, args)
@@ -309,7 +311,7 @@ def socket_unit(env):
         replies = {98: log(json.dumps([pane, helix])), 104: log(json.dumps([tab])),
                    86: log(["CLIENT_ID ZELLIJ_PANE_ID RUNNING_COMMAND", "1 terminal_99 fish"]),
                    15: log(["socket screen"])}
-        server, seen = start(sockdir, ident, replies)
+        server, seen, stamps = start(sockdir, ident, replies)
         client = session(ipc, ["--root", docroot])
         try:
             _, info = client.call("session_info", {})
@@ -442,6 +444,7 @@ def socket_unit(env):
             expect(field_bytes(initial, 1) == b"hx" and field_bytes(initial, 2) == target.encode(), initial)
             expect(field_bytes(action_body(126), 2) == b"doc: README.md", action_body(126))
 
+            before = len(stamps)
             result, opened = client.call("doc_open", {"path": "README.md", "line": 10, "col": 5, "focus": False})
             expect(not result["isError"] and opened.get("reused") is True, opened)
             typing = action_payloads(99)
@@ -449,6 +452,11 @@ def socket_unit(env):
             expect(number(field_bytes(typing[-1], 1), 1) == 6, typing[-1])
             keys = [field_bytes(payload, 2) for payload in action_payloads(100)]
             expect(keys == [b"\x1b", b"\r"], keys)
+            # crossterm reads ESC and the next byte from one buffer as Alt+<char>,
+            # so the ':' must arrive after the escape has been consumed.
+            esc_at = next(at for variant, at in stamps[before:] if variant == 100)
+            chars_at = next(at for variant, at in stamps[before:] if variant == 99)
+            expect(chars_at - esc_at >= 0.04, "no settle between Esc and ':open'")
 
             result, revealed = client.call("doc_reveal", {"path": "README.md"})
             expect(not result["isError"] and revealed.get("reused") is True, revealed)
@@ -472,7 +480,7 @@ def socket_unit(env):
             server.close()
 
         # A LogError reply is a failure with the server's own text, not "invalid JSON".
-        server, _ = start(sockdir, ident, {98: zellij_rpc._blob(6, zellij_rpc._blob(1, "Timeout listing panes")) + zellij_rpc._blob(2, b"")})
+        server, _, _ = start(sockdir, ident, {98: zellij_rpc._blob(6, zellij_rpc._blob(1, "Timeout listing panes")) + zellij_rpc._blob(2, b"")})
         client = session(ipc)
         try:
             result, text = client.call("pane_list", {})
