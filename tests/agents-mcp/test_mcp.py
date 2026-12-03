@@ -260,8 +260,8 @@ def socket_unit(env):
         threading.Thread(target=serve, args=(server, seen, replies), daemon=True).start()
         return server, seen
 
-    def session(parent):
-        client = Client(parent)
+    def session(parent, args=None):
+        client = Client(parent, args)
         client.request("initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "test", "version": "0"}})
         client.notify("notifications/initialized")
         return client
@@ -282,6 +282,11 @@ def socket_unit(env):
         db.commit()
         db.close()
 
+        docroot = os.path.join(tmp, "docsroot")
+        os.makedirs(docroot)
+        with open(os.path.join(docroot, "README.md"), "w", encoding="utf-8") as handle:
+            handle.write("# readme\n")
+
         ipc = dict(env)
         ipc.update({"AGENTS_ZELLIJ_BACKEND": "ipc", "ZELLIJ_SOCKET_DIR": os.path.join(sockroot, "zellij"),
                     "XDG_CACHE_HOME": cacherroot})
@@ -292,14 +297,20 @@ def socket_unit(env):
                 "attention": {"status": "NeedsYou", "source": None, "text": "socket attention",
                               "seen": False, "detail": {"kind": None}},
                 "command_state": {"phase": "Running", "cwd": {"path": "/socket", "source": "Osc7"}}}
+        helix = {"id": 6, "tab_id": 3, "tab_name": "socket", "title": "doc: README.md",
+                 "pane_command": "hx", "is_plugin": False, "is_floating": False,
+                 "is_suppressed": False, "exited": False, "exit_status": None,
+                 "attention": {"status": "Idle", "source": None, "text": "",
+                               "seen": False, "detail": {"kind": None}},
+                 "command_state": {"phase": "Running", "cwd": {"path": "/socket", "source": "Osc7"}}}
         tab = {"tab_id": 3, "position": 0, "name": "socket", "active": True,
                "attention": {"status": "NeedsYou", "counts": {"needs_you": 1, "failed": 0, "done": 0,
                                                              "working": 0, "quiet": 0, "new_output": 0}}}
-        replies = {98: log(json.dumps([pane])), 104: log(json.dumps([tab])),
+        replies = {98: log(json.dumps([pane, helix])), 104: log(json.dumps([tab])),
                    86: log(["CLIENT_ID ZELLIJ_PANE_ID RUNNING_COMMAND", "1 terminal_99 fish"]),
                    15: log(["socket screen"])}
         server, seen = start(sockdir, ident, replies)
-        client = session(ipc)
+        client = session(ipc, ["--root", docroot])
         try:
             _, info = client.call("session_info", {})
             expect([t["name"] for t in info["tabs"]] == ["socket"], info)
@@ -320,7 +331,7 @@ def socket_unit(env):
                 125: log([]), 126: log([]), 135: log([]), 88: log([]),
                 34: log(["terminal_41"]), 33: log(["terminal_42"]), 36: log(["terminal_43"]),
                 42: log(["7"]), 48: log([]), 101: log([]), 102: log([]),
-                152: log([]), 154: log([]),
+                152: log([]), 154: log([]), 99: log([]), 100: log([]),
             })
 
             def action_body(variant):
@@ -329,6 +340,14 @@ def socket_unit(env):
                     if next(field for field, _, _ in zellij_rpc._fields(action)) == variant:
                         return field_bytes(action, variant)
                 raise AssertionError("no action %d was sent" % variant)
+
+            def action_payloads(variant):
+                payloads = []
+                for body in seen:
+                    action = field_bytes(field_bytes(body, 9), 1)
+                    if next(field for field, _, _ in zellij_rpc._fields(action)) == variant:
+                        payloads.append(field_bytes(action, variant))
+                return payloads
 
             def number(buf, want):
                 for field, wire, value in zellij_rpc._fields(buf):
@@ -411,6 +430,41 @@ def socket_unit(env):
             result, swap = client.call("swap_apply", {"name": "wall4"})
             expect(swap["tab"] is None, swap)
             expect(field_bytes(action_body(152), 1) == b"wall4", action_body(152))
+
+            # The doc tools: helix typing and the pane actions ride the same socket.
+            replies[42] = log(["3"])
+            target = os.path.realpath(os.path.join(docroot, "README.md"))
+            result, opened = client.call("doc_open", {"path": "README.md", "focus": False})
+            expect(not result["isError"], opened)
+            expect(opened == {"session": "main", "path": target, "mode": "helix", "tab": 3,
+                              "pane": "6", "focused": False}, opened)
+            initial = field_bytes(field_bytes(action_body(42), 8), 1)
+            expect(field_bytes(initial, 1) == b"hx" and field_bytes(initial, 2) == target.encode(), initial)
+            expect(field_bytes(action_body(126), 2) == b"doc: README.md", action_body(126))
+
+            result, opened = client.call("doc_open", {"path": "README.md", "line": 10, "col": 5, "focus": False})
+            expect(not result["isError"] and opened.get("reused") is True, opened)
+            typing = action_payloads(99)
+            expect([field_bytes(payload, 2) for payload in typing] == [b":open " + target.encode() + b":10:5"], typing)
+            expect(number(field_bytes(typing[-1], 1), 1) == 6, typing[-1])
+            keys = [field_bytes(payload, 2) for payload in action_payloads(100)]
+            expect(keys == [b"\x1b", b"\r"], keys)
+
+            result, revealed = client.call("doc_reveal", {"path": "README.md"})
+            expect(not result["isError"] and revealed.get("reused") is True, revealed)
+
+            result, reloaded = client.call("doc_reload", {"pane": "terminal_6"})
+            expect(not result["isError"] and reloaded == {"session": "main", "reloaded": "terminal_6"}, reloaded)
+            expect(field_bytes(action_payloads(99)[-1], 2) == b":reload", action_payloads(99)[-1])
+            keys = [field_bytes(payload, 2) for payload in action_payloads(100)]
+            expect(keys == [b"\x1b", b"\r", b"\r"], keys)
+
+            result, focused_doc = client.call("doc_focus", {"pane": "terminal_6"})
+            expect(not result["isError"] and focused_doc == {"session": "main", "focused": "terminal_6"}, focused_doc)
+
+            result, closed_doc = client.call("doc_close", {"pane": "terminal_6"})
+            expect(not result["isError"] and closed_doc == {"session": "main", "closed": "terminal_6"}, closed_doc)
+            expect(number(field_bytes(action_body(125), 1), 1) == 6, action_body(125))
 
             expect(all(number(field_bytes(body, 9), 4) == 1 for body in seen), "is_cli_client")
         finally:

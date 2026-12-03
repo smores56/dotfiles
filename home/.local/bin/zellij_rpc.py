@@ -29,12 +29,16 @@ MAX_FRAME = 64 * 1024 * 1024
 _ACTION = 9
 _UNBLOCK, _EXIT, _LOG, _LOG_ERROR = 2, 3, 5, 6
 (_DUMP_SCREEN, _NEW_FLOATING_PANE, _NEW_TILED_PANE, _NEW_STACKED_PANE, _NEW_TAB,
- _GO_TO_TAB_NAME, _LIST_CLIENTS, _STACK_PANES, _LIST_PANES, _GO_TO_TAB_BY_ID,
- _CLOSE_TAB_BY_ID, _LIST_TABS, _CLOSE_PANE, _RENAME_PANE, _FOCUS_PANE,
- _TILED_SWAP, _TILED_SWAP_BY_TAB) = (15, 33, 34, 36, 42, 48, 86, 88, 98, 101,
-                                    102, 104, 125, 126, 135, 152, 154)
+ _GO_TO_TAB_NAME, _LIST_CLIENTS, _STACK_PANES, _LIST_PANES, _WRITE_CHARS_PANE,
+ _WRITE_PANE, _GO_TO_TAB_BY_ID, _CLOSE_TAB_BY_ID, _LIST_TABS, _CLOSE_PANE,
+ _RENAME_PANE, _FOCUS_PANE, _TILED_SWAP, _TILED_SWAP_BY_TAB) = (
+    15, 33, 34, 36, 42, 48, 86, 88, 98, 99, 100, 101, 102, 104, 125, 126, 135,
+    152, 154)
 
 _DIRECTIONS = {"left": 1, "right": 2, "up": 3, "down": 4}
+# KeyWithModifier::serialize_non_kitty(): xterm encoding, no application
+# cursor keys, for the bare keys the doc tools type ("Esc" is the CLI's spelling).
+_KEYS = {"Enter": b"\r", "Esc": b"\x1b"}
 
 
 class Unavailable(Exception):
@@ -408,6 +412,18 @@ def rename_pane(session, pane, name, kind="terminal"):
     """`zellij action rename-pane -p <pane> -- <name>`."""
     payload = _blob(1, _pane(kind, pane)) + _blob(2, name)
     return _text(session, _blob(_RENAME_PANE, payload))
+
+
+def write_chars(session, pane, chars, kind="terminal"):
+    """`zellij action write-chars -p <pane> -- <chars>`."""
+    payload = _blob(1, _pane(kind, pane)) + _blob(2, chars)
+    return _text(session, _blob(_WRITE_CHARS_PANE, payload))
+
+
+def send_key(session, pane, key, kind="terminal"):
+    """`zellij action send-keys -p <pane> <key>` for one bare key."""
+    payload = _blob(1, _pane(kind, pane)) + _blob(2, _KEYS[key])
+    return _text(session, _blob(_WRITE_PANE, payload))
 
 
 def stack_panes(session, panes):
