@@ -605,7 +605,7 @@ have_pickers() {
     run --separate-stderr pick_ r feat "$h" /srv/git "$pickers"
     assert_output ""
     run --separate-stderr pick_ w feat "$pickers/github.com/o/r"
-    assert_output "JUMP $pickers/github.com/o/r/.worktrees/feat"
+    assert_output "JUMP .worktrees/feat"
     # No bare gitdir exists in a plain clone; nothing offers that line.
     run --separate-stderr pick_ w "'(bare)'" "$pickers/github.com/o/r"
     assert_output ""
