@@ -82,10 +82,23 @@ Darwin)
     ;;
 esac
 
-focused=$(focused_workspace) || {
+tmp=$(mktemp)
+wstmp=$(mktemp)
+trap 'rm -f "$tmp" "$wstmp"' EXIT
+
+# Both listings are independent; run them together to pay one niri round-trip.
+focused_workspace > "$wstmp" & ws_pid=$!
+list_windows > "$tmp" & win_pid=$!
+wait "$ws_pid" || {
     printf 'zellij-terminal: cannot read the focused workspace\n' >&2
     exit 1
 }
+wait "$win_pid" || {
+    printf 'zellij-terminal: cannot list Zellij windows\n' >&2
+    exit 1
+}
+focused=$(cat "$wstmp")
+rows=$(cat "$tmp")
 case $platform in
 Linux)
     ws_id=$(printf '%s\n' "$focused" | cut -f1)
@@ -135,25 +148,17 @@ switch_window_session() {
         --x 100% --y 100% -- "$zellij" action switch-session "$switch_target" \
         >/dev/null 2>&1 || return 1
     switch_i=0
-    while [ "$switch_i" -lt 12 ]; do
+    while [ "$switch_i" -lt 8 ]; do
         switch_rows=$(list_windows) || break
         printf '%s\n' "$switch_rows" > "$tmp"
         switch_title=$(awk -F '\t' -v id="$switch_id" '$1 == id { print $3; exit }' "$tmp")
         [ "$(session_of "$switch_title")" = "$switch_target" ] && return 0
         switch_i=$((switch_i + 1))
-        sleep 0.03
+        sleep 0.015
     done
     return 1
 }
 
-tmp=$(mktemp)
-trap 'rm -f "$tmp"' EXIT
-
-rows=$(list_windows) || {
-    printf 'zellij-terminal: cannot list Zellij windows\n' >&2
-    exit 1
-}
-printf '%s\n' "$rows" > "$tmp"
 
 # Keep one target window, preferring one already on the current workspace.
 target_id=
@@ -198,12 +203,15 @@ if [ -z "$target_id" ]; then
             target_id=$other_id
             target_ws=$ws_id
             positioned=1
+            rows_fresh=1
+            rows=$(cat "$tmp")
         fi
     fi
 fi
 
 spawned=0
 positioned=
+rows_fresh=
 if [ -z "$target_id" ]; then
     spawned=1
     if has_session "$target"; then
@@ -232,9 +240,9 @@ if [ -z "$target_id" ]; then
                 break
             fi
         done < "$tmp"
-        [ -n "$target_id" ] && break
+        [ -n "$target_id" ] && rows_fresh=1 && break
         i=$((i + 1))
-        sleep 0.05
+        sleep 0.025
     done
     [ -n "$target_id" ] || {
         printf 'zellij-terminal: the %s window did not appear\n' "$target" >&2
@@ -262,7 +270,10 @@ fi
 
 # Close the other main/agents window. A remote or unknown session window is a
 # different feature and stays.
-rows=$(list_windows) || rows=
+if [ -z "$rows_fresh" ]; then
+    rows=$(list_windows) || rows=
+    printf '%s\n' "$rows" > "$tmp"
+fi
 printf '%s\n' "$rows" | cut -f1 | grep -qx "$target_id" || {
     printf 'zellij-terminal: window %s disappeared\n' "$target_id" >&2
     exit 1
