@@ -32,7 +32,9 @@ both live there and the chords still work.
 
 `PageUp` focuses `primary`, `PageDown` focuses `secondary`; the chord for the
 already-focused workspace is a no-op. `Shift+Page` sends the focused
-window/column to that workspace and follows it.
+window/column to that workspace and follows it. Each output carries a static
+one-workspace inventory, so there is no spare dynamic workspace: the stock
+numeric chords clamp to the sole workspace instead of creating one.
 
 ## Movement
 
@@ -114,19 +116,26 @@ action, so Noctalia's portal-backed commands or `grim` are the way.
   cycling. Mission Control's chords are disabled in `mise.work.toml`, so this
   is the deliberate cost of a Super-like primary modifier on macOS.
 - Screenshots, media, brightness and the app switcher are native on macOS.
-- Umbriel merges `[keybinds]` over its built-in set, so chords this grammar does
-  not name stay: `Mod+hjkl` focus/move, `Mod+1..9` and `Mod+Shift+1..9`
-  workspaces, `Mod+P` pinned, `Mod+Period` consume, `Mod+Shift+R` previous
-  width preset. They are extras, not part of the shared contract.
+- Umbriel merges `[keybinds]` over its built-in set, so chords this grammar
+  does not name stay: `Mod+h/j/k` focus and `Mod+Shift+h/j/k/L` move (the vim
+  `Mod+L` is lock here), `Mod+F1` next window, `Mod+Period` consume right,
+  `Mod+Ctrl+Comma/Period` consume from the neighbour, `Mod+P` pin,
+  `Mod+Shift+R` previous width preset, and the stock `Mod+1..9` /
+  `Mod+Shift+1..9` workspace positions. The output inventories hold one
+  workspace each, so positions past the first clamp to it and do nothing.
+  They are extras, not part of the shared contract.
 
 ## Implementation notes
 
 - Umbriel's `column-move-to-workspace` already follows the moved window, so a
   send-and-follow is one action; AeroSpace uses
   `move-node-to-workspace --focus-follows-window …`.
-- The workspace names are pinned with `[[workspace]] name = …` and
-  `output = …` to the current connectors (`DP-1` primary, `eDP-1` secondary).
-  Update them if the monitor moves to a different port.
+- The workspace names are pinned with a static inventory per connector
+  (`[output.DP-1] workspaces = ["primary"]`, `[output.eDP-1] workspaces =
+  ["secondary"]`) plus the matching `[[workspace]] name = …` rules. Names
+  resolve globally, so `Mod+Page_*` reaches the other monitor; numeric
+  positions past the sole workspace clamp to it. Update the connectors if the
+  monitor moves to a different port.
 - `tests/statics/keybinds.bats` checks the invariants: named workspaces, no old
   `Mod+Ctrl` move layer, Shift only on movement/escalation keys, no bare
   `ctrl+letter` on macOS, the shared action letters, the `Cmd+Q` exception, and

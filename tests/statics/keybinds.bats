@@ -19,11 +19,27 @@ setup() {
     assert_success
     run grep -qxF 'output = "eDP-1"' "$umbriel"
     assert_success
-    # Umbriel merges in its built-in Mod+1..9 workspace binds; ours adds none.
+    # Each output has a static one-workspace inventory, so the built-in
+    # Mod+1..9 binds clamp to that workspace instead of adding one.
+    run grep -qxF 'workspaces = ["primary"]' "$umbriel"
+    assert_success
+    run grep -qxF 'workspaces = ["secondary"]' "$umbriel"
+    assert_success
     run grep -qE '^"Mod\+[1-9]"' "$umbriel"
     assert_failure
     run grep -qE '^[[:space:]]*ctrl-[1-9][[:space:]]*=' "$aero"
     assert_failure
+}
+
+# niri's natural-scroll and dwt are opt-in flags and its config left them off;
+# libinput defaults both on for a touchpad, so the config pins them off.
+@test "input and layout keep niri's opt-in defaults off" {
+    run grep -qxF 'natural_scroll = false' "$umbriel"
+    assert_success
+    run grep -qxF 'disable_while_typing = false' "$umbriel"
+    assert_success
+    run grep -qxF 'center_underfull_strip = false' "$umbriel"
+    assert_success
 }
 
 @test "Umbriel moves with Shift, not the old Mod+Ctrl layer" {

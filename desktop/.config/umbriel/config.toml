@@ -2,7 +2,10 @@
 # Rose Pine Moon colours are hardcoded: Umbriel cannot read Noctalia's palette.
 #
 # Umbriel merges this table over its built-in set: chords left unbound here
-# keep their defaults (Mod+hjkl, Mod+1..9, Mod+Period, Mod+P, Mod+Shift+R).
+# keep their defaults (Mod+h/j/k focus, Mod+Shift+h/j/k/L move, Mod+F1,
+# Mod+Period, Mod+Ctrl+Comma/Period, Mod+P, Mod+Shift+R, and the stock
+# Mod+1..9 / Mod+Shift+1..9 workspace positions). Mod+L is lock below, so the
+# vim right-focus default is the one built-in this table takes over.
 #
 # Translated from the niri session. Three niri binds have no drop-in Umbriel
 # action and are deliberately absent: the Print screenshots (and
@@ -22,7 +25,17 @@ repeat_rate = 35
 
 [input.touchpad]
 tap = true
+# niri's natural-scroll and dwt are opt-in flags and the niri config left both
+# off; libinput defaults a touchpad to natural scrolling and DWT on, so both
+# are pinned here to keep the old feel.
+natural_scroll = false
+disable_while_typing = false
 scroll_factor = 0.5
+
+[input.mouse]
+# niri applied natural_scroll=false to mice too; libinput defaults a wheel to
+# natural scrolling.
+natural_scroll = false
 
 [input.cursor]
 hide_timeout_ms = 3000
@@ -34,6 +47,8 @@ extent_presets = [0.33333, 0.5, 0.66667]
 
 [layout.scrolling]
 default_extent_fraction = 0.5
+# niri leaves an underfull strip at the left edge rather than centering it.
+center_underfull_strip = false
 
 [appearance]
 prefer_no_csd = true
@@ -65,8 +80,16 @@ unfocused = "#44415aFF"
 background_tint = "#232136FF"
 
 # Two named workspaces, one per monitor: primary is the external display,
-# secondary the laptop panel. Update the connector names if the monitor moves
+# secondary the laptop panel. The inventories are static, so each output has
+# exactly its one workspace and the stock Mod+1..9 binds clamp to it instead of
+# opening spare dynamic workspaces. Update the connectors if the monitor moves
 # to a different port.
+[output.DP-1]
+workspaces = ["primary"]
+
+[output.eDP-1]
+workspaces = ["secondary"]
+
 [[workspace]]
 name = "primary"
 output = "DP-1"
