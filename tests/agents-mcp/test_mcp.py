@@ -314,6 +314,105 @@ def socket_unit(env):
             variants = {next(field for field, _, _ in zellij_rpc._fields(
                 field_bytes(field_bytes(body, 9), 1))) for body in seen}
             expect(variants == {98, 104, 86, 15}, variants)
+
+            # The write tools: one action each, encoded the way the CLI encodes it.
+            replies.update({
+                125: log([]), 126: log([]), 135: log([]), 88: log([]),
+                34: log(["terminal_41"]), 33: log(["terminal_42"]), 36: log(["terminal_43"]),
+                42: log(["7"]), 48: log([]), 101: log([]), 102: log([]),
+                152: log([]), 154: log([]),
+            })
+
+            def action_body(variant):
+                for body in reversed(seen):
+                    action = field_bytes(field_bytes(body, 9), 1)
+                    if next(field for field, _, _ in zellij_rpc._fields(action)) == variant:
+                        return field_bytes(action, variant)
+                raise AssertionError("no action %d was sent" % variant)
+
+            def number(buf, want):
+                for field, wire, value in zellij_rpc._fields(buf):
+                    if field == want and wire == 0:
+                        return value
+                return None
+
+            _, spawn = client.call("pane_spawn", {"command": "hx", "args": ["a.md"], "tab": 3, "no_focus": True})
+            expect(spawn["pane"] == "terminal_41", spawn)
+            tiled = action_body(34)
+            expect(number(tiled, 9) == 3 and number(tiled, 10) == 1, tiled)
+            run_command = field_bytes(tiled, 2)
+            expect(field_bytes(run_command, 1) == b"hx" and field_bytes(run_command, 2) == b"a.md", run_command)
+            expect(number(run_command, 5) == 1, run_command)
+            expect(field_bytes(run_command, 3), run_command)
+
+            _, floating = client.call("pane_spawn", {"command": "hx", "floating": True, "pinned": True, "close_on_exit": True})
+            expect(floating["pane"] == "terminal_42", floating)
+            floating_action = action_body(33)
+            expect(number(field_bytes(floating_action, 3), 5) == 1, floating_action)
+            expect(number(field_bytes(floating_action, 1), 5) is None, floating_action)
+
+            _, stacked = client.call("pane_spawn", {"command": "hx", "stacked": True})
+            expect(stacked["pane"] == "terminal_43", stacked)
+            expect(bool(field_bytes(action_body(36), 1)), "stacked carries its command")
+
+            result, focused = client.call("pane_focus", {"pane": "terminal_99"})
+            expect(focused["focused"] == "terminal_99", focused)
+            expect(number(field_bytes(action_body(135), 1), 1) == 99, action_body(135))
+
+            result, closed = client.call("pane_close", {"pane": "terminal_99", "force": True})
+            expect(closed["closed"] == "terminal_99", closed)
+            expect(number(field_bytes(action_body(125), 1), 1) == 99, action_body(125))
+
+            result, renamed = client.call("pane_rename", {"pane": "terminal_99", "name": "worker"})
+            expect(renamed["name"] == "worker", renamed)
+            expect(field_bytes(action_body(126), 2) == b"worker", action_body(126))
+
+            result, stack = client.call("panes_stack", {"panes": ["terminal_1", "plugin_1"]})
+            expect(stack["stacked"] == ["terminal_1", "plugin_1"], stack)
+            stacked_panes = [value for field, _, value in zellij_rpc._fields(action_body(88)) if field == 1]
+            expect([number(value, 1) for value in stacked_panes] == [1, None], stacked_panes)
+            expect([number(value, 2) for value in stacked_panes] == [None, 1], stacked_panes)
+
+            result, text = client.call("panes_stack", {"panes": ["terminal_1", "pane-2"]})
+            expect(result["isError"] and "Malformed pane ids: pane-2" in text, text)
+
+            result, tab = client.call("tab_create", {"name": "docs", "cwd": "/repo", "command": "hx", "args": ["README.md"], "no_focus": True})
+            expect(tab["tab"] == "7", tab)
+            new_tab = action_body(42)
+            expect(field_bytes(new_tab, 5) == b"docs" and field_bytes(new_tab, 7) == b"/repo", new_tab)
+            expect(number(new_tab, 6) is None, new_tab)
+            initial = field_bytes(field_bytes(new_tab, 8), 1)
+            expect(field_bytes(initial, 1) == b"hx" and field_bytes(initial, 2) == b"README.md", initial)
+
+            # A layout is parsed by the CLI itself, so that flag stays on the CLI.
+            result, layout_tab = client.call("tab_create", {"name": "sheets", "layout_string": "layout { pane }"})
+            expect(layout_tab["tab"] == "2", layout_tab)
+            last = json.loads(open(os.path.join(env["FIX"], "args.log"), encoding="utf-8").read().strip().splitlines()[-1])
+            expect("--layout-string" in last, last)
+
+            result, by_id = client.call("tab_focus", {"id": 5})
+            expect(by_id["focused_tab"] == 5, by_id)
+            expect(number(action_body(101), 1) == 5, action_body(101))
+
+            result, by_name = client.call("tab_focus", {"name": "agents"})
+            expect(by_name["focused_tab"] == "agents", by_name)
+            expect(field_bytes(action_body(48), 1) == b"agents", action_body(48))
+
+            result, text = client.call("tab_close", {"id": 3})
+            expect(result["isError"] and "refusing to close" in text, text)
+            result, closed_tab = client.call("tab_close", {"id": 3, "force": True})
+            expect(closed_tab["closed_tab"] == 3, closed_tab)
+            expect(number(action_body(102), 1) == 3, action_body(102))
+
+            result, swap = client.call("swap_apply", {"name": "wall4", "tab": 3})
+            expect(swap["swap"] == "wall4", swap)
+            expect(number(action_body(154), 1) == 3, action_body(154))
+            expect(field_bytes(action_body(154), 2) == b"wall4", action_body(154))
+            result, swap = client.call("swap_apply", {"name": "wall4"})
+            expect(swap["tab"] is None, swap)
+            expect(field_bytes(action_body(152), 1) == b"wall4", action_body(152))
+
+            expect(all(number(field_bytes(body, 9), 4) == 1 for body in seen), "is_cli_client")
         finally:
             client.close()
             server.close()

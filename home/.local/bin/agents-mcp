@@ -12,6 +12,10 @@ Read tools are always available. Write tools (spawn, focus, close, rename,
 stack, layouts, docs) can be disabled with --read-only, which also filters
 them out of tools/list. Closing refuses unseen NeedsYou or Failed attention
 unless the caller passes force=true.
+
+The write tools send the same action the CLI sends, except for the ones the CLI
+itself assembles: a layout, raw or named, is parsed in the CLI process, so
+layout_apply and the layout flags of tab_create still exec it.
 """
 
 import argparse
@@ -50,6 +54,11 @@ SPAWNED = 0
 DOC_PANES = {}
 DENY_PARTS = {".git", ".claude", ".maki", ".vscode", ".ssh", ".gnupg", ".config", ".local"}
 DENY_NAMES = {".mcp.json", ".claude.json", ".env", "AGENTS.md", "CLAUDE.md"}
+# The CLI's own wording, for ids this client rejects before they reach zellij.
+MALFORMED_PANES = (
+    "Malformed pane ids: %s, expecting a space separated list of either a bare integer "
+    "(eg. 1), a terminal pane id (eg. terminal_1) or a plugin pane id (eg. plugin_1)"
+)
 ROOT = os.path.abspath(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd())
 DOCS_TAB = "docs"
 RENDER_BEFORE = 15
@@ -108,6 +117,11 @@ def zellij_text(session, call, *args):
 
 def zellij_json_call(session, call, *args):
     text = zellij_text(session, call, *args)
+    if not text.strip():
+        # A reflow right after a close can return an empty reply before the log.
+        # The CLI path is the reference, so use it rather than failing the tool.
+        LOG.warning("empty socket reply for %s, using the CLI", args[0] if args else "list")
+        text = zellij(session, *args)
     try:
         return json.loads(text)
     except ValueError as exc:
@@ -352,7 +366,7 @@ def guard_close(session, pane_id=None, tab=None, force=False):
             raise ToolError("refusing to close a plugin pane: %s" % pane_id)
         risky = risky_panes(panes, pane=pane)
     else:
-        panes = zellij_json(session, "list-panes", "-j")
+        panes = zellij_list_panes(session)
         risky = risky_panes(panes, tab=tab)
     if risky and not force:
         detail = ", ".join(
@@ -383,6 +397,10 @@ def tool_pane_spawn(session, args):
     direction = args.get("direction")
     if direction not in (None, "right", "down"):
         raise ToolError("direction must be right or down")
+    cwd = args.get("cwd")
+    name = args.get("name")
+    no_focus = as_bool(args.get("no_focus"))
+    close_on_exit = as_bool(args.get("close_on_exit"))
     cmd = ["new-pane"]
     if tab is not None:
         cmd += ["--tab-id", str(tab)]
@@ -394,17 +412,38 @@ def tool_pane_spawn(session, args):
         cmd += ["--pinned", "true"]
     if stacked:
         cmd.append("--stacked")
-    if args.get("cwd"):
-        cmd += ["--cwd", str(args["cwd"])]
-    if args.get("name"):
-        cmd += ["-n", str(args["name"])]
-    if as_bool(args.get("no_focus")):
+    if cwd:
+        cmd += ["--cwd", str(cwd)]
+    if name:
+        cmd += ["-n", str(name)]
+    if no_focus:
         cmd.append("--no-focus")
-    if as_bool(args.get("close_on_exit")):
+    if close_on_exit:
         cmd.append("-c")
     cmd += ["--", str(command)] + extra
     spend_spawn()
-    pane = zellij(session, *cmd).strip()
+    # clap refuses --floating with --direction, and its wording is the answer.
+    if floating and direction:
+        pane = zellij(session, *cmd).strip()
+    else:
+        pane = zellij_text(
+            session,
+            lambda: zellij_rpc.new_pane(
+                session,
+                str(command),
+                extra,
+                cwd=str(cwd) if cwd else None,
+                direction=direction,
+                floating=floating,
+                pinned=pinned,
+                stacked=stacked,
+                name=str(name) if name else None,
+                no_focus=no_focus,
+                close_on_exit=close_on_exit,
+                tab=tab,
+            ),
+            *cmd,
+        ).strip()
     return {"session": session, "pane": pane, "command": [str(command)] + extra}
 
 
@@ -413,7 +452,9 @@ def tool_pane_focus(session, args):
     if not pane_id:
         raise ToolError("pane is required")
     find_pane(session, pane_id)
-    zellij(session, "focus-pane-id", str(pane_id))
+    kind, number = pane_ref(pane_id)
+    zellij_text(session, lambda: zellij_rpc.focus_pane(session, number, kind),
+                "focus-pane-id", str(pane_id))
     return {"session": session, "focused": str(pane_id)}
 
 
@@ -422,7 +463,9 @@ def tool_pane_close(session, args):
     if not pane_id:
         raise ToolError("pane is required")
     guard_close(session, pane_id=pane_id, force=as_bool(args.get("force")))
-    zellij(session, "close-pane", "-p", str(pane_id))
+    kind, number = pane_ref(pane_id)
+    zellij_text(session, lambda: zellij_rpc.close_pane(session, number, kind),
+                "close-pane", "-p", str(pane_id))
     return {"session": session, "closed": str(pane_id)}
 
 
@@ -432,7 +475,9 @@ def tool_pane_rename(session, args):
     if not pane_id or not name:
         raise ToolError("pane and name are required")
     find_pane(session, pane_id)
-    zellij(session, "rename-pane", "-p", str(pane_id), "--", str(name))
+    kind, number = pane_ref(pane_id)
+    zellij_text(session, lambda: zellij_rpc.rename_pane(session, number, str(name), kind),
+                "rename-pane", "-p", str(pane_id), "--", str(name))
     return {"session": session, "renamed": str(pane_id), "name": str(name)}
 
 
@@ -441,32 +486,58 @@ def tool_panes_stack(session, args):
     if not isinstance(panes, list) or len(panes) < 2:
         raise ToolError("panes must be a list of at least two pane ids")
     values = [str(item) for item in panes]
-    zellij(session, "stack-panes", "--", *values)
+    refs = [pane_ref(value) for value in values]
+    malformed = [value for value, (_, number) in zip(values, refs) if not number.isdigit()]
+    if malformed:
+        raise ToolError(MALFORMED_PANES % ", ".join(malformed))
+    zellij_text(session, lambda: zellij_rpc.stack_panes(session, refs),
+                "stack-panes", "--", *values)
     return {"session": session, "stacked": values}
 
 
 def tool_tab_create(session, args):
     cmd = ["new-tab"]
-    if args.get("name"):
-        cmd += ["-n", str(args["name"])]
-    if args.get("cwd"):
-        cmd += ["-c", str(args["cwd"])]
+    name = args.get("name")
+    cwd = args.get("cwd")
+    no_focus = as_bool(args.get("no_focus"))
+    close_on_exit = as_bool(args.get("close_on_exit"))
+    if name:
+        cmd += ["-n", str(name)]
+    if cwd:
+        cmd += ["-c", str(cwd)]
     if args.get("layout"):
         cmd += ["-l", str(args["layout"])]
     if args.get("layout_string"):
         cmd += ["--layout-string", str(args["layout_string"])]
-    if as_bool(args.get("no_focus")):
+    if no_focus:
         cmd.append("--no-focus")
-    if as_bool(args.get("close_on_exit")):
+    if close_on_exit:
         cmd.append("--close-on-exit")
     command = args.get("command")
+    extra = []
     if command:
         extra = args.get("args") or []
         if not isinstance(extra, list) or not all(isinstance(item, str) for item in extra):
             raise ToolError("args must be a list of strings")
         cmd += ["--", str(command)] + extra
     spend_spawn()
-    tab = zellij(session, *cmd).strip()
+    # The CLI parses a layout, and clap needs a command for --close-on-exit.
+    if args.get("layout") or args.get("layout_string") or (close_on_exit and not command):
+        tab = zellij(session, *cmd).strip()
+    else:
+        tab = zellij_text(
+            session,
+            lambda: zellij_rpc.new_tab(
+                session,
+                name=str(name) if name else None,
+                cwd=str(cwd) if cwd else None,
+                command=str(command) if command else None,
+                args=extra,
+                close_on_exit=close_on_exit,
+                no_focus=no_focus,
+            ),
+            *cmd,
+        ).strip()
     return {"session": session, "tab": tab}
 
 
@@ -477,10 +548,12 @@ def tool_tab_list(session, _args):
 def tool_tab_focus(session, args):
     if args.get("id") is not None:
         tab_id = as_int(args["id"], "id")
-        zellij(session, "go-to-tab-by-id", str(tab_id))
+        zellij_text(session, lambda: zellij_rpc.go_to_tab(session, tab_id),
+                    "go-to-tab-by-id", str(tab_id))
         return {"session": session, "focused_tab": tab_id}
     if args.get("name"):
-        zellij(session, "go-to-tab-name", str(args["name"]))
+        zellij_text(session, lambda: zellij_rpc.go_to_tab_name(session, str(args["name"])),
+                    "go-to-tab-name", str(args["name"]))
         return {"session": session, "focused_tab": str(args["name"])}
     raise ToolError("id or name is required")
 
@@ -490,16 +563,19 @@ def tool_tab_close(session, args):
         raise ToolError("id is required")
     tab_id = as_int(args["id"], "id")
     guard_close(session, tab=tab_id, force=as_bool(args.get("force")))
-    zellij(session, "close-tab-by-id", str(tab_id))
+    zellij_text(session, lambda: zellij_rpc.close_tab(session, tab_id),
+                "close-tab-by-id", str(tab_id))
     return {"session": session, "closed_tab": tab_id}
 
 
 def tool_layout_apply(session, args):
     force = as_bool(args.get("force"))
-    active = next((tab.get("tab_id") for tab in zellij_json(session, "list-tabs", "-j") if tab.get("active")), None)
+    active = next((tab.get("tab_id") for tab in zellij_list_tabs(session) if tab.get("active")), None)
     if active is not None:
         guard_close(session, tab=active, force=force)
     spend_spawn()
+    # A layout is KDL: the CLI parses it into the panes it describes, so this
+    # one action still goes through the CLI.
     cmd = ["override-layout"]
     if args.get("layout_string"):
         cmd += ["--layout-string", str(args["layout_string"])]
@@ -523,7 +599,7 @@ def tool_swap_apply(session, args):
     tab = as_int(args.get("tab"), "tab")
     if tab is not None:
         cmd += ["-t", str(tab)]
-    zellij(session, *cmd)
+    zellij_text(session, lambda: zellij_rpc.apply_tiled_swap_layout(session, str(name), tab), *cmd)
     return {"session": session, "swap": str(name), "tab": args.get("tab")}
 
 
