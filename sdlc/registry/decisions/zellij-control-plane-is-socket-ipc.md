@@ -3,7 +3,7 @@ id = "decision:zellij-control-plane-is-socket-ipc"
 title = "Zellij control moves to a stdlib protobuf client on the server socket, not a WASM plugin"
 status = "accepted"
 feature = "feature:zellij-ipc-control-plane"
-evidence = [ { repo = "dotfiles", path = "home/.local/bin/zellij_rpc.py", sha = "f86bce1fe223d9c452b5189ff93bcf73d1f69ec9" } ]
+evidence = [ { repo = "dotfiles", path = "home/.local/bin/zellij_rpc.py", sha = "74996220b843cefabb85c464d69358a91c801701" } ]
 scope = ["dotfiles:home/.local/bin/zellij_rpc.py", "dotfiles:home/.local/bin/agents-mcp"]
 +++
 ## Context
@@ -28,15 +28,18 @@ so attribution is exactly the CLI's, no attach, no phantom client.
 ## Decision
 
 `agents-mcp` talks to the Zellij server over its Unix socket through a
-dependency-free `zellij_rpc` module, selected by `AGENTS_ZELLIJ_BACKEND=cli|ipc`.
-No WASM plugin ships for this work; the CLI path stays for one release as the
-rollback and parity reference. Policy (roots, deny lists, guards, spawn budget)
-and the MCP contract stay host-side and unchanged.
+dependency-free `zellij_rpc` module; the socket is the only transport, and a
+missing one is a named `ToolError`. The CLI is exec'd only where it parses a
+layout from KDL (`layout_apply`, `tab_create --layout*`), which no action
+carries. No WASM plugin ships for this work. Policy (roots, deny lists, guards,
+spawn budget) and the MCP contract stay host-side and unchanged.
 
 ## Consequences
 
-- Read tools are one round trip and ~15x cheaper; `session_info` drops from
-  three processes to two round trips.
+- Read tools are one round trip and ~15x cheaper. Live p50 on the final
+  build: `session_info` 2.0 ms, `pane_list` 0.9 ms, `tab_list` 0.3 ms,
+  `attention_list` 0.7 ms, `pane_read` 2.5 ms; the wire itself is ~0.6 ms.
+  A spawn costs one round trip plus ~11-13 ms of server work.
 - The project now owns a private wire contract pinned to one Zellij commit.
   A contract bump renames the socket directory and fails loudly; a proto
   renumber inside a version would be silent, so CI asserts

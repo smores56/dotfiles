@@ -2,20 +2,18 @@
 """agents-mcp: MCP server for one Zellij session.
 
 Zero dependencies. Speaks MCP over stdio (newline-delimited JSON-RPC) and
-drives `zellij --session <name> action ...`, either through the server's Unix
-socket (AGENTS_ZELLIJ_BACKEND=ipc) or by executing the CLI (cli). Bound to one
-session by AGENTS_SESSION or --session; every call targets it explicitly. A
-missing socket falls back to the CLI, so an unavailable server degrades
-instead of failing.
+drives `zellij --session <name> action ...` over the server's Unix socket.
+Bound to one session by AGENTS_SESSION or --session; every call targets it
+explicitly. A missing socket is an error, never a silent CLI call.
 
 Read tools are always available. Write tools (spawn, focus, close, rename,
 stack, layouts, docs) can be disabled with --read-only, which also filters
 them out of tools/list. Closing refuses unseen NeedsYou or Failed attention
 unless the caller passes force=true.
 
-The write tools send the same action the CLI sends, except for the ones the CLI
-itself assembles: a layout, raw or named, is parsed in the CLI process, so
-layout_apply and the layout flags of tab_create still exec it.
+The socket carries the same action the CLI sends, except for a layout: the CLI
+parses a layout from KDL into a pane tree, so layout_apply and the layout flags
+of tab_create still exec it.
 """
 
 import argparse
@@ -34,14 +32,9 @@ import tempfile
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-try:
-    import zellij_rpc
-except ImportError:  # a lone script copy still works on the CLI backend
-    zellij_rpc = None
+import zellij_rpc
 
 LOG = logging.getLogger("agents-mcp")
-ZELLIJ_BACKEND = os.environ.get("AGENTS_ZELLIJ_BACKEND", "ipc")
-IPC_WARNED = False
 SERVER_NAME = "agents-mcp"
 SERVER_VERSION = "0.1.0"
 PROTOCOL_VERSIONS = ("2024-11-05", "2025-03-26", "2025-06-18")
@@ -74,7 +67,8 @@ class ToolError(Exception):
     pass
 
 
-def zellij(session, *args, timeout=20):
+def zellij_cli(session, *args, timeout=20):
+    """Run the CLI for the one job the socket cannot do: parse a layout."""
     cmd = ["zellij", "--session", session, "action"] + list(args)
     LOG.debug("run zellij --session %s action %s", session, args[0] if args else "")
     try:
@@ -89,34 +83,23 @@ def zellij(session, *args, timeout=20):
     return proc.stdout
 
 
-def zellij_socket(call):
-    """Run one socket call; None means the caller has to use the CLI."""
-    global IPC_WARNED
-    if zellij_rpc is None or ZELLIJ_BACKEND != "ipc":
-        return None
+def zellij_call(session, call):
+    """Run one socket action, turning a transport failure into a ToolError."""
     try:
         return call()
     except zellij_rpc.Unavailable as exc:
-        if not IPC_WARNED:
-            IPC_WARNED = True
-            LOG.warning("zellij socket unavailable, using the CLI: %s", exc)
-        return None
+        raise ToolError("zellij session %r is unavailable: %s" % (session, exc))
     except zellij_rpc.ServerError as exc:
         raise ToolError(str(exc))
 
 
-def zellij_text(session, call, *args):
-    text = zellij_socket(call)
-    return zellij(session, *args) if text is None else text
-
-
-def zellij_json_call(session, call, *args):
-    text = zellij_text(session, call, *args)
+def zellij_json(session, call):
+    text = zellij_call(session, call)
     if not text.strip():
         # A reflow right after a close can return an empty reply before the log.
-        # The CLI path is the reference, so use it rather than failing the tool.
-        LOG.warning("empty socket reply for %s, using the CLI", args[0] if args else "list")
-        text = zellij(session, *args)
+        LOG.warning("empty socket reply, retrying once")
+        time.sleep(0.1)
+        text = zellij_call(session, call)
     try:
         return json.loads(text)
     except ValueError as exc:
@@ -124,16 +107,15 @@ def zellij_json_call(session, call, *args):
 
 
 def zellij_list_panes(session, show_all=False):
-    args = ["list-panes", "-j"] + (["-a"] if show_all else [])
-    return zellij_json_call(session, lambda: zellij_rpc.list_panes(session, show_all), *args)
+    return zellij_json(session, lambda: zellij_rpc.list_panes(session, show_all))
 
 
 def zellij_list_tabs(session):
-    return zellij_json_call(session, lambda: zellij_rpc.list_tabs(session), "list-tabs", "-j")
+    return zellij_json(session, lambda: zellij_rpc.list_tabs(session))
 
 
 def zellij_list_clients(session):
-    return zellij_text(session, lambda: zellij_rpc.list_clients(session), "list-clients")
+    return zellij_call(session, lambda: zellij_rpc.list_clients(session))
 
 
 def attention_of(pane):
@@ -290,11 +272,7 @@ def tool_pane_read(session, args):
     scrollback = as_bool(args.get("scrollback", True))
     kind, number = pane_ref(pane_id)
     text = trim(
-        zellij_text(
-            session,
-            lambda: zellij_rpc.dump_screen(session, number, kind, scrollback),
-            "dump-screen", "-p", str(pane_id), *(["-f"] if scrollback else []),
-        ),
+        zellij_call(session, lambda: zellij_rpc.dump_screen(session, number, kind, scrollback)),
         lines,
     )
     return {
@@ -417,28 +395,26 @@ def tool_pane_spawn(session, args):
         cmd.append("-c")
     cmd += ["--", str(command)] + extra
     spend_spawn()
-    # clap refuses --floating with --direction, and its wording is the answer.
+    # clap refuses --floating with --direction; say so without a subprocess.
     if floating and direction:
-        pane = zellij(session, *cmd).strip()
-    else:
-        pane = zellij_text(
+        raise ToolError("--floating cannot be used with --direction")
+    pane = zellij_call(
+        session,
+        lambda: zellij_rpc.new_pane(
             session,
-            lambda: zellij_rpc.new_pane(
-                session,
-                str(command),
-                extra,
-                cwd=str(cwd) if cwd else None,
-                direction=direction,
-                floating=floating,
-                pinned=pinned,
-                stacked=stacked,
-                name=str(name) if name else None,
-                no_focus=no_focus,
-                close_on_exit=close_on_exit,
-                tab=tab,
-            ),
-            *cmd,
-        ).strip()
+            str(command),
+            extra,
+            cwd=str(cwd) if cwd else None,
+            direction=direction,
+            floating=floating,
+            pinned=pinned,
+            stacked=stacked,
+            name=str(name) if name else None,
+            no_focus=no_focus,
+            close_on_exit=close_on_exit,
+            tab=tab,
+        ),
+    ).strip()
     return {"session": session, "pane": pane, "command": [str(command)] + extra}
 
 
@@ -448,8 +424,7 @@ def tool_pane_focus(session, args):
         raise ToolError("pane is required")
     find_pane(session, pane_id)
     kind, number = pane_ref(pane_id)
-    zellij_text(session, lambda: zellij_rpc.focus_pane(session, number, kind),
-                "focus-pane-id", str(pane_id))
+    zellij_call(session, lambda: zellij_rpc.focus_pane(session, number, kind))
     return {"session": session, "focused": str(pane_id)}
 
 
@@ -459,8 +434,7 @@ def tool_pane_close(session, args):
         raise ToolError("pane is required")
     guard_close(session, pane_id=pane_id, force=as_bool(args.get("force")))
     kind, number = pane_ref(pane_id)
-    zellij_text(session, lambda: zellij_rpc.close_pane(session, number, kind),
-                "close-pane", "-p", str(pane_id))
+    zellij_call(session, lambda: zellij_rpc.close_pane(session, number, kind))
     return {"session": session, "closed": str(pane_id)}
 
 
@@ -471,8 +445,7 @@ def tool_pane_rename(session, args):
         raise ToolError("pane and name are required")
     find_pane(session, pane_id)
     kind, number = pane_ref(pane_id)
-    zellij_text(session, lambda: zellij_rpc.rename_pane(session, number, str(name), kind),
-                "rename-pane", "-p", str(pane_id), "--", str(name))
+    zellij_call(session, lambda: zellij_rpc.rename_pane(session, number, str(name), kind))
     return {"session": session, "renamed": str(pane_id), "name": str(name)}
 
 
@@ -485,8 +458,7 @@ def tool_panes_stack(session, args):
     malformed = [value for value, (_, number) in zip(values, refs) if not number.isdigit()]
     if malformed:
         raise ToolError(MALFORMED_PANES % ", ".join(malformed))
-    zellij_text(session, lambda: zellij_rpc.stack_panes(session, refs),
-                "stack-panes", "--", *values)
+    zellij_call(session, lambda: zellij_rpc.stack_panes(session, refs))
     return {"session": session, "stacked": values}
 
 
@@ -516,11 +488,13 @@ def tool_tab_create(session, args):
             raise ToolError("args must be a list of strings")
         cmd += ["--", str(command)] + extra
     spend_spawn()
-    # The CLI parses a layout, and clap needs a command for --close-on-exit.
-    if args.get("layout") or args.get("layout_string") or (close_on_exit and not command):
-        tab = zellij(session, *cmd).strip()
+    if args.get("layout") or args.get("layout_string"):
+        # The CLI parses a layout; clap needs a command for --close-on-exit.
+        tab = zellij_cli(session, *cmd).strip()
     else:
-        tab = zellij_text(
+        if close_on_exit and not command:
+            raise ToolError("close_on_exit requires a command")
+        tab = zellij_call(
             session,
             lambda: zellij_rpc.new_tab(
                 session,
@@ -531,7 +505,6 @@ def tool_tab_create(session, args):
                 close_on_exit=close_on_exit,
                 no_focus=no_focus,
             ),
-            *cmd,
         ).strip()
     return {"session": session, "tab": tab}
 
@@ -543,12 +516,10 @@ def tool_tab_list(session, _args):
 def tool_tab_focus(session, args):
     if args.get("id") is not None:
         tab_id = as_int(args["id"], "id")
-        zellij_text(session, lambda: zellij_rpc.go_to_tab(session, tab_id),
-                    "go-to-tab-by-id", str(tab_id))
+        zellij_call(session, lambda: zellij_rpc.go_to_tab(session, tab_id))
         return {"session": session, "focused_tab": tab_id}
     if args.get("name"):
-        zellij_text(session, lambda: zellij_rpc.go_to_tab_name(session, str(args["name"])),
-                    "go-to-tab-name", str(args["name"]))
+        zellij_call(session, lambda: zellij_rpc.go_to_tab_name(session, str(args["name"])))
         return {"session": session, "focused_tab": str(args["name"])}
     raise ToolError("id or name is required")
 
@@ -558,8 +529,7 @@ def tool_tab_close(session, args):
         raise ToolError("id is required")
     tab_id = as_int(args["id"], "id")
     guard_close(session, tab=tab_id, force=as_bool(args.get("force")))
-    zellij_text(session, lambda: zellij_rpc.close_tab(session, tab_id),
-                "close-tab-by-id", str(tab_id))
+    zellij_call(session, lambda: zellij_rpc.close_tab(session, tab_id))
     return {"session": session, "closed_tab": tab_id}
 
 
@@ -582,7 +552,7 @@ def tool_layout_apply(session, args):
         cmd.append("--apply-only-to-active-tab")
     if as_bool(args.get("retain_existing")):
         cmd.append("--retain-existing-terminal-panes")
-    zellij(session, *cmd)
+    zellij_cli(session, *cmd)
     return {"session": session, "applied": "active tab"}
 
 
@@ -594,7 +564,7 @@ def tool_swap_apply(session, args):
     tab = as_int(args.get("tab"), "tab")
     if tab is not None:
         cmd += ["-t", str(tab)]
-    zellij_text(session, lambda: zellij_rpc.apply_tiled_swap_layout(session, str(name), tab), *cmd)
+    zellij_call(session, lambda: zellij_rpc.apply_tiled_swap_layout(session, str(name), tab))
     return {"session": session, "swap": str(name), "tab": args.get("tab")}
 
 
@@ -647,8 +617,7 @@ def find_doc_pane(session, tab_id, title):
 def focus_doc_pane(session, pane_id):
     """Focus a pane the doc tools already have the id of."""
     kind, number = pane_ref(pane_id)
-    zellij_text(session, lambda: zellij_rpc.focus_pane(session, number, kind),
-                "focus-pane-id", str(pane_id))
+    zellij_call(session, lambda: zellij_rpc.focus_pane(session, number, kind))
 
 
 def live_helix_pane(session, target, tab_id):
@@ -673,13 +642,10 @@ def live_helix_pane(session, target, tab_id):
 def send_open(session, pane_id, spec):
     """`:open path:line:col` is the only path that centers the target line."""
     kind, number = pane_ref(pane_id)
-    zellij_text(session, lambda: zellij_rpc.send_key(session, number, "Esc", kind),
-                "send-keys", "-p", str(pane_id), "Esc")
+    zellij_call(session, lambda: zellij_rpc.send_key(session, number, "Esc", kind))
     time.sleep(ESCAPE_SETTLE)
-    zellij_text(session, lambda: zellij_rpc.write_chars(session, number, ":open " + spec, kind),
-                "write-chars", "-p", str(pane_id), ":open " + spec)
-    zellij_text(session, lambda: zellij_rpc.send_key(session, number, "Enter", kind),
-                "send-keys", "-p", str(pane_id), "Enter")
+    zellij_call(session, lambda: zellij_rpc.write_chars(session, number, ":open " + spec, kind))
+    zellij_call(session, lambda: zellij_rpc.send_key(session, number, "Enter", kind))
 
 
 def tool_doc_open(session, args):
@@ -737,11 +703,10 @@ def tool_doc_open(session, args):
     spend_spawn()
     if tab_id is None:
         tab_id = as_int(
-            zellij_text(
+            zellij_call(
                 session,
                 lambda: zellij_rpc.new_tab(session, name=tab_name, command=exe,
                                            args=exe_args, no_focus=True),
-                "new-tab", "-n", tab_name, "--no-focus", "--", exe, *exe_args,
             ).strip(),
             "tab id",
         )
@@ -757,17 +722,14 @@ def tool_doc_open(session, args):
             raise ToolError("docs tab created but no pane appeared")
         kind, number = pane_ref(pane_id)
         try:
-            zellij_text(session, lambda: zellij_rpc.rename_pane(session, number, title, kind),
-                        "rename-pane", "-p", str(pane_id), "--", title)
+            zellij_call(session, lambda: zellij_rpc.rename_pane(session, number, title, kind))
         except ToolError:
             pass
     else:
-        pane_id = zellij_text(
+        pane_id = zellij_call(
             session,
             lambda: zellij_rpc.new_pane(session, exe, exe_args, stacked=True, name=title,
                                         no_focus=True, tab=tab_id),
-            "new-pane", "--tab-id", str(tab_id), "--stacked", "-n", title, "--no-focus",
-            "--", exe, *exe_args,
         ).strip()
     DOC_PANES[target] = str(pane_id)
     if focus:
@@ -814,10 +776,8 @@ def reload_helix_pane(session, pane_id):
     if command != "hx":
         raise ToolError("refusing to send keys to %s (%s); doc_reload only targets helix" % (pane_id, command or "unknown command"))
     kind, number = pane_ref(pane_id)
-    zellij_text(session, lambda: zellij_rpc.write_chars(session, number, ":reload", kind),
-                "write-chars", "-p", str(pane_id), ":reload")
-    zellij_text(session, lambda: zellij_rpc.send_key(session, number, "Enter", kind),
-                "send-keys", "-p", str(pane_id), "Enter")
+    zellij_call(session, lambda: zellij_rpc.write_chars(session, number, ":reload", kind))
+    zellij_call(session, lambda: zellij_rpc.send_key(session, number, "Enter", kind))
 
 
 def tool_doc_update(session, args):

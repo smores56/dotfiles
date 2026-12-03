@@ -19,6 +19,87 @@ if not os.path.exists(SERVER):
     SERVER = os.path.abspath(os.path.join(HERE, "..", "..", "home", ".local", "bin", "agents-mcp"))
 FAKE = os.path.join(HERE, "fake_zellij")
 
+sys.path.insert(0, os.path.abspath(os.path.join(HERE, "..", "..", "home", ".local", "bin")))
+import sqlite3  # noqa: E402
+import struct  # noqa: E402
+import threading  # noqa: E402
+import zellij_rpc  # noqa: E402
+
+
+def field_bytes(buf, want):
+    for field, wire, value in zellij_rpc._fields(buf):
+        if field == want and wire == 2:
+            return value
+    return None
+
+
+def blob_fields(buf, want):
+    return [value for field, wire, value in zellij_rpc._fields(buf) if field == want and wire == 2]
+
+
+def number_field(buf, want):
+    for field, wire, value in zellij_rpc._fields(buf):
+        if field == want and wire == 0:
+            return value
+    return None
+
+
+def socket_log(lines):
+    if isinstance(lines, str):
+        lines = [lines]
+    body = b"".join(zellij_rpc._blob(1, line) for line in lines)
+    return zellij_rpc._blob(5, body) + zellij_rpc._blob(2, b"")
+
+
+def socket_serve(server, seen, stamps, replies):
+    while True:
+        try:
+            conn, _ = server.accept()
+        except OSError:
+            return
+        with conn:
+            body = recv_exact(conn, struct.unpack("<I", recv_exact(conn, 4))[0])
+            seen.append(body)
+            action = field_bytes(field_bytes(body, 9), 1)
+            variant = next(field for field, _, _ in zellij_rpc._fields(action))
+            stamps.append((variant, time.monotonic()))
+            reply = replies[variant]
+            if isinstance(reply, list):
+                reply = reply.pop(0)
+            conn.sendall(struct.pack("<I", len(reply)) + reply)
+
+
+def socket_start(sockdir, ident, replies):
+    seen = []
+    stamps = []
+    server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    path = os.path.join(sockdir, ident)
+    if os.path.exists(path):
+        os.unlink(path)
+    server.bind(path)
+    server.listen(4)
+    threading.Thread(target=socket_serve, args=(server, seen, stamps, replies), daemon=True).start()
+    return server, seen, stamps
+
+
+def socket_env(tmp, name="main", ident="deadbeefcafe"):
+    """Point a server at a fake session: the socket dir plus the session index."""
+    sockroot = os.path.join(tmp, "runtime")
+    cacherroot = os.path.join(tmp, "cache")
+    sockdir = os.path.join(sockroot, "zellij", "contract_version_1")
+    cachedir = os.path.join(cacherroot, "zellij", "contract_version_1")
+    os.makedirs(sockdir)
+    os.makedirs(cachedir)
+    # An overridden ZELLIJ_SOCKET_DIR hashes the index file name, and the
+    # client globs for session_index*.sqlite, so any name under here works.
+    db = sqlite3.connect(os.path.join(cachedir, "session_index-deadbeef1234.sqlite"))
+    db.execute("create table sessions (name text primary key, id text)")
+    db.execute("insert into sessions values (?, ?)", (name, ident))
+    db.commit()
+    db.close()
+    return ({"ZELLIJ_SOCKET_DIR": os.path.join(sockroot, "zellij"),
+             "XDG_CACHE_HOME": cacherroot}, sockdir)
+
 
 def write_fixtures(root):
     tabs = [
@@ -215,74 +296,19 @@ def http_unit(root, workroot, env):
             proc.kill()
 
 
+def session(parent, args=None):
+    client = Client(parent, args)
+    client.request("initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "test", "version": "0"}})
+    client.notify("notifications/initialized")
+    return client
+
+
 def socket_unit(env):
-    """The read tools over a fake server socket, its error path, and the CLI fallback."""
-    import sqlite3
-    import struct
-    import threading
-
-    sys.path.insert(0, os.path.abspath(os.path.join(HERE, "..", "..", "home", ".local", "bin")))
-    import zellij_rpc
-
-    def field_bytes(buf, want):
-        for field, wire, value in zellij_rpc._fields(buf):
-            if field == want and wire == 2:
-                return value
-        return None
-
-    def serve(server, seen, stamps, replies):
-        while True:
-            try:
-                conn, _ = server.accept()
-            except OSError:
-                return
-            with conn:
-                body = recv_exact(conn, struct.unpack("<I", recv_exact(conn, 4))[0])
-                seen.append(body)
-                action = field_bytes(field_bytes(body, 9), 1)
-                variant = next(field for field, _, _ in zellij_rpc._fields(action))
-                stamps.append((variant, time.monotonic()))
-                conn.sendall(struct.pack("<I", len(replies[variant])) + replies[variant])
-
-    def log(lines):
-        if isinstance(lines, str):
-            lines = [lines]
-        body = b"".join(zellij_rpc._blob(1, line) for line in lines)
-        return zellij_rpc._blob(5, body) + zellij_rpc._blob(2, b"")
-
-    def start(sockdir, ident, replies):
-        seen = []
-        stamps = []
-        server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        path = os.path.join(sockdir, ident)
-        if os.path.exists(path):
-            os.unlink(path)
-        server.bind(path)
-        server.listen(4)
-        threading.Thread(target=serve, args=(server, seen, stamps, replies), daemon=True).start()
-        return server, seen, stamps
-
-    def session(parent, args=None):
-        client = Client(parent, args)
-        client.request("initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "test", "version": "0"}})
-        client.notify("notifications/initialized")
-        return client
-
+    """The read and write tools over a fake server socket, and its error path."""
     tmp = tempfile.mkdtemp(prefix="zellij-socket.")
     try:
-        sockroot = os.path.join(tmp, "runtime")
-        cacherroot = os.path.join(tmp, "cache")
-        sockdir = os.path.join(sockroot, "zellij", "contract_version_1")
-        cachedir = os.path.join(cacherroot, "zellij", "contract_version_1")
-        os.makedirs(sockdir)
-        os.makedirs(cachedir)
+        overrides, sockdir = socket_env(tmp)
         ident = "deadbeefcafe"
-        # An overridden ZELLIJ_SOCKET_DIR hashes the index file name.
-        db = sqlite3.connect(os.path.join(cachedir, "session_index-deadbeef1234.sqlite"))
-        db.execute("create table sessions (name text primary key, id text)")
-        db.execute("insert into sessions values ('main', ?)", (ident,))
-        db.commit()
-        db.close()
 
         docroot = os.path.join(tmp, "docsroot")
         os.makedirs(docroot)
@@ -290,8 +316,7 @@ def socket_unit(env):
             handle.write("# readme\n")
 
         ipc = dict(env)
-        ipc.update({"AGENTS_ZELLIJ_BACKEND": "ipc", "ZELLIJ_SOCKET_DIR": os.path.join(sockroot, "zellij"),
-                    "XDG_CACHE_HOME": cacherroot})
+        ipc.update(overrides)
 
         pane = {"id": 99, "tab_id": 3, "tab_name": "socket", "title": "from the socket",
                 "pane_command": "socket-cmd", "is_plugin": False, "is_floating": False,
@@ -308,10 +333,10 @@ def socket_unit(env):
         tab = {"tab_id": 3, "position": 0, "name": "socket", "active": True,
                "attention": {"status": "NeedsYou", "counts": {"needs_you": 1, "failed": 0, "done": 0,
                                                              "working": 0, "quiet": 0, "new_output": 0}}}
-        replies = {98: log(json.dumps([pane, helix])), 104: log(json.dumps([tab])),
-                   86: log(["CLIENT_ID ZELLIJ_PANE_ID RUNNING_COMMAND", "1 terminal_99 fish"]),
-                   15: log(["socket screen"])}
-        server, seen, stamps = start(sockdir, ident, replies)
+        replies = {98: socket_log(json.dumps([pane, helix])), 104: socket_log(json.dumps([tab])),
+                   86: socket_log(["CLIENT_ID ZELLIJ_PANE_ID RUNNING_COMMAND", "1 terminal_99 fish"]),
+                   15: socket_log(["socket screen"])}
+        server, seen, stamps = socket_start(sockdir, ident, replies)
         client = session(ipc, ["--root", docroot])
         try:
             _, info = client.call("session_info", {})
@@ -330,10 +355,10 @@ def socket_unit(env):
 
             # The write tools: one action each, encoded the way the CLI encodes it.
             replies.update({
-                125: log([]), 126: log([]), 135: log([]), 88: log([]),
-                34: log(["terminal_41"]), 33: log(["terminal_42"]), 36: log(["terminal_43"]),
-                42: log(["7"]), 48: log([]), 101: log([]), 102: log([]),
-                152: log([]), 154: log([]), 99: log([]), 100: log([]),
+                125: socket_log([]), 126: socket_log([]), 135: socket_log([]), 88: socket_log([]),
+                34: socket_log(["terminal_41"]), 33: socket_log(["terminal_42"]), 36: socket_log(["terminal_43"]),
+                42: socket_log(["7"]), 48: socket_log([]), 101: socket_log([]), 102: socket_log([]),
+                152: socket_log([]), 154: socket_log([]), 99: socket_log([]), 100: socket_log([]),
             })
 
             def action_body(variant):
@@ -434,7 +459,7 @@ def socket_unit(env):
             expect(field_bytes(action_body(152), 1) == b"wall4", action_body(152))
 
             # The doc tools: helix typing and the pane actions ride the same socket.
-            replies[42] = log(["3"])
+            replies[42] = socket_log(["3"])
             target = os.path.realpath(os.path.join(docroot, "README.md"))
             result, opened = client.call("doc_open", {"path": "README.md", "focus": False})
             expect(not result["isError"], opened)
@@ -480,7 +505,7 @@ def socket_unit(env):
             server.close()
 
         # A LogError reply is a failure with the server's own text, not "invalid JSON".
-        server, _, _ = start(sockdir, ident, {98: zellij_rpc._blob(6, zellij_rpc._blob(1, "Timeout listing panes")) + zellij_rpc._blob(2, b"")})
+        server, _, _ = socket_start(sockdir, ident, {98: zellij_rpc._blob(6, zellij_rpc._blob(1, "Timeout listing panes")) + zellij_rpc._blob(2, b"")})
         client = session(ipc)
         try:
             result, text = client.call("pane_list", {})
@@ -489,13 +514,24 @@ def socket_unit(env):
             client.close()
             server.close()
 
-        # No socket for the session: the same tools must fall back to the CLI.
-        fallback = dict(ipc)
-        fallback["ZELLIJ_SOCKET_DIR"] = os.path.join(tmp, "empty")
-        client = session(fallback)
+        # An empty reply is retried on the socket rather than a CLI fallback.
+        replies = {98: [socket_log([]), socket_log(json.dumps([pane]))]}
+        server, _, _ = socket_start(sockdir, ident, replies)
+        client = session(ipc)
         try:
             _, rows = client.call("pane_list", {})
-            expect("maki" in [row["title"] for row in rows["panes"]], rows)
+            expect([row["title"] for row in rows["panes"]] == ["from the socket"], rows)
+        finally:
+            client.close()
+            server.close()
+
+        # No socket for the session: a ToolError naming the session, not a fallback.
+        missing = dict(ipc)
+        missing["ZELLIJ_SOCKET_DIR"] = os.path.join(tmp, "empty")
+        client = session(missing)
+        try:
+            result, text = client.call("pane_list", {})
+            expect(result.get("isError") and "'main' is unavailable" in text, text)
         finally:
             client.close()
     finally:
@@ -519,13 +555,34 @@ def unit():
         handle.write("# readme\n")
     write_fixtures(root)
     env = dict(os.environ)
+    # The fake CLI stays on PATH for the layout paths; everything else is socket.
     env["PATH"] = FAKE + os.pathsep + env.get("PATH", "")
     env["FIX"] = root
-    # The fixtures stand in for the CLI; the socket path has its own test.
-    env["AGENTS_ZELLIJ_BACKEND"] = "cli"
     env["AGENTS_SESSION"] = "main"
     state = tempfile.mkdtemp(prefix="agents-state.")
     env["XDG_STATE_HOME"] = state
+    socktmp = tempfile.mkdtemp(prefix="agents-mcp-socket.")
+    overrides, sockdir = socket_env(socktmp)
+    env.update(overrides)
+    replies = {
+        98: socket_log(open(os.path.join(root, "panes.json"), encoding="utf-8").read()),
+        104: socket_log(open(os.path.join(root, "tabs.json"), encoding="utf-8").read()),
+        86: socket_log(open(os.path.join(root, "clients.txt"), encoding="utf-8").read().splitlines()),
+        15: socket_log(open(os.path.join(root, "screen.txt"), encoding="utf-8").read().splitlines()),
+        33: socket_log(["terminal_9"]), 34: socket_log(["terminal_9"]),
+        36: socket_log(["terminal_9"]), 42: socket_log(["2"]),
+    }
+    for variant in (48, 88, 99, 100, 101, 102, 125, 126, 135, 152, 154):
+        replies[variant] = socket_log([])
+    server, seen, stamps = socket_start(sockdir, "deadbeefcafe", replies)
+
+    def last_payload(variant):
+        for body in reversed(seen):
+            action = field_bytes(field_bytes(body, 9), 1)
+            if next(field for field, _, _ in zellij_rpc._fields(action)) == variant:
+                return field_bytes(action, variant)
+        raise AssertionError("no action %d was sent" % variant)
+
     client = Client(env, ["--root", workroot])
     try:
         init = client.request("initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "test", "version": "0"}})
@@ -580,9 +637,11 @@ def unit():
 
         result, text = client.call("pane_spawn", {"command": "maki", "args": ["--session-id", "x", "hi"], "tab": 1, "stacked": True, "no_focus": True, "name": "worker"})
         expect(result["isError"] is False and text["pane"] == "terminal_9", text)
-        last = json.loads(open(os.path.join(root, "args.log"), encoding="utf-8").read().strip().splitlines()[-1])
-        expect("--stacked" in last and "--tab-id" in last and "--no-focus" in last, last)
-        expect(last[-4:] == ["maki", "--session-id", "x", "hi"], last)
+        stacked = last_payload(36)
+        expect(number_field(stacked, 4) == 1 and number_field(stacked, 5) == 1, stacked)
+        run = field_bytes(stacked, 1)
+        expect(field_bytes(run, 1) == b"maki", run)
+        expect(blob_fields(run, 2) == [b"--session-id", b"x", b"hi"], run)
 
         result, text = client.call("pane_spawn", {"command": "hx", "pinned": True})
         expect(result["isError"] and "pinned requires floating" in text, text)
@@ -622,14 +681,17 @@ def unit():
 
         result, text = client.call("doc_open", {"path": "README.md", "line": 10, "col": 5, "focus": False})
         expect(result["isError"] is False and text["pane"] == "6" and text.get("reused"), text)
-        calls = [json.loads(line) for line in open(os.path.join(root, "args.log"), encoding="utf-8")]
-        opens = [call for call in calls if any(":open " in str(arg) for arg in call)]
-        expect(bool(opens) and any(str(arg).endswith("README.md:10:5") for arg in opens[-1]), opens[-1:])
+        target = os.path.realpath(os.path.join(workroot, "README.md"))
+        spec = field_bytes(last_payload(99), 2)
+        expect(spec == b":open " + target.encode() + b":10:5", spec)
 
         result, text = client.call("doc_open", {"path": "README.md", "line": 5, "mode": "render", "focus": False})
         expect(result["isError"] is False and text["mode"] == "render", text)
-        last = json.loads(open(os.path.join(root, "args.log"), encoding="utf-8").read().strip().splitlines()[-1])
-        expect("bat" in last and "1:30" in last and "--highlight-line" in last, last)
+        render_run = field_bytes(last_payload(36), 1)
+        expect(field_bytes(render_run, 1) == b"bat", render_run)
+        render_args = blob_fields(render_run, 2)
+        expect(b"--line-range" in render_args and b"1:30" in render_args
+               and b"--highlight-line" in render_args, render_args)
 
         result, text = client.call("doc_reveal", {"path": "README.md"})
         expect(result["isError"] is False and text["pane"] == "6", text)
@@ -679,8 +741,7 @@ def unit():
 
         result, text = client.call("doc_open", {"path": "README.md", "tab": "freshdocs", "focus": False})
         expect(result["isError"] is False and text["pane"] == "6", text)
-        lines = open(os.path.join(root, "args.log"), encoding="utf-8").read().splitlines()
-        expect(any("freshdocs" in line for line in lines[-3:]), lines[-3:])
+        expect(field_bytes(last_payload(42), 5) == b"freshdocs", last_payload(42))
 
         os.makedirs(os.path.join(workroot, "sub"))
         with open(os.path.join(workroot, "sub", "README.md"), "w", encoding="utf-8") as handle:
@@ -744,7 +805,7 @@ def unit():
         bad = Client(bad_env)
         try:
             result, text = bad.call("session_info", {})
-            expect(result["isError"] and "not found" in text, text)
+            expect(result["isError"] and "'missing' is unavailable" in text, text)
         finally:
             bad.close()
         # A verified run: the task lives under the agents state root, the
