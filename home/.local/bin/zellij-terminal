@@ -48,20 +48,33 @@ platform=$(uname -s)
 case $platform in
 Linux)
     list_windows() {
-        windows=$(niri msg --json windows) || return 1
+        windows=$(umbriel windows --json) || return 1
+        # A scratchpad window reports no workspace; "-" keeps the empty field
+        # from collapsing under read's whitespace IFS and matches no real id.
         printf '%s\n' "$windows" |
-            jq -r '.[] | select(.app_id == "dev.zellij.Zellij")
-                   | [.id, .workspace_id, .title] | @tsv'
+            jq -r '.ok[] | select(.app_id == "dev.zellij.Zellij")
+                   | [.id, (if .workspace == "" then "-" else .workspace end), .title] | @tsv'
     }
+    # A named workspace is addressed by name, an unnamed one by its 1-based index
+    # plus the output it sits on, so the row carries both and the connector.
     focused_workspace() {
-        workspaces=$(niri msg --json workspaces) || return 1
-        printf '%s\n' "$workspaces" |
-            jq -r '.[] | select(.is_focused) | [.id, .idx] | @tsv' |
-            head -1
+        workspaces=$(umbriel workspaces --json) || return 1
+        rows=$(printf '%s\n' "$workspaces" | jq -r '.ok[] | select(.focused)
+                   | [.id, (if .named then .name else .index end), .output] | @tsv') || return 1
+        printf '%s\n' "$rows" | head -1
     }
-    move_window() { niri msg action move-window-to-workspace --window-id "$1" "$2"; }
-    focus_window() { niri msg action focus-window --id "$1"; }
-    close_window() { niri msg action close-window --id "$1"; }
+    # Umbriel's move acts on the focused window, so focus the named one first;
+    # the caller focuses it again after the move.
+    move_window() {
+        umbriel msg window-focus "$1" || return 1
+        if [ -n "${3:-}" ]; then
+            umbriel msg window-move-to-workspace-silent "$2" --output "$3"
+        else
+            umbriel msg window-move-to-workspace-silent "$2"
+        fi
+    }
+    focus_window() { umbriel msg window-focus "$1"; }
+    close_window() { umbriel msg window-close "$1"; }
     ;;
 Darwin)
     list_windows() {
@@ -86,7 +99,7 @@ tmp=$(mktemp)
 wstmp=$(mktemp)
 trap 'rm -f "$tmp" "$wstmp"' EXIT
 
-# Both listings are independent; run them together to pay one niri round-trip.
+# Both listings are independent; run them together to pay one IPC round-trip.
 focused_workspace > "$wstmp" & ws_pid=$!
 list_windows > "$tmp" & win_pid=$!
 wait "$ws_pid" || {
@@ -103,10 +116,12 @@ case $platform in
 Linux)
     ws_id=$(printf '%s\n' "$focused" | cut -f1)
     ws_ref=$(printf '%s\n' "$focused" | cut -f2)
+    ws_out=$(printf '%s\n' "$focused" | cut -f3)
     ;;
 Darwin)
     ws_id=$focused
     ws_ref=$focused
+    ws_out=
     ;;
 esac
 [ -n "$ws_id" ] || {
@@ -194,7 +209,7 @@ if [ -z "$target_id" ]; then
         if [ "$other_ws" = "$ws_id" ]; then
             focus_window "$other_id" >/dev/null 2>&1 || true
         else
-            move_window "$other_id" "$ws_ref" >/dev/null 2>&1 || true
+            move_window "$other_id" "$ws_ref" "$ws_out" >/dev/null 2>&1 || true
             focus_window "$other_id" >/dev/null 2>&1 || true
         fi
         if switch_window_session "$target" "$other_id"; then
@@ -255,7 +270,7 @@ if [ -z "$positioned" ]; then
             exit 1
         }
     else
-        move_window "$target_id" "$ws_ref" || {
+        move_window "$target_id" "$ws_ref" "$ws_out" || {
             printf 'zellij-terminal: cannot move window %s\n' "$target_id" >&2
             exit 1
         }

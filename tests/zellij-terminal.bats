@@ -21,8 +21,8 @@ setup() {
     export FAKE_CALLS=$BATS_TEST_TMPDIR/calls
     export FAKE_AERO_WINDOWS=$BATS_TEST_TMPDIR/aero-windows
     export FAKE_AERO_FOCUSED=$BATS_TEST_TMPDIR/aero-focused
-    printf '[]\n' > "$FAKE_WINDOWS"
-    printf '[]\n' > "$FAKE_WORKSPACES"
+    printf '{"ok":[]}\n' > "$FAKE_WINDOWS"
+    printf '{"ok":[]}\n' > "$FAKE_WORKSPACES"
     : > "$FAKE_WINDOWS_AFTER"
     : > "$FAKE_SESSIONS"
     : > "$FAKE_SWITCH_WINDOWS"
@@ -34,7 +34,7 @@ setup() {
 
     cat > "$fake/zellij" <<'EOF'
 #!/bin/sh
-# One write per line: the spawn poll runs niri while this fake appends, and
+# One write per line: the spawn poll reads listings while this fake appends, and
 # separate appends interleave into lines no assertion can match.
 line=zellij
 for arg in "$@"; do line="$line $arg"; done
@@ -56,31 +56,37 @@ case " $* " in
 esac
 exit 0
 EOF
-    cat > "$fake/niri" <<'EOF'
+    # Every query answers with the {"ok": ...} envelope and every action with
+    # {"ok":null}; the argv is logged verbatim, so an assertion pins the call.
+    cat > "$fake/umbriel" <<'EOF'
 #!/bin/sh
-line=niri
+line=umbriel
 for arg in "$@"; do line="$line $arg"; done
 printf '%s\n' "$line" >> "$LOG"
-if [ "$1" = msg ] && [ "$2" = --json ]; then
-    case $3 in
-        windows)
-            if [ -n "${FAKE_RACE_WINDOWS:-}" ] && [ -s "$FAKE_RACE_WINDOWS" ]; then
-                n=$(cat "$FAKE_CALLS" 2>/dev/null || printf 0)
-                n=$((n + 1))
-                printf '%s\n' "$n" > "$FAKE_CALLS"
-                [ "$n" -ge 2 ] && cp "$FAKE_RACE_WINDOWS" "$FAKE_WINDOWS"
-            fi
-            if [ -n "${FAKE_SWITCH_LATE:-}" ] && [ -s "$FAKE_SWITCH_WINDOWS" ]; then
-                n=$(cat "$FAKE_SWITCH_CALLS" 2>/dev/null || printf 0)
-                n=$((n + 1))
-                printf '%s\n' "$n" > "$FAKE_SWITCH_CALLS"
-                [ "$n" -ge "$FAKE_SWITCH_LATE" ] && cp "$FAKE_SWITCH_WINDOWS" "$FAKE_WINDOWS"
-            fi
-            cat "$FAKE_WINDOWS"
-            ;;
-        workspaces) cat "$FAKE_WORKSPACES" ;;
-    esac
-fi
+case " $* " in
+    *" windows --json "*)
+        if [ -n "${FAKE_RACE_WINDOWS:-}" ] && [ -s "$FAKE_RACE_WINDOWS" ]; then
+            n=$(cat "$FAKE_CALLS" 2>/dev/null || printf 0)
+            n=$((n + 1))
+            printf '%s\n' "$n" > "$FAKE_CALLS"
+            [ "$n" -ge 2 ] && cp "$FAKE_RACE_WINDOWS" "$FAKE_WINDOWS"
+        fi
+        if [ -n "${FAKE_SWITCH_LATE:-}" ] && [ -s "$FAKE_SWITCH_WINDOWS" ]; then
+            n=$(cat "$FAKE_SWITCH_CALLS" 2>/dev/null || printf 0)
+            n=$((n + 1))
+            printf '%s\n' "$n" > "$FAKE_SWITCH_CALLS"
+            [ "$n" -ge "$FAKE_SWITCH_LATE" ] && cp "$FAKE_SWITCH_WINDOWS" "$FAKE_WINDOWS"
+        fi
+        cat "$FAKE_WINDOWS"
+        ;;
+    *" workspaces --json "*) cat "$FAKE_WORKSPACES" ;;
+    *" msg window-focus "* | *" msg window-close "* \
+        | *" msg window-move-to-workspace-silent "*) printf '{"ok":null}\n' ;;
+    *)
+        printf 'umbriel: unsupported call %s\n' "$*" >&2
+        exit 1
+        ;;
+esac
 exit 0
 EOF
     cat > "$fake/aerospace" <<'EOF'
@@ -107,14 +113,39 @@ EOF
 #!/bin/sh
 printf '%s\n' "${FAKE_UNAME:-Linux}"
 EOF
-    chmod +x "$fake/zellij" "$fake/niri" "$fake/aerospace" "$fake/uname"
+    chmod +x "$fake/zellij" "$fake/umbriel" "$fake/aerospace" "$fake/uname"
     export PATH=$fake:$PATH
     unset ZELLIJ_BIN ZELLIJ ZELLIJ_SESSION_NAME ZELLIJ_SESSION_ID ZELLIJ_PANE_ID
     unset FAKE_UNAME FAKE_SPAWN_DELAY FAKE_SWITCH_LATE
 }
 
-niri_workspace() {
-    printf '[{"id":1,"idx":1,"is_focused":true}]\n' > "$FAKE_WORKSPACES"
+# window ID WORKSPACE TITLE: one Zellij window as umbriel reports it.
+window() {
+    printf '{"id":"%s","app_id":"dev.zellij.Zellij","workspace":"%s",' "$1" "$2"
+    printf '"output":"DP-1","title":"%s","focused":false,"active":true,"floating":false}' "$3"
+}
+
+# windows [WINDOW...]: the listing umbriel windows --json prints.
+windows() {
+    printf '{"ok":['
+    sep=
+    for window; do
+        printf '%s%s' "$sep" "$window"
+        sep=,
+    done
+    printf ']}\n'
+}
+
+# The focused workspace: a named one is addressed by name, so its id and output
+# matter only for matching the windows that sit on it.
+umbriel_workspace() {
+    printf '{"ok":[{"id":"ws-1","name":"primary","named":true,"index":1,' > "$FAKE_WORKSPACES"
+    printf '"output":"DP-1","active":true,"focused":true,"previous":false}]}\n' >> "$FAKE_WORKSPACES"
+}
+
+unnamed_workspace() {
+    printf '{"ok":[{"id":"ws-2","name":null,"named":false,"index":2,' > "$FAKE_WORKSPACES"
+    printf '"output":"DP-1","active":true,"focused":true,"previous":false}]}\n' >> "$FAKE_WORKSPACES"
 }
 
 assert_log() { run grep -qxF "$1" "$LOG"; assert_success; }
@@ -126,72 +157,86 @@ refute_log() { run grep -qF "$1" "$LOG"; assert_failure; }
 }
 
 @test "no window spawns the target session" {
-    printf '[]\n' > "$FAKE_WINDOWS"
-    cat > "$FAKE_WINDOWS_AFTER" <<'EOF'
-[{"id":9,"app_id":"dev.zellij.Zellij","workspace_id":1,"title":"main | zsh"}]
-EOF
-    niri_workspace
+    windows > "$FAKE_WINDOWS"
+    windows "$(window win-9 ws-1 'main | zsh')" > "$FAKE_WINDOWS_AFTER"
+    umbriel_workspace
     export FAKE_SPAWN_DELAY=0.3
     run "$helper" main
     assert_success
     assert_log 'zellij terminal -c main'
-    assert_log 'niri msg action focus-window --id 9'
-    refute_log 'close-window'
+    assert_log 'umbriel msg window-focus win-9'
+    refute_log 'window-close'
 }
 
 @test "a window on the current workspace is focused, not moved" {
-    cat > "$FAKE_WINDOWS" <<'EOF'
-[{"id":3,"app_id":"dev.zellij.Zellij","workspace_id":1,"title":"main | maki"}]
-EOF
-    niri_workspace
+    windows "$(window win-3 ws-1 'main | maki')" > "$FAKE_WINDOWS"
+    umbriel_workspace
     run "$helper" main
     assert_success
-    assert_log 'niri msg action focus-window --id 3'
-    refute_log 'move-window-to-workspace'
+    assert_log 'umbriel msg window-focus win-3'
+    refute_log 'window-move-to-workspace-silent'
     refute_log 'zellij terminal'
-    refute_log 'close-window'
+    refute_log 'window-close'
 }
 
 @test "a window on another workspace moves to the focused workspace" {
-    cat > "$FAKE_WINDOWS" <<'EOF'
-[{"id":3,"app_id":"dev.zellij.Zellij","workspace_id":2,"title":"main | maki"}]
-EOF
-    niri_workspace
+    windows "$(window win-3 ws-2 'main | maki')" > "$FAKE_WINDOWS"
+    umbriel_workspace
     run "$helper" main
     assert_success
-    assert_log 'niri msg action move-window-to-workspace --window-id 3 1'
-    assert_log 'niri msg action focus-window --id 3'
+    assert_log 'umbriel msg window-focus win-3'
+    assert_log 'umbriel msg window-move-to-workspace-silent primary --output DP-1'
+    # The move acts on the focused window, so the focus has to come first.
+    focus_line=$(grep -nxF 'umbriel msg window-focus win-3' "$LOG" | head -1 | cut -d: -f1)
+    move_line=$(grep -nxF 'umbriel msg window-move-to-workspace-silent primary --output DP-1' "$LOG" | cut -d: -f1)
+    assert [ "$focus_line" -lt "$move_line" ]
+}
+
+# A scratchpad window reports no workspace, so it is never mistaken for one
+# already on the focused workspace: it is pulled onto it.
+@test "a scratchpad window is pulled onto the focused workspace" {
+    windows "$(window win-5 '' 'main | maki')" > "$FAKE_WINDOWS"
+    umbriel_workspace
+    run "$helper" main
+    assert_success
+    assert_log 'umbriel msg window-focus win-5'
+    assert_log 'umbriel msg window-move-to-workspace-silent primary --output DP-1'
+}
+
+# An unnamed workspace has no name to select it by: the index and the output it
+# sits on are what addresses it.
+@test "an unnamed workspace is addressed by index and output" {
+    windows "$(window win-3 ws-1 'main | maki')" > "$FAKE_WINDOWS"
+    unnamed_workspace
+    run "$helper" main
+    assert_success
+    assert_log 'umbriel msg window-move-to-workspace-silent 2 --output DP-1'
+    assert_log 'umbriel msg window-focus win-3'
 }
 
 @test "the other session's window is closed after the target is focused" {
-    cat > "$FAKE_WINDOWS" <<'EOF'
-[{"id":3,"app_id":"dev.zellij.Zellij","workspace_id":1,"title":"main | maki"},
- {"id":7,"app_id":"dev.zellij.Zellij","workspace_id":1,"title":"agents | zsh"}]
-EOF
-    niri_workspace
+    windows "$(window win-3 ws-1 'main | maki')" \
+        "$(window win-7 ws-1 'agents | zsh')" > "$FAKE_WINDOWS"
+    umbriel_workspace
     run "$helper" main
     assert_success
-    assert_log 'niri msg action focus-window --id 3'
-    assert_log 'niri msg action close-window --id 7'
-    refute_log 'close-window --id 3'
+    assert_log 'umbriel msg window-focus win-3'
+    assert_log 'umbriel msg window-close win-7'
+    refute_log 'window-close win-3'
 }
 
 @test "an unknown Zellij session window is left alone" {
-    cat > "$FAKE_WINDOWS" <<'EOF'
-[{"id":3,"app_id":"dev.zellij.Zellij","workspace_id":1,"title":"main | maki"},
- {"id":9,"app_id":"dev.zellij.Zellij","workspace_id":1,"title":"remote | ssh"}]
-EOF
-    niri_workspace
+    windows "$(window win-3 ws-1 'main | maki')" \
+        "$(window win-9 ws-1 'remote | ssh')" > "$FAKE_WINDOWS"
+    umbriel_workspace
     run "$helper" main
     assert_success
-    refute_log 'close-window --id 9'
+    refute_log 'window-close win-9'
 }
 
 @test "agents focuses the orchestrator pane" {
-    cat > "$FAKE_WINDOWS" <<'EOF'
-[{"id":7,"app_id":"dev.zellij.Zellij","workspace_id":1,"title":"agents | zsh"}]
-EOF
-    niri_workspace
+    windows "$(window win-7 ws-1 'agents | zsh')" > "$FAKE_WINDOWS"
+    umbriel_workspace
     mkdir -p "$XDG_STATE_HOME/agents-mcp"
     printf '0\n' > "$XDG_STATE_HOME/agents-mcp/orchestrator.pane"
     run "$helper" agents
@@ -200,10 +245,8 @@ EOF
 }
 
 @test "a prefixed orchestrator pane id is used as-is" {
-    cat > "$FAKE_WINDOWS" <<'EOF'
-[{"id":7,"app_id":"dev.zellij.Zellij","workspace_id":1,"title":"agents | zsh"}]
-EOF
-    niri_workspace
+    windows "$(window win-7 ws-1 'agents | zsh')" > "$FAKE_WINDOWS"
+    umbriel_workspace
     mkdir -p "$XDG_STATE_HOME/agents-mcp"
     printf 'terminal_0\n' > "$XDG_STATE_HOME/agents-mcp/orchestrator.pane"
     run "$helper" agents
@@ -212,19 +255,15 @@ EOF
 }
 
 @test "agents with no session spawns the orchestrator and closes main" {
-    cat > "$FAKE_WINDOWS" <<'EOF'
-[{"id":3,"app_id":"dev.zellij.Zellij","workspace_id":1,"title":"main | maki"}]
-EOF
-    cat > "$FAKE_WINDOWS_AFTER" <<'EOF'
-[{"id":3,"app_id":"dev.zellij.Zellij","workspace_id":1,"title":"main | maki"},
- {"id":7,"app_id":"dev.zellij.Zellij","workspace_id":1,"title":"agents | zsh"}]
-EOF
-    niri_workspace
+    windows "$(window win-3 ws-1 'main | maki')" > "$FAKE_WINDOWS"
+    windows "$(window win-3 ws-1 'main | maki')" \
+        "$(window win-7 ws-1 'agents | zsh')" > "$FAKE_WINDOWS_AFTER"
+    umbriel_workspace
     run "$helper" agents
     assert_success
     assert_log "zellij terminal -c agents -- $HOME/.local/bin/agents-orchestrator"
-    assert_log 'niri msg action focus-window --id 7'
-    assert_log 'niri msg action close-window --id 3'
+    assert_log 'umbriel msg window-focus win-7'
+    assert_log 'umbriel msg window-close win-3'
 }
 
 @test "macOS focuses a window on the current workspace" {
@@ -254,12 +293,10 @@ EOF
 }
 
 @test "an existing session is attached without -c" {
-    printf '[]\n' > "$FAKE_WINDOWS"
+    windows > "$FAKE_WINDOWS"
     printf 'main [Created 1m ago]\n' > "$FAKE_SESSIONS"
-    cat > "$FAKE_WINDOWS_AFTER" <<'EOF'
-[{"id":9,"app_id":"dev.zellij.Zellij","workspace_id":1,"title":"main | zsh"}]
-EOF
-    niri_workspace
+    windows "$(window win-9 ws-1 'main | zsh')" > "$FAKE_WINDOWS_AFTER"
+    umbriel_workspace
     run "$helper" main
     assert_success
     assert_log 'zellij terminal main'
@@ -267,50 +304,40 @@ EOF
 }
 
 @test "a dead session is created instead of resurrected" {
-    printf '[]\n' > "$FAKE_WINDOWS"
+    windows > "$FAKE_WINDOWS"
     printf 'main [Created 1m ago] (EXITED - attach to resurrect)\n' > "$FAKE_SESSIONS"
-    cat > "$FAKE_WINDOWS_AFTER" <<'EOF'
-[{"id":9,"app_id":"dev.zellij.Zellij","workspace_id":1,"title":"main | zsh"}]
-EOF
-    niri_workspace
+    windows "$(window win-9 ws-1 'main | zsh')" > "$FAKE_WINDOWS_AFTER"
+    umbriel_workspace
     run "$helper" main
     assert_success
     assert_log 'zellij terminal -c main'
 }
 
 @test "a target window on the current workspace wins over one elsewhere" {
-    cat > "$FAKE_WINDOWS" <<'EOF'
-[{"id":3,"app_id":"dev.zellij.Zellij","workspace_id":2,"title":"main | one"},
- {"id":8,"app_id":"dev.zellij.Zellij","workspace_id":1,"title":"main | two"}]
-EOF
-    niri_workspace
+    windows "$(window win-3 ws-2 'main | one')" \
+        "$(window win-8 ws-1 'main | two')" > "$FAKE_WINDOWS"
+    umbriel_workspace
     run "$helper" main
     assert_success
-    assert_log 'niri msg action focus-window --id 8'
-    assert_log 'niri msg action close-window --id 3'
-    refute_log 'move-window-to-workspace'
+    assert_log 'umbriel msg window-focus win-8'
+    assert_log 'umbriel msg window-close win-3'
+    refute_log 'window-move-to-workspace-silent'
 }
 
 @test "the current zellij: <session> window title is recognised" {
-    cat > "$FAKE_WINDOWS" <<'EOF'
-[{"id":3,"app_id":"dev.zellij.Zellij","workspace_id":1,"title":"zellij: main"},
- {"id":7,"app_id":"dev.zellij.Zellij","workspace_id":1,"title":"zellij: agents"}]
-EOF
-    niri_workspace
+    windows "$(window win-3 ws-1 'zellij: main')" \
+        "$(window win-7 ws-1 'zellij: agents')" > "$FAKE_WINDOWS"
+    umbriel_workspace
     run "$helper" main
     assert_success
-    assert_log 'niri msg action focus-window --id 3'
-    assert_log 'niri msg action close-window --id 7'
+    assert_log 'umbriel msg window-focus win-3'
+    assert_log 'umbriel msg window-close win-7'
 }
 
 @test "a wrong-session window is switched in place by one direct CLI call" {
-    cat > "$FAKE_WINDOWS" <<'EOF'
-[{"id":3,"app_id":"dev.zellij.Zellij","workspace_id":1,"title":"main | maki"}]
-EOF
-    cat > "$FAKE_SWITCH_WINDOWS" <<'EOF'
-[{"id":3,"app_id":"dev.zellij.Zellij","workspace_id":1,"title":"agents | zsh"}]
-EOF
-    niri_workspace
+    windows "$(window win-3 ws-1 'main | maki')" > "$FAKE_WINDOWS"
+    windows "$(window win-3 ws-1 'agents | zsh')" > "$FAKE_SWITCH_WINDOWS"
+    umbriel_workspace
     run "$helper" agents
     assert_success
     # The switch is the helper's own exec now: no helper pane, no floating pane,
@@ -321,7 +348,7 @@ EOF
     refute_log 'new-tab'
     refute_log 'close-tab-by-id'
     refute_log 'zellij terminal'
-    assert_log 'niri msg action focus-window --id 3'
+    assert_log 'umbriel msg window-focus win-3'
 }
 
 @test "a freshly attached client is switched without a keystroke" {
@@ -329,51 +356,37 @@ EOF
     # attached clients, and the window moves a moment later: the helper confirms
     # it from the title instead of falling back to close+spawn. The title only
     # moves on the fourth window listing, so a poll has to find it late.
-    cat > "$FAKE_WINDOWS" <<'EOF'
-[{"id":3,"app_id":"dev.zellij.Zellij","workspace_id":1,"title":"main | maki"}]
-EOF
-    cat > "$FAKE_SWITCH_WINDOWS" <<'EOF'
-[{"id":3,"app_id":"dev.zellij.Zellij","workspace_id":1,"title":"agents | zsh"}]
-EOF
-    niri_workspace
+    windows "$(window win-3 ws-1 'main | maki')" > "$FAKE_WINDOWS"
+    windows "$(window win-3 ws-1 'agents | zsh')" > "$FAKE_SWITCH_WINDOWS"
+    umbriel_workspace
     export FAKE_SWITCH_LATE=4
     run "$helper" agents
     assert_success
     assert_log 'zellij --session main action switch-session agents'
-    assert_log 'niri msg action focus-window --id 3'
+    assert_log 'umbriel msg window-focus win-3'
     refute_log 'zellij terminal'
-    refute_log 'close-window --id 3'
+    refute_log 'window-close win-3'
 }
 
 @test "a switch that never lands falls back to close and spawn" {
-    cat > "$FAKE_WINDOWS" <<'EOF'
-[{"id":3,"app_id":"dev.zellij.Zellij","workspace_id":1,"title":"main | maki"}]
-EOF
-    cat > "$FAKE_SWITCH_WINDOWS" <<'EOF'
-[{"id":3,"app_id":"dev.zellij.Zellij","workspace_id":1,"title":"agents | zsh"}]
-EOF
-    cat > "$FAKE_WINDOWS_AFTER" <<'EOF'
-[{"id":3,"app_id":"dev.zellij.Zellij","workspace_id":1,"title":"main | maki"},
- {"id":7,"app_id":"dev.zellij.Zellij","workspace_id":1,"title":"agents | zsh"}]
-EOF
-    niri_workspace
+    windows "$(window win-3 ws-1 'main | maki')" > "$FAKE_WINDOWS"
+    windows "$(window win-3 ws-1 'agents | zsh')" > "$FAKE_SWITCH_WINDOWS"
+    windows "$(window win-3 ws-1 'main | maki')" \
+        "$(window win-7 ws-1 'agents | zsh')" > "$FAKE_WINDOWS_AFTER"
+    umbriel_workspace
     export FAKE_SWITCH_LATE=99
     run "$helper" agents
     assert_success
     assert_log 'zellij --session main action switch-session agents'
     assert_log "zellij terminal -c agents -- $HOME/.local/bin/agents-orchestrator"
-    assert_log 'niri msg action focus-window --id 7'
-    assert_log 'niri msg action close-window --id 3'
+    assert_log 'umbriel msg window-focus win-7'
+    assert_log 'umbriel msg window-close win-3'
 }
 
 @test "no switch runs when the window already sits in the desired session" {
-    cat > "$FAKE_WINDOWS" <<'EOF'
-[{"id":3,"app_id":"dev.zellij.Zellij","workspace_id":1,"title":"main | maki"}]
-EOF
-    cat > "$FAKE_RACE_WINDOWS" <<'EOF'
-[{"id":3,"app_id":"dev.zellij.Zellij","workspace_id":1,"title":"agents | zsh"}]
-EOF
-    niri_workspace
+    windows "$(window win-3 ws-1 'main | maki')" > "$FAKE_WINDOWS"
+    windows "$(window win-3 ws-1 'agents | zsh')" > "$FAKE_RACE_WINDOWS"
+    umbriel_workspace
     run "$helper" agents
     assert_success
     refute_log 'switch-session'
@@ -382,13 +395,9 @@ EOF
 }
 
 @test "a stale pane context does not steal the switch" {
-    cat > "$FAKE_WINDOWS" <<'EOF'
-[{"id":3,"app_id":"dev.zellij.Zellij","workspace_id":1,"title":"main | maki"}]
-EOF
-    cat > "$FAKE_SWITCH_WINDOWS" <<'EOF'
-[{"id":3,"app_id":"dev.zellij.Zellij","workspace_id":1,"title":"agents | zsh"}]
-EOF
-    niri_workspace
+    windows "$(window win-3 ws-1 'main | maki')" > "$FAKE_WINDOWS"
+    windows "$(window win-3 ws-1 'agents | zsh')" > "$FAKE_SWITCH_WINDOWS"
+    umbriel_workspace
     export ZELLIJ_SESSION_NAME=main ZELLIJ_PANE_ID=terminal_9
     run "$helper" agents
     assert_success
