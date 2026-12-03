@@ -1,6 +1,7 @@
 # Dolphin is the graphical file manager, Zellij the terminal, Waterfox the
-# browser. Deployed as a copy, not a symlink: xdg-mime and Dolphin rewrite this
-# file in place, and a symlink would dirty the checkout.
+# browser, Thunderbird the mail client. Deployed as a copy, not a symlink:
+# xdg-mime and Dolphin rewrite this file in place, and a symlink would dirty
+# the checkout.
 [Default Applications]
 inode/directory=org.kde.dolphin.desktop
 text/html=net.waterfox.waterfox.desktop
@@ -9,3 +10,4 @@ x-scheme-handler/https=net.waterfox.waterfox.desktop
 x-scheme-handler/about=net.waterfox.waterfox.desktop
 application/x-terminal-emulator=dev.zellij.Zellij.desktop
 x-scheme-handler/terminal=dev.zellij.Zellij.desktop
+x-scheme-handler/mailto=org.mozilla.thunderbird_esr.desktop
