@@ -216,7 +216,7 @@ def http_unit(root, workroot, env):
 
 
 def socket_unit(env):
-    """pane_list over a fake server socket, its error path, and the CLI fallback."""
+    """The read tools over a fake server socket, its error path, and the CLI fallback."""
     import sqlite3
     import struct
     import threading
@@ -230,24 +230,35 @@ def socket_unit(env):
                 return value
         return None
 
-    def serve(server, seen, reply):
-        conn, _ = server.accept()
-        with conn:
-            size = struct.unpack("<I", recv_exact(conn, 4))[0]
-            seen.append(recv_exact(conn, size))
-            conn.sendall(struct.pack("<I", len(reply)) + reply)
+    def serve(server, seen, replies):
+        while True:
+            try:
+                conn, _ = server.accept()
+            except OSError:
+                return
+            with conn:
+                body = recv_exact(conn, struct.unpack("<I", recv_exact(conn, 4))[0])
+                seen.append(body)
+                action = field_bytes(field_bytes(body, 9), 1)
+                variant = next(field for field, _, _ in zellij_rpc._fields(action))
+                conn.sendall(struct.pack("<I", len(replies[variant])) + replies[variant])
 
-    def start(sockdir, reply):
+    def log(lines):
+        if isinstance(lines, str):
+            lines = [lines]
+        body = b"".join(zellij_rpc._blob(1, line) for line in lines)
+        return zellij_rpc._blob(5, body) + zellij_rpc._blob(2, b"")
+
+    def start(sockdir, ident, replies):
         seen = []
         server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         path = os.path.join(sockdir, ident)
         if os.path.exists(path):
             os.unlink(path)
         server.bind(path)
-        server.listen(1)
-        thread = threading.Thread(target=serve, args=(server, seen, reply), daemon=True)
-        thread.start()
-        return server, thread, seen
+        server.listen(4)
+        threading.Thread(target=serve, args=(server, seen, replies), daemon=True).start()
+        return server, seen
 
     def session(parent):
         client = Client(parent)
@@ -275,30 +286,40 @@ def socket_unit(env):
         ipc.update({"AGENTS_ZELLIJ_BACKEND": "ipc", "ZELLIJ_SOCKET_DIR": os.path.join(sockroot, "zellij"),
                     "XDG_CACHE_HOME": cacherroot})
 
-        panes = [{"id": 99, "tab_id": 0, "tab_name": "socket", "title": "from the socket",
-                  "pane_command": "socket-cmd", "is_plugin": False, "is_floating": False,
-                  "is_suppressed": False, "exited": False, "exit_status": None,
-                  "attention": {"status": "Idle", "source": None, "text": "", "seen": True,
-                                "detail": {"kind": None}},
-                  "command_state": {"phase": "Running", "cwd": {"path": "/socket", "source": "Osc7"}}}]
-        reply = zellij_rpc._blob(5, zellij_rpc._blob(1, json.dumps(panes))) + zellij_rpc._blob(2, b"")
-        server, thread, seen = start(sockdir, reply)
+        pane = {"id": 99, "tab_id": 3, "tab_name": "socket", "title": "from the socket",
+                "pane_command": "socket-cmd", "is_plugin": False, "is_floating": False,
+                "is_suppressed": False, "exited": False, "exit_status": None,
+                "attention": {"status": "NeedsYou", "source": None, "text": "socket attention",
+                              "seen": False, "detail": {"kind": None}},
+                "command_state": {"phase": "Running", "cwd": {"path": "/socket", "source": "Osc7"}}}
+        tab = {"tab_id": 3, "position": 0, "name": "socket", "active": True,
+               "attention": {"status": "NeedsYou", "counts": {"needs_you": 1, "failed": 0, "done": 0,
+                                                             "working": 0, "quiet": 0, "new_output": 0}}}
+        replies = {98: log(json.dumps([pane])), 104: log(json.dumps([tab])),
+                   86: log(["CLIENT_ID ZELLIJ_PANE_ID RUNNING_COMMAND", "1 terminal_99 fish"]),
+                   15: log(["socket screen"])}
+        server, seen = start(sockdir, ident, replies)
         client = session(ipc)
         try:
-            _, rows = client.call("pane_list", {})
-            expect([row["title"] for row in rows["panes"]] == ["from the socket"], rows)
-            thread.join(timeout=5)
-            expect(seen, "the socket was never used")
-            action = field_bytes(field_bytes(seen[0], 9), 1)
-            expect(action is not None and any(field == 98 for field, _, _ in zellij_rpc._fields(action)),
-                   "the request was not Action.list_panes")
+            _, info = client.call("session_info", {})
+            expect([t["name"] for t in info["tabs"]] == ["socket"], info)
+            expect(info["clients"] == ["1 terminal_99 fish"], info)
+            expect(info["attention_counts"]["needs_you"] == 1, info)
+            _, tab_rows = client.call("tab_list", {})
+            expect([t["name"] for t in tab_rows["tabs"]] == ["socket"], tab_rows)
+            _, attention = client.call("attention_list", {})
+            expect([row["title"] for row in attention["attention"]] == ["from the socket"], attention)
+            _, read = client.call("pane_read", {"pane": 99, "lines": 5})
+            expect(read["text"] == "socket screen", read)
+            variants = {next(field for field, _, _ in zellij_rpc._fields(
+                field_bytes(field_bytes(body, 9), 1))) for body in seen}
+            expect(variants == {98, 104, 86, 15}, variants)
         finally:
             client.close()
             server.close()
 
         # A LogError reply is a failure with the server's own text, not "invalid JSON".
-        error = zellij_rpc._blob(6, zellij_rpc._blob(1, "Timeout listing panes")) + zellij_rpc._blob(2, b"")
-        server, thread, _ = start(sockdir, error)
+        server, _ = start(sockdir, ident, {98: zellij_rpc._blob(6, zellij_rpc._blob(1, "Timeout listing panes")) + zellij_rpc._blob(2, b"")})
         client = session(ipc)
         try:
             result, text = client.call("pane_list", {})
@@ -307,7 +328,7 @@ def socket_unit(env):
             client.close()
             server.close()
 
-        # No socket for the session: the same tool must fall back to the CLI.
+        # No socket for the session: the same tools must fall back to the CLI.
         fallback = dict(ipc)
         fallback["ZELLIJ_SOCKET_DIR"] = os.path.join(tmp, "empty")
         client = session(fallback)

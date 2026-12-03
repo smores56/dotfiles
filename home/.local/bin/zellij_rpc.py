@@ -25,10 +25,10 @@ DEFAULT_TIMEOUT = 20
 MAX_FRAME = 64 * 1024 * 1024
 
 # ClientToServerMsg.action, ServerToClientMsg.{unblock_input_thread, exit, log,
-# log_error}, Action.list_panes.
+# log_error}, and the Action variants this module sends.
 _ACTION = 9
 _UNBLOCK, _EXIT, _LOG, _LOG_ERROR = 2, 3, 5, 6
-_LIST_PANES = 98
+_DUMP_SCREEN, _LIST_CLIENTS, _LIST_PANES, _LIST_TABS = 15, 86, 98, 104
 
 
 class Unavailable(Exception):
@@ -254,9 +254,36 @@ def run(session, action, timeout=DEFAULT_TIMEOUT):
         sock.close()
 
 
-def list_panes(session):
-    """`zellij action list-panes -j` as JSON text."""
-    out, err, code = run(session, _blob(_LIST_PANES, _number(6, 1)))
+def _text(session, action):
+    out, err, code = run(session, action)
     if code:
         raise ServerError(err.strip() or "zellij exited %d" % code)
     return out
+
+
+def list_panes(session, show_all=False):
+    """`zellij action list-panes -j [-a]` as JSON text."""
+    payload = _number(6, 1)
+    if show_all:
+        payload += _number(5, 1)
+    return _text(session, _blob(_LIST_PANES, payload))
+
+
+def list_tabs(session):
+    """`zellij action list-tabs -j` as JSON text."""
+    return _text(session, _blob(_LIST_TABS, _number(6, 1)))
+
+
+def list_clients(session):
+    """`zellij action list-clients` output, header line included."""
+    return _text(session, _blob(_LIST_CLIENTS, b""))
+
+
+def dump_screen(session, pane, kind="terminal", scrollback=True):
+    """`zellij action dump-screen -p <pane> [-f]` text."""
+    pane_id = _number(1 if kind == "terminal" else 2, int(pane))
+    payload = _number(4, 1)
+    if scrollback:
+        payload += _number(2, 1)
+    payload += _blob(3, pane_id)
+    return _text(session, _blob(_DUMP_SCREEN, payload))

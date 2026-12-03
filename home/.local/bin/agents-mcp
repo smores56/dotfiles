@@ -85,24 +85,46 @@ def zellij_json(session, *args):
         raise ToolError("zellij returned invalid JSON: %s" % exc)
 
 
-def zellij_list_panes(session):
-    """`list-panes -j`, over the server socket when that path is enabled."""
+def zellij_socket(call):
+    """Run one socket call; None means the caller has to use the CLI."""
     global IPC_WARNED
-    if zellij_rpc is not None and ZELLIJ_BACKEND == "ipc":
-        try:
-            out = zellij_rpc.list_panes(session)
-        except zellij_rpc.Unavailable as exc:
-            if not IPC_WARNED:
-                IPC_WARNED = True
-                LOG.warning("zellij socket unavailable, using the CLI: %s", exc)
-        except zellij_rpc.ServerError as exc:
-            raise ToolError(str(exc))
-        else:
-            try:
-                return json.loads(out)
-            except ValueError as exc:
-                raise ToolError("zellij returned invalid JSON: %s" % exc)
-    return zellij_json(session, "list-panes", "-j")
+    if zellij_rpc is None or ZELLIJ_BACKEND != "ipc":
+        return None
+    try:
+        return call()
+    except zellij_rpc.Unavailable as exc:
+        if not IPC_WARNED:
+            IPC_WARNED = True
+            LOG.warning("zellij socket unavailable, using the CLI: %s", exc)
+        return None
+    except zellij_rpc.ServerError as exc:
+        raise ToolError(str(exc))
+
+
+def zellij_text(session, call, *args):
+    text = zellij_socket(call)
+    return zellij(session, *args) if text is None else text
+
+
+def zellij_json_call(session, call, *args):
+    text = zellij_text(session, call, *args)
+    try:
+        return json.loads(text)
+    except ValueError as exc:
+        raise ToolError("zellij returned invalid JSON: %s" % exc)
+
+
+def zellij_list_panes(session, show_all=False):
+    args = ["list-panes", "-j"] + (["-a"] if show_all else [])
+    return zellij_json_call(session, lambda: zellij_rpc.list_panes(session, show_all), *args)
+
+
+def zellij_list_tabs(session):
+    return zellij_json_call(session, lambda: zellij_rpc.list_tabs(session), "list-tabs", "-j")
+
+
+def zellij_list_clients(session):
+    return zellij_text(session, lambda: zellij_rpc.list_clients(session), "list-clients")
 
 
 def attention_of(pane):
@@ -195,10 +217,10 @@ def trim(text, max_lines):
 
 
 def tool_session_info(session, _args):
-    tabs = zellij_json(session, "list-tabs", "-j")
-    panes = zellij_json(session, "list-panes", "-j")
+    tabs = zellij_list_tabs(session)
+    panes = zellij_list_panes(session)
     try:
-        clients_raw = zellij(session, "list-clients")
+        clients_raw = zellij_list_clients(session)
     except ToolError:
         clients_raw = ""
     clients = [line for line in clients_raw.splitlines()[1:] if line.strip()]
@@ -257,10 +279,15 @@ def tool_pane_read(session, args):
     if lines > 400:
         lines = 400
     scrollback = as_bool(args.get("scrollback", True))
-    cmd = ["dump-screen", "-p", str(pane_id)]
-    if scrollback:
-        cmd.append("-f")
-    text = trim(zellij(session, *cmd), lines)
+    kind, number = pane_ref(pane_id)
+    text = trim(
+        zellij_text(
+            session,
+            lambda: zellij_rpc.dump_screen(session, number, kind, scrollback),
+            "dump-screen", "-p", str(pane_id), *(["-f"] if scrollback else []),
+        ),
+        lines,
+    )
     return {
         "session": session,
         "pane": str(pane_id),
@@ -276,7 +303,7 @@ ATTENTION_RANK = {"NeedsYou": 0, "Failed": 1, "Working": 2, "Done": 3, "Quiet": 
 
 
 def tool_attention_list(session, args):
-    panes = zellij_json(session, "list-panes", "-j")
+    panes = zellij_list_panes(session)
     include_done = as_bool(args.get("include_done"))
     rows = []
     for pane in panes:
@@ -296,7 +323,7 @@ def tool_attention_list(session, args):
 
 def find_pane(session, pane_id):
     kind, number = pane_ref(pane_id)
-    panes = zellij_json(session, "list-panes", "-j")
+    panes = zellij_list_panes(session)
     for pane in panes:
         if pane_kind(pane) == kind and str(pane.get("id")) == number:
             return pane, panes
@@ -444,7 +471,7 @@ def tool_tab_create(session, args):
 
 
 def tool_tab_list(session, _args):
-    return {"session": session, "tabs": zellij_json(session, "list-tabs", "-j")}
+    return {"session": session, "tabs": zellij_list_tabs(session)}
 
 
 def tool_tab_focus(session, args):
