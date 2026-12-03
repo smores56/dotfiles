@@ -117,7 +117,7 @@ run = "git config core.hooksPath .githooks"
 
 [tasks.bootstrap]
 description = "Install the pieces mise does not manage declaratively"
-depends = ["build:cbonsai"]
+depends = ["build:cbonsai", "build:yubikey-touch-detector"]
 run = "sh scripts/bootstrap-task.sh"
 
 [tasks."build:cbonsai"]

@@ -1,0 +1,13 @@
+[Unit]
+Description=Desktop notifications when a YubiKey is waiting for a touch
+Documentation=https://github.com/smores56/dotfiles
+After=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/yubikey-touch-detector --notify
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

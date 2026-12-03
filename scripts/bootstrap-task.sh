@@ -149,6 +149,17 @@ load_wallpapers_linux() {
     ensure_user_unit wallpapers.timer "could not start wallpapers.timer; run wallpapers sync by hand"
 }
 
+# Every touch in the estate ends at this machine's hidraw device: local pam_u2f
+# directly, and pam_rssh on smortress through the forwarded agent, which signs
+# here. One unit covers both, so a fresh host has to start it.
+load_yubikey_touch_detector_linux() {
+    [ "$(uname -s)" = Linux ] || return 0
+    command -v systemctl >/dev/null 2>&1 || return 0
+    systemctl --user daemon-reload >/dev/null 2>&1 || true
+    ensure_user_unit yubikey-touch-detector.service \
+        "could not start yubikey-touch-detector.service; touch prompts will not notify"
+}
+
 # The primary maki dials this over HTTP. A fresh host has the unit linked but
 # not enabled, and the server has to be up before the session it controls.
 load_agents_mcp_linux() {
@@ -277,6 +288,7 @@ load_tailscaled_agent
 install_ssh_agent_serve
 load_ssh_agent
 load_ssh_agent_linux
+load_yubikey_touch_detector_linux
 load_wallpapers_linux
 load_agents_mcp_linux
 # After the session: the event stream follows it, and agents-watch resumes from

@@ -417,6 +417,10 @@ setup_file() {
         # the user has no SSH_AUTH_SOCK to forward.
         run links_into_repo "$h/.config/systemd/user/ssh-agent.service"
         assert_success
+        # Every touch ends at this laptop's hidraw device, the forwarded agent
+        # included, so this unit is the one that notifies for local and SSH sudo.
+        run links_into_repo "$h/.config/systemd/user/yubikey-touch-detector.service"
+        assert_success
         run grep -qF -- '-a %h/.local/state/ssh/agent.sock' "$h/.config/systemd/user/ssh-agent.service"
         assert_success
         # A socket file outlives the boot that made it, and ssh-agent will not
@@ -798,7 +802,7 @@ teardown() { [ -z "${serve_pid:-}" ] || kill "$serve_pid" 2>/dev/null || true; }
     task_home units Linux
     run run_task
     assert_success
-    for unit in ssh-agent.service wallpapers.timer agents-mcp.service agents-session.service agents-events@agents.service; do
+    for unit in ssh-agent.service yubikey-touch-detector.service wallpapers.timer agents-mcp.service agents-session.service agents-events@agents.service; do
         run grep -qx "systemctl --user enable --quiet $unit" "$calls"
         assert_success
         run grep -qx "systemctl --user start $unit" "$calls"
@@ -810,12 +814,12 @@ teardown() { [ -z "${serve_pid:-}" ] || kill "$serve_pid" 2>/dev/null || true; }
 # on an already-running unit must not repeat either.
 @test "the bootstrap leaves already-running user units alone" {
     task_home units-up Linux
-    printf '%s\n' ssh-agent.service wallpapers.timer agents-mcp.service agents-session.service agents-events@agents.service >"$h/systemd-state"
+    printf '%s\n' ssh-agent.service yubikey-touch-detector.service wallpapers.timer agents-mcp.service agents-session.service agents-events@agents.service >"$h/systemd-state"
     run run_task
     assert_success
     run grep -E '^systemctl --user (enable|start)' "$calls"
     assert_failure
-    for unit in ssh-agent.service wallpapers.timer agents-mcp.service agents-session.service agents-events@agents.service; do
+    for unit in ssh-agent.service yubikey-touch-detector.service wallpapers.timer agents-mcp.service agents-session.service agents-events@agents.service; do
         run grep -qx "systemctl --user is-enabled --quiet $unit" "$calls"
         assert_success
         run grep -qx "systemctl --user is-active --quiet $unit" "$calls"

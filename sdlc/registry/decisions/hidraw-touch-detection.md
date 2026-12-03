@@ -4,6 +4,7 @@ title = "Detect touch waits once at FIDO hidraw"
 status = "accepted"
 feature = "feature:yubikey-touch-notifications"
 scope = ["dotfiles:desktop/.config/systemd/user/yubikey-touch-detector.service", "dotfiles:scripts/bootstrap-task.sh"]
+evidence = [ { repo = "dotfiles", path = "desktop/.config/systemd/user/yubikey-touch-detector.service", sha = "b1ce0fa363a4b9518d7bada2189f814aacff471a" }, { repo = "dotfiles", path = "scripts/bootstrap-task.sh", sha = "2ff5a48a453be9a16a307bad16c28bcb654728b3" } ]
 +++
 ## Context
 
