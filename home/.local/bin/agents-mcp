@@ -261,7 +261,7 @@ def tool_pane_list(session, args):
 
 def tool_pane_read(session, args):
     pane_id = args.get("pane")
-    if not pane_id:
+    if pane_id is None:
         raise ToolError("pane is required")
     find_pane(session, pane_id)
     lines = as_int(args.get("lines"), "lines", 80)
@@ -420,7 +420,7 @@ def tool_pane_spawn(session, args):
 
 def tool_pane_focus(session, args):
     pane_id = args.get("pane")
-    if not pane_id:
+    if pane_id is None:
         raise ToolError("pane is required")
     find_pane(session, pane_id)
     kind, number = pane_ref(pane_id)
@@ -430,7 +430,7 @@ def tool_pane_focus(session, args):
 
 def tool_pane_close(session, args):
     pane_id = args.get("pane")
-    if not pane_id:
+    if pane_id is None:
         raise ToolError("pane is required")
     guard_close(session, pane_id=pane_id, force=as_bool(args.get("force")))
     kind, number = pane_ref(pane_id)
@@ -441,7 +441,7 @@ def tool_pane_close(session, args):
 def tool_pane_rename(session, args):
     pane_id = args.get("pane")
     name = args.get("name")
-    if not pane_id or not name:
+    if pane_id is None or not name:
         raise ToolError("pane and name are required")
     find_pane(session, pane_id)
     kind, number = pane_ref(pane_id)
@@ -832,7 +832,7 @@ def tool_doc_update(session, args):
     LAST_WRITTEN[target] = content
     pane_id = args.get("pane")
     reload_error = None
-    if pane_id:
+    if pane_id is not None:
         try:
             reload_helix_pane(session, pane_id)
         except ToolError as exc:
@@ -842,7 +842,7 @@ def tool_doc_update(session, args):
         "path": target,
         "bytes": len(payload),
         "sha256": hashlib.sha256(payload).hexdigest(),
-        "reloaded": str(pane_id) if pane_id and not reload_error else None,
+        "reloaded": str(pane_id) if pane_id is not None and not reload_error else None,
         "reload_error": reload_error,
         "note": "pass pane to send :reload; otherwise helix reloads an unmodified buffer when its pane next gains focus",
     }
@@ -850,7 +850,7 @@ def tool_doc_update(session, args):
 
 def tool_doc_reload(session, args):
     pane_id = args.get("pane")
-    if not pane_id:
+    if pane_id is None:
         raise ToolError("pane is required")
     reload_helix_pane(session, pane_id)
     return {"session": session, "reloaded": str(pane_id)}
@@ -862,7 +862,7 @@ def tool_doc_focus(session, args):
 
 def tool_doc_close(session, args):
     pane_id = args.get("pane")
-    if not pane_id:
+    if pane_id is None:
         raise ToolError("pane is required")
     pane, _ = find_pane(session, pane_id)
     command = pane_command_name(pane)

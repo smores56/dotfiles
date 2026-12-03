@@ -514,6 +514,40 @@ def socket_unit(env):
             client.close()
             server.close()
 
+        # Pane id 0 is a pane, not a missing argument.
+        zero = dict(pane, id=0)
+        zero_helix = dict(helix, id=0)
+        replies = {98: socket_log(json.dumps([zero])), 104: socket_log(json.dumps([tab])),
+                   86: socket_log(["1 terminal_0 fish"]), 15: socket_log(["zero screen"]),
+                   99: socket_log([]), 100: socket_log([]), 125: socket_log([]),
+                   126: socket_log([]), 135: socket_log([])}
+        server, seen, _ = socket_start(sockdir, ident, replies)
+        client = session(ipc)
+        try:
+            _, read = client.call("pane_read", {"pane": 0, "lines": 3})
+            expect(read["text"] == "zero screen", read)
+            result, focused = client.call("pane_focus", {"pane": 0})
+            expect(not result["isError"] and focused["focused"] == "0", focused)
+            result, renamed = client.call("pane_rename", {"pane": 0, "name": "zero"})
+            expect(not result["isError"] and renamed["renamed"] == "0", renamed)
+            result, closed = client.call("pane_close", {"pane": 0, "force": True})
+            expect(not result["isError"] and closed["closed"] == "0", closed)
+        finally:
+            client.close()
+            server.close()
+
+        replies[98] = socket_log(json.dumps([zero_helix]))
+        server, seen, _ = socket_start(sockdir, ident, replies)
+        client = session(ipc, ["--root", docroot])
+        try:
+            result, reloaded = client.call("doc_reload", {"pane": 0})
+            expect(not result["isError"] and reloaded["reloaded"] == "0", reloaded)
+            result, updated = client.call("doc_update", {"path": "README.md", "content": "zero\n", "pane": 0, "force": True})
+            expect(not result["isError"] and updated["reloaded"] == "0", updated)
+        finally:
+            client.close()
+            server.close()
+
         # An empty reply is retried on the socket rather than a CLI fallback.
         replies = {98: [socket_log([]), socket_log(json.dumps([pane]))]}
         server, _, _ = socket_start(sockdir, ident, replies)
