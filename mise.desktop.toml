@@ -9,9 +9,6 @@
 "~/.config/containers/systemd" = { source = "desktop/.config/containers/systemd", mode = "symlink-each", variants = [{ os = "linux" }] }
 "~/.config/fish/conf.d/80-desktop.fish" = { source = "desktop/.config/fish/conf.d/80-desktop.fish", variants = [{ os = "linux" }] }
 "~/.config/mimeapps.list" = { source = "desktop/.config/mimeapps.list", mode = "copy", variants = [{ os = "linux" }] }
-"~/.config/niri" = { source = "desktop/.config/niri", mode = "symlink-each", variants = [{ os = "linux" }] }
-# Umbriel is added alongside niri until the layered trial passes; retiring niri
-# removes this pair's niri half.
 "~/.config/umbriel" = { source = "desktop/.config/umbriel", mode = "symlink-each", variants = [{ os = "linux" }] }
 "~/.local/share/applications/dev.zellij.Zellij.desktop" = { source = "desktop/.local/share/applications/dev.zellij.Zellij.desktop", mode = "copy", variants = [{ os = "linux" }] }
 "~/.config/noctalia" = { source = "desktop/.config/noctalia", mode = "symlink-each", variants = [{ os = "linux" }] }

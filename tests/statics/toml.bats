@@ -18,12 +18,19 @@ noctalia_config_ok() {
             "$dotfiles_root"/global/*.toml "$dotfiles_root"/global/*.lock \
             "$dotfiles_root"/desktop/.config/aerospace/aerospace.toml \
             "$dotfiles_root"/desktop/.config/noctalia/config.toml \
+            "$dotfiles_root"/desktop/.config/umbriel/config.toml \
             "$dotfiles_root"/home/.config/maki/*.toml \
             "$dotfiles_root"/home/.config/helix/*.toml; do
         [ -f "$cfg" ] || continue
         run python3 -c 'import sys, tomllib; tomllib.load(open(sys.argv[1], "rb"))' "$cfg"
         assert_success
     done
+}
+
+@test "the Umbriel config validates" {
+    command -v umbriel >/dev/null 2>&1 || skip "umbriel not installed"
+    run umbriel config validate -c "$dotfiles_root/desktop/.config/umbriel/config.toml"
+    assert_success
 }
 
 @test "the Noctalia config validates" {

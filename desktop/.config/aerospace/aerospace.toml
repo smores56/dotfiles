@@ -49,7 +49,7 @@ cmd-q = "close --quit-if-last-window"
 # Lock the screen; fall back to display sleep if System Events is slow.
 cmd-ctrl-l = """exec-and-forget /usr/bin/osascript -e 'with timeout of 5 seconds' -e 'tell application "System Events" to key code 12 using {control down, command down}' -e 'end timeout' || /usr/bin/pmset displaysleepnow"""
 
-# Layout: same letters as niri (E flat, W stacked, V floating, F maximize).
+# Layout: same letters as Umbriel (E flat, W stacked, V floating, F maximize).
 cmd-ctrl-e = "layout tiles horizontal vertical"
 cmd-ctrl-w = "layout accordion horizontal vertical"
 cmd-ctrl-v = "layout floating tiling"

@@ -4,40 +4,44 @@
 load ../helpers
 
 setup() {
-    niri=$dotfiles_root/desktop/.config/niri/config.kdl
+    umbriel=$dotfiles_root/desktop/.config/umbriel/config.toml
     aero=$dotfiles_root/desktop/.config/aerospace/aerospace.toml
 }
 
 @test "workspaces are the two named monitors, not numbers" {
     run grep -qxF 'persistent-workspaces = ["primary", "secondary"]' "$aero"
     assert_success
-    run grep -qE '^workspace "primary"' "$niri"
+    run grep -qxF 'name = "primary"' "$umbriel"
     assert_success
-    run grep -qE '^workspace "secondary"' "$niri"
+    run grep -qxF 'name = "secondary"' "$umbriel"
     assert_success
-    run grep -qE '^[[:space:]]*Mod[+][1-9]([[:space:]]|\{)' "$niri"
+    run grep -qxF 'output = "DP-1"' "$umbriel"
+    assert_success
+    run grep -qxF 'output = "eDP-1"' "$umbriel"
+    assert_success
+    # Umbriel merges in its built-in Mod+1..9 workspace binds; ours adds none.
+    run grep -qE '^"Mod\+[1-9]"' "$umbriel"
     assert_failure
     run grep -qE '^[[:space:]]*ctrl-[1-9][[:space:]]*=' "$aero"
     assert_failure
 }
 
-@test "niri moves with Shift, not the old Mod+Ctrl layer" {
-    run grep -qE '^[[:space:]]*Mod[+]Ctrl[+](Left|Right|Up|Down|Page_Up|Page_Down|Home|End|WheelScrollUp|WheelScrollDown|WheelScrollLeft|WheelScrollRight)([[:space:]]|\{)' "$niri"
+@test "Umbriel moves with Shift, not the old Mod+Ctrl layer" {
+    run grep -qE '^"Mod\+Ctrl\+(Left|Right|Up|Down|Page_Up|Page_Down|Home|End|Wheel)' "$umbriel"
     assert_failure
-    run grep -qE 'Mod[+]Shift[+]Page_(Up|Down)' "$niri"
-    assert_success
     for bind in Mod+Shift+Left Mod+Shift+Right Mod+Shift+Up Mod+Shift+Down \
         Mod+Shift+Page_Up Mod+Shift+Page_Down Mod+Shift+Home Mod+Shift+End; do
-        run grep -qE "^[[:space:]]*${bind//+/[+]}([[:space:]]|\{)" "$niri" || break
+        run grep -qF "\"$bind\" = " "$umbriel" || break
     done
     assert_success
 }
 
-@test "niri Shift binds are only movement or escalation" {
-    run grep -qE 'Mod[+]Shift[+]' "$niri"
+@test "Umbriel Shift binds are only movement or escalation" {
+    run grep -qE '^"Mod\+Shift\+' "$umbriel"
     assert_success
-    run sh -c "grep -oE 'Mod[+]Shift[+][A-Za-z0-9_]+' '$niri' \
-        | grep -vE '^Mod[+]Shift[+](Left|Right|Up|Down|Page_Up|Page_Down|Home|End|Minus|Equal|F|WheelScrollDown|WheelScrollUp|WheelScrollLeft|WheelScrollRight)\$'"
+    run sh -c "grep -oE '^\"Mod\\+Shift\\+[A-Za-z0-9_]+\"' '$umbriel' \
+        | sed 's/^\"//;s/\"$//' \
+        | grep -vE '^Mod\\+Shift\\+(Left|Right|Up|Down|Page_Up|Page_Down|Home|End|Minus|Equal|F|WheelDown|WheelUp|WheelLeft|WheelRight)\$'"
     assert_failure
 }
 
@@ -61,7 +65,7 @@ setup() {
     for pair in T:t A:a B:b O:o E:e W:w V:v F:f L:l Comma:comma; do
         nkey=${pair%%:*}
         akey=${pair##*:}
-        run grep -qE "^[[:space:]]*Mod[+]$nkey([[:space:]]|\{)" "$niri" || break
+        run grep -qF "\"Mod+$nkey\"" "$umbriel" || break
         run grep -qE "^[[:space:]]*cmd-ctrl-$akey[[:space:]]*=" "$aero" || break
     done
     assert_success
@@ -69,21 +73,29 @@ setup() {
 
 @test "the Linux utility layer is complete" {
     for bind in 'Mod+Alt+V' 'Mod+Alt+C' 'Mod+Alt+S' 'Mod+Alt+O' 'Mod+Alt+P' \
-        'Mod+Alt+Slash' 'Mod+Alt+Escape' 'Mod+Alt+Space'; do
-        run grep -qE "^[[:space:]]*${bind//+/[+]}([[:space:]]|\{)" "$niri" || break
+        'Mod+Alt+Slash' 'Mod+Alt+Escape'; do
+        run grep -qF "\"$bind\"" "$umbriel" || break
     done
     assert_success
+    # switch-layout prev has no Umbriel action; the bind is deliberately gone.
+    run grep -qF '"Mod+Alt+Space"' "$umbriel"
+    assert_failure
 }
 
-@test "the macOS close exception and the niri switcher/overview stay explicit" {
+@test "the macOS close exception and the Umbriel switcher/overview stay explicit" {
     run grep -qE '^[[:space:]]*cmd-q = "close --quit-if-last-window"' "$aero"
     assert_success
-    run grep -qE '^[[:space:]]*Mod[+]Tab repeat=false .*spawn "noctalia" "msg" "window-switcher"' "$niri"
+    run grep -qF '"Mod+Tab" = { action = "spawn noctalia msg window-switcher", repeat = false }' "$umbriel"
     assert_success
-    run grep -qF 'Mod+Alt+O repeat=false { toggle-overview; }' "$niri"
+    run grep -qF '"Mod+Alt+O" = { action = "overview-toggle", repeat = false }' "$umbriel"
     assert_success
-    run grep -qE '^[[:space:]]*Mod[+]Shift[+](V|P|Slash|Escape|Space|R)([[:space:]]|\{)' "$niri"
+    run grep -qF '"Mod+Q" = { action = "window-close", repeat = false }' "$umbriel"
+    assert_success
+    run grep -qE '^"Mod\+Shift\+(V|P|Slash|Escape|Space|R)"' "$umbriel"
     assert_failure
-    run grep -qE '^[[:space:]]*Mod[+]Shift[+]Page_Down .*move-column-to-workspace secondary && niri msg action focus-workspace secondary' "$niri"
+    run grep -qF '"Mod+Shift+Page_Down" = { action = "column-move-to-workspace secondary", repeat = false }' "$umbriel"
     assert_success
+    # niri-only surface: screenshots, layout presets, centre-visible-columns.
+    run sh -c "grep -v '^#' '$umbriel' | grep -qE 'Print|screenshot|switch-layout|center-visible-columns'"
+    assert_failure
 }

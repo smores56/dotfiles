@@ -22,8 +22,9 @@ load helpers
     assert_success
 }
 
-@test "the niri hotkey reaches the orchestrator" {
-    run grep -q 'Mod+A.*zellij-terminal.*agents' "$dotfiles_root/desktop/.config/niri/config.kdl"
+@test "the Umbriel hotkey reaches the orchestrator" {
+    run grep -qF '"Mod+A" = { action = "spawn zellij-terminal agents", repeat = false }' \
+        "$dotfiles_root/desktop/.config/umbriel/config.toml"
     assert_success
 }
 

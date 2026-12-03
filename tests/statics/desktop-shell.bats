@@ -53,8 +53,8 @@ load ../helpers
         run grep -qxF "$line" "$entry" || break
     done
     assert_success
-    run grep -qF 'spawn "zellij-terminal" "main"' \
-        "$dotfiles_root/desktop/.config/niri/config.kdl"
+    run grep -qF '"Mod+T" = { action = "spawn zellij-terminal main", repeat = false }' \
+        "$dotfiles_root/desktop/.config/umbriel/config.toml"
     assert_success
     launcher='exec-and-forget "$HOME/.local/bin/zellij-terminal" main'
     run grep -qF "$launcher" "$dotfiles_root/desktop/.config/aerospace/aerospace.toml"
