@@ -2,8 +2,11 @@
 """agents-mcp: MCP server for one Zellij session.
 
 Zero dependencies. Speaks MCP over stdio (newline-delimited JSON-RPC) and
-shells out to `zellij --session <name> action ...`. Bound to one session by
-AGENTS_SESSION or --session; every call targets it explicitly.
+drives `zellij --session <name> action ...`, either through the server's Unix
+socket (AGENTS_ZELLIJ_BACKEND=ipc) or by executing the CLI (cli). Bound to one
+session by AGENTS_SESSION or --session; every call targets it explicitly. A
+missing socket falls back to the CLI, so an unavailable server degrades
+instead of failing.
 
 Read tools are always available. Write tools (spawn, focus, close, rename,
 stack, layouts, docs) can be disabled with --read-only, which also filters
@@ -26,7 +29,15 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import tempfile
 import time
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+try:
+    import zellij_rpc
+except ImportError:  # a lone script copy still works on the CLI backend
+    zellij_rpc = None
+
 LOG = logging.getLogger("agents-mcp")
+ZELLIJ_BACKEND = os.environ.get("AGENTS_ZELLIJ_BACKEND", "cli")
+IPC_WARNED = False
 SERVER_NAME = "agents-mcp"
 SERVER_VERSION = "0.1.0"
 PROTOCOL_VERSIONS = ("2024-11-05", "2025-03-26", "2025-06-18")
@@ -72,6 +83,26 @@ def zellij_json(session, *args):
         return json.loads(out)
     except ValueError as exc:
         raise ToolError("zellij returned invalid JSON: %s" % exc)
+
+
+def zellij_list_panes(session):
+    """`list-panes -j`, over the server socket when that path is enabled."""
+    global IPC_WARNED
+    if zellij_rpc is not None and ZELLIJ_BACKEND == "ipc":
+        try:
+            out = zellij_rpc.list_panes(session)
+        except zellij_rpc.Unavailable as exc:
+            if not IPC_WARNED:
+                IPC_WARNED = True
+                LOG.warning("zellij socket unavailable, using the CLI: %s", exc)
+        except zellij_rpc.ServerError as exc:
+            raise ToolError(str(exc))
+        else:
+            try:
+                return json.loads(out)
+            except ValueError as exc:
+                raise ToolError("zellij returned invalid JSON: %s" % exc)
+    return zellij_json(session, "list-panes", "-j")
 
 
 def attention_of(pane):
@@ -202,7 +233,7 @@ def tool_session_info(session, _args):
 
 
 def tool_pane_list(session, args):
-    panes = zellij_json(session, "list-panes", "-j")
+    panes = zellij_list_panes(session)
     tab = as_int(args.get("tab"), "tab") if args.get("tab") is not None else None
     include_plugins = as_bool(args.get("include_plugins"))
     rows = []
