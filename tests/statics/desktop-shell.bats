@@ -47,16 +47,16 @@ load ../helpers
 
 @test "every terminal launcher opens the main session" {
     entry=$dotfiles_root/desktop/.local/share/applications/dev.zellij.Zellij.desktop
-    for line in 'Exec=zellij terminal -c main' 'TryExec=zellij' \
+    for line in 'Exec=zellij-terminal main' 'TryExec=zellij' \
         'StartupWMClass=dev.zellij.Zellij' \
         'MimeType=application/x-terminal-emulator;x-scheme-handler/terminal;'; do
         run grep -qxF "$line" "$entry" || break
     done
     assert_success
-    run grep -qF 'spawn "zellij" "terminal" "-c" "main"' \
+    run grep -qF 'spawn "zellij-terminal" "main"' \
         "$dotfiles_root/desktop/.config/niri/config.kdl"
     assert_success
-    launcher='exec-and-forget "$HOME/Applications/Zellij.app/Contents/MacOS/zellij" terminal -c main'
+    launcher='exec-and-forget "$HOME/.local/bin/zellij-terminal" main'
     run grep -qF "$launcher" "$dotfiles_root/desktop/.config/aerospace/aerospace.toml"
     assert_success
     run grep -qx 'application/x-terminal-emulator=dev.zellij.Zellij.desktop' \

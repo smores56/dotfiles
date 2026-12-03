@@ -72,6 +72,18 @@ one.
 | lock | `Mod+L` | `cmd-ctrl-l` |
 | session menu | `Mod+Escape` | — |
 
+## Terminal window
+
+`Mod+T`, `Mod+A` and the app-menu Zellij entry all run
+`zellij-terminal main|agents`. It focuses the target session's window when it
+is already on the current workspace, moves it there from another workspace, or
+spawns it when absent, then closes the other `main`/`agents` window. Closed
+windows detach only: both sessions keep running, so switching back restores the
+same panes. A remote `zellij-remote` window is a separate session and is left
+alone. The app-menu entry forwards explicit `-e` commands to `zellij terminal`,
+so "open in terminal" keeps working; only the bare shortcut summons the one
+window.
+
 ## Linux-only
 
 `Mod+Alt`: `V` clipboard history, `C` control center, `S` Orca, `O` overview,

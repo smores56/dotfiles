@@ -1,24 +1,3 @@
 #!/bin/sh
-# Global hotkey target: open or attach the agents session and focus the
-# orchestrator pane. `zellij terminal` is the standalone Zellij window, so this
-# works from any desktop hotkey without a terminal emulator.
-set -u
-
-state=${XDG_STATE_HOME:-$HOME/.local/state}/agents-mcp
-zellij=${ZELLIJ_BIN:-$(command -v zellij || true)}
-[ -n "$zellij" ] || zellij=$HOME/Applications/Zellij.app/Contents/MacOS/zellij
-[ -x "$zellij" ] || { printf 'agents-attach: zellij not found\n' >&2; exit 127; }
-
-pane=
-[ -r "$state/orchestrator.pane" ] && pane=$(cat "$state/orchestrator.pane")
-
-if "$zellij" list-sessions --no-formatting 2>/dev/null | grep -q '^agents '; then
-    "$zellij" terminal agents >/dev/null 2>&1 &
-else
-    "$zellij" terminal -c agents -- "$HOME/.local/bin/agents-orchestrator" >/dev/null 2>&1 &
-fi
-
-sleep 0.6
-if [ -n "$pane" ]; then
-    "$zellij" --session agents action focus-pane-id "$pane" >/dev/null 2>&1 || true
-fi
+# Legacy entry point: the terminal helper owns the one Zellij window.
+exec "$HOME/.local/bin/zellij-terminal" agents

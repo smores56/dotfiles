@@ -12,10 +12,6 @@ primary = ["^dell u3425we", "^27e6qca", "^built-in"]
 secondary = ["^built-in", "^27e6qca"]
 
 [[on-window-detected]]
-if.app-id = "dev.zellij.Zellij"
-run = "move-node-to-workspace primary"
-
-[[on-window-detected]]
 if.app-id = "com.brave.Browser"
 run = "move-node-to-workspace primary"
 
@@ -42,8 +38,8 @@ outer.bottom = [{ monitor.built-in = 6 }, 12]
 
 [mode.main.binding]
 # Apps: Act is cmd-ctrl because ctrl-letter belongs to readline and the apps.
-cmd-ctrl-t = 'exec-and-forget "$HOME/Applications/Zellij.app/Contents/MacOS/zellij" terminal -c main'
-cmd-ctrl-a = 'exec-and-forget "$HOME/.local/bin/agents-attach"'
+cmd-ctrl-t = 'exec-and-forget "$HOME/.local/bin/zellij-terminal" main'
+cmd-ctrl-a = 'exec-and-forget "$HOME/.local/bin/zellij-terminal" agents'
 cmd-ctrl-b = "exec-and-forget /usr/bin/open -b com.brave.Browser"
 cmd-ctrl-o = "exec-and-forget /usr/bin/open -b com.apple.finder"
 cmd-ctrl-comma = "exec-and-forget /usr/bin/open -b com.apple.systempreferences"

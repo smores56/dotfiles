@@ -107,8 +107,8 @@ binds {
     Mod+Alt+S hotkey-overlay-title="Orca: Toggle" { spawn-sh "pkill orca || exec orca"; }
 
     // Applications. Same letters as macOS; Act is Mod.
-    Mod+T hotkey-overlay-title="Open a Terminal: Zellij" { spawn "zellij" "terminal" "-c" "main"; }
-    Mod+A hotkey-overlay-title="Agents: Orchestrator" { spawn "sh" "-c" "exec $HOME/.local/bin/agents-attach"; }
+    Mod+T repeat=false hotkey-overlay-title="Open a Terminal: Zellij" { spawn "zellij-terminal" "main"; }
+    Mod+A repeat=false hotkey-overlay-title="Agents: Orchestrator" { spawn "zellij-terminal" "agents"; }
     Mod+B hotkey-overlay-title="Open the Browser: Brave Origin" { spawn "brave-origin"; }
     Mod+O hotkey-overlay-title="Open the Files: Dolphin" { spawn "dolphin"; }
 

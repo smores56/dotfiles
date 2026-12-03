@@ -1,0 +1,212 @@
+#!/bin/sh
+# Summon the one Zellij window for a session. Every terminal shortcut goes
+# through here: focus the target session's window when it is already on the
+# current workspace, move it there from another workspace, or spawn it when it
+# is absent; then close the other main/agents window. Sessions keep running
+# without a window, so switching back restores the same panes.
+set -eu
+
+target=${1:-main}
+case $target in
+main | agents) ;;
+*)
+    printf 'usage: zellij-terminal [main|agents] [-e command...]\n' >&2
+    exit 2
+    ;;
+esac
+
+zellij=${ZELLIJ_BIN:-$(command -v zellij || true)}
+[ -n "$zellij" ] || zellij=$HOME/Applications/Zellij.app/Contents/MacOS/zellij
+[ -x "$zellij" ] || {
+    printf 'zellij-terminal: zellij not found\n' >&2
+    exit 127
+}
+
+# The app-menu entry is also a terminal-emulator entry: explicit commands keep
+# the `zellij terminal -e` contract instead of summoning the one window.
+if [ "$#" -gt 1 ]; then
+    shift
+    exec "$zellij" terminal -c "$target" "$@"
+fi
+
+session_of() {
+    case $1 in
+    main | 'main |'*) printf main ;;
+    agents | 'agents |'*) printf agents ;;
+    *) printf '' ;;
+    esac
+}
+
+platform=$(uname -s)
+case $platform in
+Linux)
+    list_windows() {
+        windows=$(niri msg --json windows) || return 1
+        printf '%s\n' "$windows" |
+            jq -r '.[] | select(.app_id == "dev.zellij.Zellij")
+                   | [.id, .workspace_id, .title] | @tsv'
+    }
+    focused_workspace() {
+        workspaces=$(niri msg --json workspaces) || return 1
+        printf '%s\n' "$workspaces" |
+            jq -r '.[] | select(.is_focused) | [.id, .idx] | @tsv' |
+            head -1
+    }
+    move_window() { niri msg action move-window-to-workspace --window-id "$1" "$2"; }
+    focus_window() { niri msg action focus-window --id "$1"; }
+    close_window() { niri msg action close-window --id "$1"; }
+    ;;
+Darwin)
+    list_windows() {
+        aerospace list-windows --monitor all --app-bundle-id dev.zellij.Zellij \
+            --format '%{window-id}%{tab}%{workspace}%{tab}%{window-title}'
+    }
+    focused_workspace() { aerospace list-workspaces --focused; }
+    move_window() {
+        aerospace move-node-to-workspace --window-id "$1" \
+            --focus-follows-window "$2"
+    }
+    focus_window() { aerospace focus --window-id "$1"; }
+    close_window() { aerospace close --window-id "$1"; }
+    ;;
+*)
+    printf 'zellij-terminal: unsupported platform %s\n' "$platform" >&2
+    exit 1
+    ;;
+esac
+
+focused=$(focused_workspace) || {
+    printf 'zellij-terminal: cannot read the focused workspace\n' >&2
+    exit 1
+}
+case $platform in
+Linux)
+    ws_id=$(printf '%s\n' "$focused" | cut -f1)
+    ws_ref=$(printf '%s\n' "$focused" | cut -f2)
+    ;;
+Darwin)
+    ws_id=$focused
+    ws_ref=$focused
+    ;;
+esac
+[ -n "$ws_id" ] || {
+    printf 'zellij-terminal: no focused workspace\n' >&2
+    exit 1
+}
+
+has_session() {
+    "$zellij" list-sessions --no-formatting 2>/dev/null |
+        grep "^$1 " | grep -qv '(EXITED'
+}
+
+focus_agents_pane() {
+    state=${XDG_STATE_HOME:-$HOME/.local/state}/agents-mcp
+    [ -r "$state/orchestrator.pane" ] || return 0
+    pane=$(cat "$state/orchestrator.pane")
+    [ -n "$pane" ] || return 0
+    "$zellij" --session agents action list-panes 2>/dev/null |
+        grep -q "^${pane}[[:space:]]" || return 0
+    "$zellij" --session agents action focus-pane-id "$pane" >/dev/null 2>&1 || true
+}
+
+tmp=$(mktemp)
+trap 'rm -f "$tmp"' EXIT
+
+rows=$(list_windows) || {
+    printf 'zellij-terminal: cannot list Zellij windows\n' >&2
+    exit 1
+}
+printf '%s\n' "$rows" > "$tmp"
+
+# Keep one target window, preferring one already on the current workspace.
+target_id=
+target_ws=
+while IFS=$(printf '\t') read -r id ws title; do
+    [ -n "$id" ] || continue
+    [ "$(session_of "$title")" = "$target" ] || continue
+    if [ -z "$target_id" ]; then
+        target_id=$id
+        target_ws=$ws
+    elif [ "$target_ws" != "$ws_id" ] && [ "$ws" = "$ws_id" ]; then
+        target_id=$id
+        target_ws=$ws
+    fi
+done < "$tmp"
+
+spawned=0
+if [ -z "$target_id" ]; then
+    spawned=1
+    if has_session "$target"; then
+        case $target in
+        main) "$zellij" terminal main >/dev/null 2>&1 & ;;
+        agents) "$zellij" terminal agents >/dev/null 2>&1 & ;;
+        esac
+    else
+        case $target in
+        main) "$zellij" terminal -c main >/dev/null 2>&1 & ;;
+        agents)
+            "$zellij" terminal -c agents -- "$HOME/.local/bin/agents-orchestrator" >/dev/null 2>&1 &
+            ;;
+        esac
+    fi
+
+    i=0
+    while [ "$i" -lt 100 ]; do
+        rows=$(list_windows) || break
+        printf '%s\n' "$rows" > "$tmp"
+        while IFS=$(printf '\t') read -r id ws title; do
+            [ -n "$id" ] || continue
+            if [ "$(session_of "$title")" = "$target" ]; then
+                target_id=$id
+                target_ws=$ws
+                break
+            fi
+        done < "$tmp"
+        [ -n "$target_id" ] && break
+        i=$((i + 1))
+        sleep 0.1
+    done
+    [ -n "$target_id" ] || {
+        printf 'zellij-terminal: the %s window did not appear\n' "$target" >&2
+        exit 1
+    }
+fi
+
+if [ "$target_ws" = "$ws_id" ]; then
+    focus_window "$target_id" || {
+        printf 'zellij-terminal: cannot focus window %s\n' "$target_id" >&2
+        exit 1
+    }
+else
+    move_window "$target_id" "$ws_ref" || {
+        printf 'zellij-terminal: cannot move window %s\n' "$target_id" >&2
+        exit 1
+    }
+    focus_window "$target_id" || {
+        printf 'zellij-terminal: cannot focus window %s\n' "$target_id" >&2
+        exit 1
+    }
+fi
+
+# Close the other main/agents window. A remote or unknown session window is a
+# different feature and stays.
+rows=$(list_windows) || rows=
+printf '%s\n' "$rows" | cut -f1 | grep -qx "$target_id" || {
+    printf 'zellij-terminal: window %s disappeared\n' "$target_id" >&2
+    exit 1
+}
+printf '%s\n' "$rows" > "$tmp"
+while IFS=$(printf '\t') read -r id ws title; do
+    [ -n "$id" ] || continue
+    [ "$id" = "$target_id" ] && continue
+    case $(session_of "$title") in
+    main | agents) close_window "$id" || true ;;
+    esac
+done < "$tmp"
+
+focus_window "$target_id" >/dev/null 2>&1 || true
+
+if [ "$target" = agents ]; then
+    [ "$spawned" -eq 1 ] && sleep 0.6
+    focus_agents_pane
+fi

@@ -22,6 +22,7 @@ check-sudo-pins	scripts/check-sudo-pins.sh
 bootstrap-script	scripts/bootstrap.sh
 decrypt-secrets	scripts/decrypt-secrets.sh
 zellij-remote	home/.local/bin/zellij-remote
+zellij-terminal	home/.local/bin/zellij-terminal home/.local/bin/agents-attach desktop/.config/niri/config.kdl desktop/.config/aerospace/aerospace.toml desktop/.local/share/applications/dev.zellij.Zellij.desktop tests/zellij-terminal.bats
 wallpapers	desktop/.local/bin/wallpapers
 sdlc	sdlc/*
 bootstrap-task	mise.toml mise.*.toml mise.*.lock global/* desktop/* identity/* work/* scripts/bootstrap-task.sh scripts/ssh-agent-serve.sh scripts/install-*.sh home/.claude* home/.local/bin/*
