@@ -81,14 +81,6 @@ workspace "secondary" {
     open-on-output "eDP-1"
 }
 
-// Chromium names extension windows `brave-<extension-id>-<profile>`, and the
-// title only arrives after niri fixes the opening properties, so match
-// Bitwarden's extension ID; the prefix covers every profile.
-window-rule {
-    match app-id=r#"^brave-nngceckbapebfimnlniiiahkandclblb-"#
-    open-floating true
-}
-
 window-rule {
     draw-border-with-background false
     geometry-corner-radius 12
@@ -109,7 +101,7 @@ binds {
     // Applications. Same letters as macOS; Act is Mod.
     Mod+T repeat=false hotkey-overlay-title="Open a Terminal: Zellij" { spawn "zellij-terminal" "main"; }
     Mod+A repeat=false hotkey-overlay-title="Agents: Orchestrator" { spawn "zellij-terminal" "agents"; }
-    Mod+B hotkey-overlay-title="Open the Browser: Brave Origin" { spawn "brave-origin"; }
+    Mod+B hotkey-overlay-title="Open the Browser: Waterfox" { spawn "flatpak" "run" "net.waterfox.waterfox"; }
     Mod+O hotkey-overlay-title="Open the Files: Dolphin" { spawn "dolphin"; }
 
     // niri itself. Overview and the utility chords live on Mod+Alt.
