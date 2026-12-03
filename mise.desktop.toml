@@ -52,6 +52,27 @@ run = '''if [ "$(uname -s)" = Linux ] && [ -d "$HOME/.local/share/fonts" ] \
     fc-cache -f >/dev/null 2>&1 || true
 fi'''
 
+# Flatpak reserves /usr, so the Waterfox sandbox cannot see the host's
+# libspeechd even though its metadata bind-mounts the daemon's socket directory
+# (the image ships the daemon; homelab-platform hosts/laptop). Stage that one
+# library into a directory of our own and put it on the sandbox's loader path.
+# The soname is stable, and a host package bump only changes the file the link
+# points at, so the copy is refreshed on every bootstrap.
+[bootstrap.hooks.post-packages]
+description = "lend the host's speech-dispatcher to the Waterfox Flatpak"
+run = '''[ "$(uname -s)" = Linux ] || exit 0
+flatpak info net.waterfox.waterfox >/dev/null 2>&1 || exit 0
+lib=$(ls -1 /usr/lib64/libspeechd.so.2.* 2>/dev/null | head -1)
+if [ -z "$lib" ]; then
+    printf '%s\n' "no speech-dispatcher client library on the host; Waterfox speech synthesis stays off" >&2
+    exit 0
+fi
+dir=$HOME/.local/lib/flatpak-speechd
+install -d -m 0755 "$dir"
+install -m 0644 "$lib" "$dir/"
+ln -sfn "$(basename "$lib")" "$dir/libspeechd.so.2"
+flatpak override --user --filesystem="$dir:ro" --env=LD_LIBRARY_PATH="$dir" net.waterfox.waterfox'''
+
 # Zellij.app embeds a copy of the binary, so a mise upgrade leaves the window
 # on the old one. `setup --install-desktop-entry` is a no-op when the app is
 # already that build: zellij records the source's size and mtime in the plist
