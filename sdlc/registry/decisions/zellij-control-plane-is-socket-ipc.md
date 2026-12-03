@@ -3,7 +3,7 @@ id = "decision:zellij-control-plane-is-socket-ipc"
 title = "Zellij control moves to a stdlib protobuf client on the server socket, not a WASM plugin"
 status = "accepted"
 feature = "feature:zellij-ipc-control-plane"
-evidence = [ { repo = "dotfiles", path = "home/.local/bin/zellij_rpc.py", sha = "b0878a33c7df757a3279336086c7399ceaac93f8" } ]
+evidence = [ { repo = "dotfiles", path = "home/.local/bin/zellij_rpc.py", sha = "a9162d4f293fcddf517fe4f712df231657be1e36" } ]
 scope = ["dotfiles:home/.local/bin/zellij_rpc.py", "dotfiles:home/.local/bin/agents-mcp"]
 +++
 ## Context
