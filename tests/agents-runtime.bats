@@ -69,6 +69,9 @@ FAKE
 {"event":"tab_created","tab":{"tab_id":9,"name":"zellij-terminal-switch"}}
 {"event":"pane_opened","pane":{"id":12,"tab_id":9,"title":"zellij-terminal-switch"}}
 {"event":"tab_closed","tab":{"tab_id":9,"name":"zellij-terminal-switch"}}
+{"event":"pane_opened","pane":{"id":14,"tab_id":10,"title":"Tab #2"}}
+{"event":"pane_opened","pane":{"id":15,"tab_id":10,"title":"/usr/bin/zellij action switch-session main"}}
+{"event":"tab_closed","tab":{"tab_id":10,"name":"Tab #2"}}
 {"event":"pane_opened","pane":{"id":13,"tab_id":2,"title":"worker"}}
 EVENTS
 
@@ -78,4 +81,9 @@ EVENTS
     assert_output --partial "terminal_13"
     refute_output --partial "terminal_12"
     refute_output --partial "tab 9"
+    # A switch tab zellij named itself: nothing in the tab says what it is, so
+    # the pane's command is the only evidence, and the tab it is in is learned
+    # from it so the close is silent too.
+    refute_output --partial "terminal_15"
+    refute_output --partial "tab 10"
 }
