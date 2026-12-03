@@ -1,0 +1,165 @@
+# Noctalia owns the bar, launcher, notifications, lock, idle and wallpaper.
+# Rose Pine Moon colours are hardcoded: Umbriel cannot read Noctalia's palette.
+#
+# Umbriel merges this table over its built-in set: chords left unbound here
+# keep their defaults (Mod+hjkl, Mod+1..9, Mod+Period, Mod+P, Mod+Shift+R).
+#
+# Translated from the niri session. Three niri binds have no drop-in Umbriel
+# action and are deliberately absent: the Print screenshots (and
+# screenshot-path), Mod+Alt+Space switch-layout prev (only the partial
+# workspace-set-layout toggle exists), and Mod+Ctrl+C center-visible-columns.
+
+[general]
+autostart = ["noctalia"]
+mod_key = "Super"
+# The niri config skipped the hotkey overlay at startup.
+show_cheatsheet = false
+
+[input.keyboard]
+numlock_toggle = true
+repeat_delay = 200
+repeat_rate = 35
+
+[input.touchpad]
+tap = true
+scroll_factor = 0.5
+
+[input.cursor]
+hide_timeout_ms = 3000
+hide_when_typing = true
+
+[layout]
+gap = 6
+extent_presets = [0.33333, 0.5, 0.66667]
+
+[layout.scrolling]
+default_extent_fraction = 0.5
+
+[appearance]
+prefer_no_csd = true
+# The niri focus ring was 4 px with the window border off; Umbriel has one
+# border ring, so it carries those colours and the 12 px corner radius.
+border_width = 4
+outer_border_width = 0
+corner_radius = 12
+
+[appearance.shadow]
+enabled = true
+softness = 12
+offset_x = 2
+offset_y = 3
+
+[colors]
+# Black, not Rose Pine: plymouth's bgrt splash is the firmware logo on
+# #000000, and this is what greets the eye between the splash and Noctalia's
+# first wallpaper. Change only if the splash background does.
+backdrop = "#000000FF"
+insert_hint = "#c4a7e780"
+shadow = "#00000050"
+
+[colors.border]
+focused = "#c4a7e7FF"
+unfocused = "#44415aFF"
+
+[colors.overview]
+background_tint = "#232136FF"
+
+# Two named workspaces, one per monitor: primary is the external display,
+# secondary the laptop panel. Update the connector names if the monitor moves
+# to a different port.
+[[workspace]]
+name = "primary"
+output = "DP-1"
+
+[[workspace]]
+name = "secondary"
+output = "eDP-1"
+
+[keybinds]
+# Shell chords: Act is Mod; utilities sit on Mod+Alt.
+"Mod+Space" = { action = "spawn noctalia msg panel-toggle launcher", repeat = false }
+"Mod+Tab" = { action = "spawn noctalia msg window-switcher", repeat = false }
+"Mod+Comma" = "spawn noctalia msg settings-toggle"
+"Mod+Alt+C" = "spawn noctalia msg panel-toggle control-center"
+"Mod+Alt+V" = "spawn noctalia msg panel-toggle clipboard"
+"Mod+Escape" = "spawn noctalia msg panel-toggle session"
+"Mod+L" = "spawn noctalia msg session lock"
+"Mod+Alt+S" = "spawn pkill orca || exec orca"
+
+# Applications. Same letters as macOS; Act is Mod.
+"Mod+T" = { action = "spawn zellij-terminal main", repeat = false }
+"Mod+A" = { action = "spawn zellij-terminal agents", repeat = false }
+"Mod+B" = "spawn flatpak run net.waterfox.waterfox"
+"Mod+O" = "spawn dolphin"
+
+# Umbriel itself. The overview and utility chords live on Mod+Alt.
+"Mod+Alt+Slash" = "cheatsheet-open"
+"Mod+Alt+O" = { action = "overview-toggle", repeat = false }
+"Mod+Q" = { action = "window-close", repeat = false }
+"Ctrl+Alt+Delete" = "session-quit skip-confirmation"
+"Mod+Alt+P" = "dpms-off"
+"Mod+Alt+Escape" = { action = "shortcuts-inhibit-toggle", allow_when_inhibited = true }
+
+# Nav is Mod. Shift adds movement; Page targets the named workspaces.
+"Mod+Left" = "window-focus-or-output-left"
+"Mod+Right" = "window-focus-or-output-right"
+"Mod+Up" = "window-focus-or-output-up"
+"Mod+Down" = "window-focus-or-output-down"
+"Mod+Shift+Left" = "window-move-or-output-left"
+"Mod+Shift+Right" = "window-move-or-output-right"
+"Mod+Shift+Up" = "window-move-up"
+"Mod+Shift+Down" = "window-move-down"
+
+"Mod+Page_Up" = "workspace-switch primary"
+"Mod+Page_Down" = "workspace-switch secondary"
+# column-move-to-workspace follows the window, so niri's two ordered IPC calls
+# collapse into one action.
+"Mod+Shift+Page_Up" = { action = "column-move-to-workspace primary", repeat = false }
+"Mod+Shift+Page_Down" = { action = "column-move-to-workspace secondary", repeat = false }
+
+"Mod+Home" = "column-focus-first"
+"Mod+End" = "column-focus-last"
+"Mod+Shift+Home" = "column-move-to-first"
+"Mod+Shift+End" = "column-move-to-last"
+
+# Columns and scrolling-layout extras. Mod+Ctrl is Umbriel-only surface.
+"Mod+BracketLeft" = "window-consume-or-expel-left"
+"Mod+BracketRight" = "window-consume-or-expel-right"
+"Mod+R" = "window-cycle-primary-extent"
+"Mod+Ctrl+R" = "window-cycle-primary-extent-back"
+"Mod+F" = "window-toggle-maximize"
+"Mod+Shift+F" = "window-toggle-fullscreen"
+"Mod+M" = "window-toggle-maximize-to-edges"
+"Mod+Ctrl+F" = "window-set-primary-extent 1.0"
+"Mod+C" = "column-center"
+"Mod+Minus" = "window-modify-primary-extent -0.1"
+"Mod+Equal" = "window-modify-primary-extent 0.1"
+"Mod+Shift+Minus" = "window-modify-secondary-extent -0.1"
+"Mod+Shift+Equal" = "window-modify-secondary-extent 0.1"
+"Mod+V" = "window-toggle-floating"
+"Mod+Ctrl+V" = "window-focus-switch-floating"
+"Mod+W" = "column-set-display tabbed"
+"Mod+E" = "column-set-display normal"
+
+# Wheel: Page targets, Shift sends and follows, horizontal moves columns.
+"Mod+WheelDown" = { action = "workspace-switch secondary", cooldown_ms = 150 }
+"Mod+WheelUp" = { action = "workspace-switch primary", cooldown_ms = 150 }
+"Mod+Shift+WheelDown" = { action = "column-move-to-workspace secondary", cooldown_ms = 300 }
+"Mod+Shift+WheelUp" = { action = "column-move-to-workspace primary", cooldown_ms = 300 }
+"Mod+WheelRight" = { action = "window-focus-right", cooldown_ms = 150 }
+"Mod+WheelLeft" = { action = "window-focus-left", cooldown_ms = 150 }
+"Mod+Shift+WheelRight" = { action = "column-move-right", cooldown_ms = 150 }
+"Mod+Shift+WheelLeft" = { action = "column-move-left", cooldown_ms = 150 }
+
+# Media and brightness, all through Noctalia so no host package is needed.
+"XF86AudioRaiseVolume" = { action = "spawn noctalia msg volume-up", allow_when_locked = true }
+"XF86AudioLowerVolume" = { action = "spawn noctalia msg volume-down", allow_when_locked = true }
+"XF86AudioMute" = { action = "spawn noctalia msg volume-mute", allow_when_locked = true }
+"XF86AudioMicMute" = { action = "spawn noctalia msg mic-mute", allow_when_locked = true }
+"XF86MonBrightnessUp" = { action = "spawn noctalia msg brightness-up", allow_when_locked = true }
+"XF86MonBrightnessDown" = { action = "spawn noctalia msg brightness-down", allow_when_locked = true }
+"XF86AudioPlay" = { action = "spawn noctalia msg media toggle", allow_when_locked = true }
+"XF86AudioPause" = { action = "spawn noctalia msg media toggle", allow_when_locked = true }
+"XF86AudioStop" = { action = "spawn noctalia msg media stop", allow_when_locked = true }
+"XF86AudioPrev" = { action = "spawn noctalia msg media previous", allow_when_locked = true }
+"XF86AudioNext" = { action = "spawn noctalia msg media next", allow_when_locked = true }
