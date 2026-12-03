@@ -86,14 +86,6 @@ def zellij(session, *args, timeout=20):
     return proc.stdout
 
 
-def zellij_json(session, *args):
-    out = zellij(session, *args)
-    try:
-        return json.loads(out)
-    except ValueError as exc:
-        raise ToolError("zellij returned invalid JSON: %s" % exc)
-
-
 def zellij_socket(call):
     """Run one socket call; None means the caller has to use the CLI."""
     global IPC_WARNED
@@ -636,17 +628,24 @@ def doc_spec(path, line, col):
 
 
 def docs_tab_id(session, name):
-    for tab in zellij_json(session, "list-tabs", "-j"):
+    for tab in zellij_list_tabs(session):
         if tab.get("name") == name:
             return tab.get("tab_id")
     return None
 
 
 def find_doc_pane(session, tab_id, title):
-    for pane in zellij_json(session, "list-panes", "-j"):
+    for pane in zellij_list_panes(session):
         if pane.get("tab_id") == tab_id and pane.get("title") == title and not pane.get("is_plugin"):
             return pane
     return None
+
+
+def focus_doc_pane(session, pane_id):
+    """Focus a pane the doc tools already have the id of."""
+    kind, number = pane_ref(pane_id)
+    zellij_text(session, lambda: zellij_rpc.focus_pane(session, number, kind),
+                "focus-pane-id", str(pane_id))
 
 
 def live_helix_pane(session, target, tab_id):
@@ -670,9 +669,13 @@ def live_helix_pane(session, target, tab_id):
 
 def send_open(session, pane_id, spec):
     """`:open path:line:col` is the only path that centers the target line."""
-    zellij(session, "send-keys", "-p", str(pane_id), "Escape")
-    zellij(session, "write-chars", "-p", str(pane_id), ":open " + spec)
-    zellij(session, "send-keys", "-p", str(pane_id), "Enter")
+    kind, number = pane_ref(pane_id)
+    zellij_text(session, lambda: zellij_rpc.send_key(session, number, "Esc", kind),
+                "send-keys", "-p", str(pane_id), "Esc")
+    zellij_text(session, lambda: zellij_rpc.write_chars(session, number, ":open " + spec, kind),
+                "write-chars", "-p", str(pane_id), ":open " + spec)
+    zellij_text(session, lambda: zellij_rpc.send_key(session, number, "Enter", kind),
+                "send-keys", "-p", str(pane_id), "Enter")
 
 
 def tool_doc_open(session, args):
@@ -716,7 +719,7 @@ def tool_doc_open(session, args):
             if line is not None:
                 send_open(session, pane["id"], doc_spec(target, line, col))
             if focus:
-                zellij(session, "focus-pane-id", str(pane["id"]))
+                focus_doc_pane(session, pane["id"])
             DOC_PANES[target] = str(pane["id"])
             return {
                 "session": session,
@@ -729,11 +732,18 @@ def tool_doc_open(session, args):
             }
     spend_spawn()
     if tab_id is None:
-        cmd = ["new-tab", "-n", tab_name, "--no-focus", "--", exe] + exe_args
-        tab_id = as_int(zellij(session, *cmd).strip(), "tab id")
+        tab_id = as_int(
+            zellij_text(
+                session,
+                lambda: zellij_rpc.new_tab(session, name=tab_name, command=exe,
+                                           args=exe_args, no_focus=True),
+                "new-tab", "-n", tab_name, "--no-focus", "--", exe, *exe_args,
+            ).strip(),
+            "tab id",
+        )
         pane_id = None
         for _ in range(10):
-            panes = zellij_json(session, "list-panes", "-j")
+            panes = zellij_list_panes(session)
             candidates = [pane for pane in panes if pane.get("tab_id") == tab_id and not pane.get("is_plugin")]
             if candidates:
                 pane_id = candidates[-1]["id"]
@@ -741,16 +751,23 @@ def tool_doc_open(session, args):
             time.sleep(0.1)
         if pane_id is None:
             raise ToolError("docs tab created but no pane appeared")
+        kind, number = pane_ref(pane_id)
         try:
-            zellij(session, "rename-pane", "-p", str(pane_id), "--", title)
+            zellij_text(session, lambda: zellij_rpc.rename_pane(session, number, title, kind),
+                        "rename-pane", "-p", str(pane_id), "--", title)
         except ToolError:
             pass
     else:
-        cmd = ["new-pane", "--tab-id", str(tab_id), "--stacked", "-n", title, "--no-focus", "--", exe] + exe_args
-        pane_id = zellij(session, *cmd).strip()
+        pane_id = zellij_text(
+            session,
+            lambda: zellij_rpc.new_pane(session, exe, exe_args, stacked=True, name=title,
+                                        no_focus=True, tab=tab_id),
+            "new-pane", "--tab-id", str(tab_id), "--stacked", "-n", title, "--no-focus",
+            "--", exe, *exe_args,
+        ).strip()
     DOC_PANES[target] = str(pane_id)
     if focus:
-        zellij(session, "focus-pane-id", str(pane_id))
+        focus_doc_pane(session, pane_id)
     return {
         "session": session,
         "path": target,
@@ -771,14 +788,14 @@ def tool_doc_reveal(session, args):
         if known:
             try:
                 find_pane(session, known)
-                zellij(session, "focus-pane-id", str(known))
+                focus_doc_pane(session, known)
                 return {"session": session, "path": target, "tab": tab_id, "pane": str(known), "focused": True}
             except ToolError:
                 DOC_PANES.pop(target, None)
         pane = find_doc_pane(session, tab_id, doc_title("doc", target))
         if pane:
             DOC_PANES[target] = str(pane["id"])
-            zellij(session, "focus-pane-id", str(pane["id"]))
+            focus_doc_pane(session, pane["id"])
             return {"session": session, "path": target, "tab": tab_id, "pane": str(pane["id"]), "focused": True}
     forwarded = dict(args)
     forwarded["focus"] = True
@@ -792,8 +809,11 @@ def reload_helix_pane(session, pane_id):
     command = pane_command_name(pane)
     if command != "hx":
         raise ToolError("refusing to send keys to %s (%s); doc_reload only targets helix" % (pane_id, command or "unknown command"))
-    zellij(session, "write-chars", "-p", str(pane_id), ":reload")
-    zellij(session, "send-keys", "-p", str(pane_id), "Enter")
+    kind, number = pane_ref(pane_id)
+    zellij_text(session, lambda: zellij_rpc.write_chars(session, number, ":reload", kind),
+                "write-chars", "-p", str(pane_id), ":reload")
+    zellij_text(session, lambda: zellij_rpc.send_key(session, number, "Enter", kind),
+                "send-keys", "-p", str(pane_id), "Enter")
 
 
 def tool_doc_update(session, args):
