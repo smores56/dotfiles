@@ -18,7 +18,7 @@ verb_last='ssh-agent-serve.sh'
 # runs with no unit suite of their own. script=suite pairs, not an associative
 # array: macOS ships bash 3.2, which bats runs under there.
 suite_of='bootstrap.sh=bootstrap-script install-mise.sh=bootstrap-task ssh-agent-serve.sh=bootstrap-task'
-no_suite='build-cbonsai.sh install-bats-libs.sh install-homebrew.sh'
+no_suite='build-cbonsai.sh build-yubikey-touch-detector.sh install-bats-libs.sh install-homebrew.sh'
 
 # Every file in the tree, or about to be, that sh or bash runs: a .sh or .bash
 # name, or a shell shebang.

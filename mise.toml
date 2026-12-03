@@ -124,6 +124,10 @@ run = "sh scripts/bootstrap-task.sh"
 description = "Build cbonsai from the pinned upstream source"
 run = "MISE_ENV=build mise -C . run cbonsai-build"
 
+[tasks."build:yubikey-touch-detector"]
+description = "Build the YubiKey touch detector from the pinned upstream source"
+run = "MISE_ENV=build mise -C . run yubikey-touch-detector-build"
+
 [tasks."check:sops"]
 description = "check the SOPS readers in the known checkouts"
 run = '''python3 scripts/sops-policy.py check --repo "$PWD"
