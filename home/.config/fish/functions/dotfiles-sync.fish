@@ -18,8 +18,9 @@ function __dotfiles_sync_apply --description 'the pull and the bootstrap it sele
     set -l repo ~/.dotfiles
     set -l before (git -C $repo rev-parse --verify HEAD)
     test -n "$before"; or return 1
-    # --ff-only overrides pull.rebase: a fast-forward or nothing.
-    git -C $repo pull --ff-only; or return
+    # pull.rebase is on; --no-rebase keeps this a fast-forward or nothing, and
+    # --autostash carries an uncommitted edit across the update.
+    git -C $repo pull --ff-only --no-rebase --autostash; or return
     set -l after (git -C $repo rev-parse --verify HEAD)
     test -n "$after"; or return 1
     # A clean tree and an up-to-date pull have nothing to apply. An uncommitted
