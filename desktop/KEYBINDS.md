@@ -1,0 +1,109 @@
+# Keybinds
+
+One grammar for niri + Noctalia on Linux and AeroSpace on macOS. The configs
+are the source of truth; this page is the contract they must keep.
+
+## Modifier grammar
+
+| Symbol | Linux (niri) | macOS (AeroSpace) |
+| --- | --- | --- |
+| **Nav** | `Mod` = Super | `Ctrl` |
+| **Act** | `Mod` = Super | `Cmd+Ctrl` |
+| **Shift** | movement or paired escalation | same |
+
+- **Nav** is only for the movement keys: arrows, PageUp/PageDown, Home/End,
+  and the switcher's Tab.
+- **Act** is for anything printed: letters, punctuation, Space. On macOS it is
+  `Cmd+Ctrl` because `Ctrl+letter` belongs to readline and the apps, `Ctrl+[`
+  is Esc, and `Ctrl+Space` cycles input sources.
+- **Shift** pairs movement with focus (focus → move) and turns width into
+  height or maximize into native fullscreen. It never means anything else and
+  never hides a destructive action.
+- Plain **Cmd** stays macOS's: `Cmd+Space` (Spotlight), `Cmd+Tab` (switcher),
+  `Cmd+W` (close window).
+- Linux-only **Mod+Alt** is the utility layer; Linux-only **Mod+Ctrl** is the
+  scrolling-layout extras layer. Neither is part of the shared core.
+
+## Workspaces
+
+`primary` and `secondary` are the only workspaces, one per monitor: primary
+prefers the external display, secondary the built-in panel. On a single monitor
+both live there and the chords still work.
+
+`PageUp` focuses `primary`, `PageDown` focuses `secondary`; the chord for the
+already-focused workspace is a no-op. `Shift+Page` sends the focused
+window/column to that workspace and follows it.
+
+## Movement
+
+| Action | Linux | macOS |
+| --- | --- | --- |
+| focus ←/→/↑/↓ | `Mod+Left/Right/Up/Down` | `ctrl-left/right/up/down` |
+| move window/column ←/→/↑/↓ | `Mod+Shift+Left/Right/Up/Down` | `ctrl-shift-left/right/up/down` |
+| focus `primary` / `secondary` | `Mod+Page_Up` / `Mod+Page_Down` | `ctrl-pageUp` / `ctrl-pageDown` |
+| send + follow | `Mod+Shift+Page_Up` / `Mod+Shift+Page_Down` | `ctrl-shift-pageUp` / `ctrl-shift-pageDown` |
+| first/last column | `Mod+Home` / `Mod+End` | — |
+| move first/last | `Mod+Shift+Home` / `Mod+Shift+End` | — |
+| width −/+ | `Mod+Minus` / `Mod+Equal` | `cmd-ctrl-minus` / `cmd-ctrl-equal` |
+| height −/+ | `Mod+Shift+Minus` / `Mod+Shift+Equal` | `cmd-ctrl-shift-minus` / `cmd-ctrl-shift-equal` |
+
+On niri the wheel follows the same grammar: `Mod+WheelUp/Down` focuses
+`primary`/`secondary`, `Mod+Shift+WheelUp/Down` sends and follows,
+`Mod+WheelLeft/Right` focuses a column, and `Mod+Shift+WheelLeft/Right` moves
+one.
+
+## Windows, apps, shell
+
+| Action | Linux | macOS |
+| --- | --- | --- |
+| flat / tiles | `Mod+E` | `cmd-ctrl-e` |
+| stacked / accordion | `Mod+W` | `cmd-ctrl-w` |
+| toggle floating | `Mod+V` | `cmd-ctrl-v` |
+| maximize | `Mod+F` | `cmd-ctrl-f` |
+| native fullscreen | `Mod+Shift+F` | `cmd-ctrl-shift-f` |
+| close | `Mod+Q` | `cmd-q` |
+| switcher | `Mod+Tab` | `Cmd+Tab` (native) |
+| terminal | `Mod+T` | `cmd-ctrl-t` |
+| agents | `Mod+A` | `cmd-ctrl-a` |
+| browser | `Mod+B` | `cmd-ctrl-b` |
+| files | `Mod+O` | `cmd-ctrl-o` |
+| launcher | `Mod+Space` | `Cmd+Space` (native) |
+| settings | `Mod+Comma` | `cmd-ctrl-comma` |
+| lock | `Mod+L` | `cmd-ctrl-l` |
+| session menu | `Mod+Escape` | — |
+
+## Linux-only
+
+`Mod+Alt`: `V` clipboard history, `C` control center, `S` Orca, `O` overview,
+`P` power off monitors, `Slash` hotkey overlay, `Escape` keyboard inhibit,
+`Space` previous layout.
+
+`Mod+Ctrl`: `R` previous width preset, `F` expand column, `C` center visible
+columns, `V` floating/tiling focus. Bare `Mod+R` is the next width preset,
+`Mod+M` maximize-to-edges, `Mod+C` center column, `Mod+BracketLeft/Right`
+consume/expel. `Ctrl+Alt+Delete` quits niri; `Print`, `Ctrl+Print` and
+`Alt+Print` take screenshots.
+
+## Deliberate exceptions
+
+- `Cmd+Q` is AeroSpace's `close --quit-if-last-window`, not app Quit; `Cmd+W`
+  keeps the app's own close. Quit is the app menu or Dock.
+- `Cmd+Ctrl+V` (floating) shadows paste-and-match-style in apps that use it.
+- `Cmd+Ctrl+F` (maximize) shadows Enter Full Screen; both mean fullscreen.
+- `Cmd+Ctrl+D` is free again: files is `Cmd+Ctrl+O`, so Dictionary lookup works.
+- `Ctrl+arrows` and `Ctrl+Shift+arrows` displace terminal word-jump and
+  word-wise text selection; `Ctrl+PageUp/PageDown` displace browser tab
+  cycling. Mission Control's chords are disabled in `mise.work.toml`, so this
+  is the deliberate cost of a Super-like primary modifier on macOS.
+- Screenshots, media, brightness and the app switcher are native on macOS.
+
+## Implementation notes
+
+- niri allows one action per bind, so send-and-follow is two ordered IPC calls
+  in a `spawn-sh`; AeroSpace uses `move-node-to-workspace --focus-follows-window …`.
+- The niri workspace names are pinned with `open-on-output` to the current
+  connectors (`DP-1` primary, `eDP-1` secondary). Update them if the monitor
+  moves to a different port.
+- `tests/statics/keybinds.bats` checks the invariants: named workspaces, no old
+  `Mod+Ctrl` move layer, Shift only on movement/escalation keys, no bare
+  `ctrl+letter` on macOS, the shared action letters, and the `Cmd+Q` exception.
