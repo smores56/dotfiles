@@ -16,6 +16,7 @@ setup() {
     export FAKE_WINDOWS_AFTER=$BATS_TEST_TMPDIR/after.json
     export FAKE_SESSIONS=$BATS_TEST_TMPDIR/sessions
     export FAKE_SWITCH_WINDOWS=$BATS_TEST_TMPDIR/switch.json
+    export FAKE_SWITCH_CALLS=$BATS_TEST_TMPDIR/switch-calls
     export FAKE_RACE_WINDOWS=$BATS_TEST_TMPDIR/race.json
     export FAKE_CALLS=$BATS_TEST_TMPDIR/calls
     export FAKE_AERO_WINDOWS=$BATS_TEST_TMPDIR/aero-windows
@@ -25,6 +26,7 @@ setup() {
     : > "$FAKE_WINDOWS_AFTER"
     : > "$FAKE_SESSIONS"
     : > "$FAKE_SWITCH_WINDOWS"
+    : > "$FAKE_SWITCH_CALLS"
     : > "$FAKE_RACE_WINDOWS"
     : > "$FAKE_CALLS"
     : > "$FAKE_AERO_WINDOWS"
@@ -32,18 +34,20 @@ setup() {
 
     cat > "$fake/zellij" <<'EOF'
 #!/bin/sh
-printf 'zellij' >> "$LOG"
-for arg in "$@"; do printf ' %s' "$arg" >> "$LOG"; done
-printf '\n' >> "$LOG"
-printf 'zellij env %s %s\n' "${ZELLIJ_SESSION_NAME:-unset}" "${ZELLIJ_PANE_ID:-unset}" >> "$LOG"
+# One write per line: the spawn poll runs niri while this fake appends, and
+# separate appends interleave into lines no assertion can match.
+line=zellij
+for arg in "$@"; do line="$line $arg"; done
+printf '%s\nzellij env %s %s\n' "$line" "${ZELLIJ_SESSION_NAME:-unset}" \
+    "${ZELLIJ_PANE_ID:-unset}" >> "$LOG"
 case " $* " in
     *" list-sessions "*) [ -n "${FAKE_SESSIONS:-}" ] && cat "$FAKE_SESSIONS" ;;
     *" list-panes "*) printf 'terminal_0  terminal  zsh\n' ;;
     *" list-clients "*)
         printf 'CLIENT_ID ZELLIJ_PANE_ID RUNNING_COMMAND\n1 terminal_0 zsh\n'
         ;;
-    *" new-pane "*)
-        [ -n "${FAKE_SWITCH_WINDOWS:-}" ] && [ -s "$FAKE_SWITCH_WINDOWS" ] \
+    *" switch-session "*)
+        [ -z "${FAKE_SWITCH_LATE:-}" ] && [ -s "$FAKE_SWITCH_WINDOWS" ] \
             && cp "$FAKE_SWITCH_WINDOWS" "$FAKE_WINDOWS"
         ;;    *" terminal "*)
         [ -n "${FAKE_SPAWN_DELAY:-}" ] && sleep "$FAKE_SPAWN_DELAY"
@@ -54,9 +58,9 @@ exit 0
 EOF
     cat > "$fake/niri" <<'EOF'
 #!/bin/sh
-printf 'niri' >> "$LOG"
-for arg in "$@"; do printf ' %s' "$arg" >> "$LOG"; done
-printf '\n' >> "$LOG"
+line=niri
+for arg in "$@"; do line="$line $arg"; done
+printf '%s\n' "$line" >> "$LOG"
 if [ "$1" = msg ] && [ "$2" = --json ]; then
     case $3 in
         windows)
@@ -65,6 +69,12 @@ if [ "$1" = msg ] && [ "$2" = --json ]; then
                 n=$((n + 1))
                 printf '%s\n' "$n" > "$FAKE_CALLS"
                 [ "$n" -ge 2 ] && cp "$FAKE_RACE_WINDOWS" "$FAKE_WINDOWS"
+            fi
+            if [ -n "${FAKE_SWITCH_LATE:-}" ] && [ -s "$FAKE_SWITCH_WINDOWS" ]; then
+                n=$(cat "$FAKE_SWITCH_CALLS" 2>/dev/null || printf 0)
+                n=$((n + 1))
+                printf '%s\n' "$n" > "$FAKE_SWITCH_CALLS"
+                [ "$n" -ge "$FAKE_SWITCH_LATE" ] && cp "$FAKE_SWITCH_WINDOWS" "$FAKE_WINDOWS"
             fi
             cat "$FAKE_WINDOWS"
             ;;
@@ -100,7 +110,7 @@ EOF
     chmod +x "$fake/zellij" "$fake/niri" "$fake/aerospace" "$fake/uname"
     export PATH=$fake:$PATH
     unset ZELLIJ_BIN ZELLIJ ZELLIJ_SESSION_NAME ZELLIJ_SESSION_ID ZELLIJ_PANE_ID
-    unset FAKE_UNAME FAKE_SPAWN_DELAY
+    unset FAKE_UNAME FAKE_SPAWN_DELAY FAKE_SWITCH_LATE
 }
 
 niri_workspace() {
@@ -293,7 +303,7 @@ EOF
     assert_log 'niri msg action close-window --id 7'
 }
 
-@test "a wrong-session window switches from a hidden floating pane" {
+@test "a wrong-session window is switched in place by one direct CLI call" {
     cat > "$FAKE_WINDOWS" <<'EOF'
 [{"id":3,"app_id":"dev.zellij.Zellij","workspace_id":1,"title":"main | maki"}]
 EOF
@@ -303,12 +313,57 @@ EOF
     niri_workspace
     run "$helper" agents
     assert_success
-    run grep -qF 'action new-pane --floating --no-focus' "$LOG"
-    assert_success
+    # The switch is the helper's own exec now: no helper pane, no floating pane,
+    # and no tab for a session's tab watcher to see.
+    assert_log 'zellij --session main action switch-session agents'
+    refute_log 'new-pane'
+    refute_log '--floating'
     refute_log 'new-tab'
     refute_log 'close-tab-by-id'
     refute_log 'zellij terminal'
     assert_log 'niri msg action focus-window --id 3'
+}
+
+@test "a freshly attached client is switched without a keystroke" {
+    # The patched server fans a clientless CLI switch out to the session's
+    # attached clients, and the window moves a moment later: the helper confirms
+    # it from the title instead of falling back to close+spawn. The title only
+    # moves on the fourth window listing, so a poll has to find it late.
+    cat > "$FAKE_WINDOWS" <<'EOF'
+[{"id":3,"app_id":"dev.zellij.Zellij","workspace_id":1,"title":"main | maki"}]
+EOF
+    cat > "$FAKE_SWITCH_WINDOWS" <<'EOF'
+[{"id":3,"app_id":"dev.zellij.Zellij","workspace_id":1,"title":"agents | zsh"}]
+EOF
+    niri_workspace
+    export FAKE_SWITCH_LATE=4
+    run "$helper" agents
+    assert_success
+    assert_log 'zellij --session main action switch-session agents'
+    assert_log 'niri msg action focus-window --id 3'
+    refute_log 'zellij terminal'
+    refute_log 'close-window --id 3'
+}
+
+@test "a switch that never lands falls back to close and spawn" {
+    cat > "$FAKE_WINDOWS" <<'EOF'
+[{"id":3,"app_id":"dev.zellij.Zellij","workspace_id":1,"title":"main | maki"}]
+EOF
+    cat > "$FAKE_SWITCH_WINDOWS" <<'EOF'
+[{"id":3,"app_id":"dev.zellij.Zellij","workspace_id":1,"title":"agents | zsh"}]
+EOF
+    cat > "$FAKE_WINDOWS_AFTER" <<'EOF'
+[{"id":3,"app_id":"dev.zellij.Zellij","workspace_id":1,"title":"main | maki"},
+ {"id":7,"app_id":"dev.zellij.Zellij","workspace_id":1,"title":"agents | zsh"}]
+EOF
+    niri_workspace
+    export FAKE_SWITCH_LATE=99
+    run "$helper" agents
+    assert_success
+    assert_log 'zellij --session main action switch-session agents'
+    assert_log "zellij terminal -c agents -- $HOME/.local/bin/agents-orchestrator"
+    assert_log 'niri msg action focus-window --id 7'
+    assert_log 'niri msg action close-window --id 3'
 }
 
 @test "no switch runs when the window already sits in the desired session" {
@@ -321,8 +376,8 @@ EOF
     niri_workspace
     run "$helper" agents
     assert_success
-    refute_log 'new-pane'
     refute_log 'switch-session'
+    refute_log 'new-pane'
     refute_log 'zellij terminal'
 }
 
@@ -337,7 +392,9 @@ EOF
     export ZELLIJ_SESSION_NAME=main ZELLIJ_PANE_ID=terminal_9
     run "$helper" agents
     assert_success
+    # An inherited pane context would route the action back to its own session,
+    # so the switch must carry the window's session explicitly.
     assert_log 'zellij env unset unset'
-    run grep -qF 'action new-pane --floating' "$LOG"
-    assert_success
+    assert_log 'zellij --session main action switch-session agents'
+    refute_log 'switch-session main'
 }

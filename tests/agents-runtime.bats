@@ -48,9 +48,12 @@ load helpers
 }
 
 @test "a scratch tab's pane is never reported" {
-    # zellij-terminal opens a tab, runs `switch-session`, and closes it inside a
-    # second. Nothing about the workspace changed, so a watcher must not wake
-    # the orchestrator for it -- but a real pane in the same batch still is.
+    # A pane that opens only to run `switch-session` and exits is scratch noise:
+    # nothing about the workspace changed, so a watcher must not wake the
+    # orchestrator for it -- but a real pane in the same batch still is.
+    # zellij-terminal switches over the CLI now and opens no such pane, so this
+    # guards the rule itself, which is name-based and still matches a pane any
+    # other tool (or an older helper left running) opens.
     fake=$BATS_TEST_TMPDIR/bin
     mkdir -p "$fake"
     cat >"$fake/zellij" <<'FAKE'
@@ -92,9 +95,10 @@ EVENTS
 }
 
 @test "a scratch pane's close is silent even without its tab" {
-    # zellij-terminal now switches from a floating pane inside the current tab
-    # (--close-on-exit, 1%x1%), so the pane's own id is the only identity the
-    # open and the close share.
+    # A scratch pane closes from inside the tab it switches away from
+    # (--close-on-exit), so the pane's own id is the only identity the open and
+    # the close share. Nothing creates one any more; the rule still has to hold
+    # for a pane that names itself this.
     fake=$BATS_TEST_TMPDIR/bin
     mkdir -p "$fake"
     cat >"$fake/zellij" <<'FAKE'

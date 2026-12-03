@@ -131,9 +131,10 @@ focus_agents_pane() {
     "$zellij" --session agents action focus-pane-id "$pane" >/dev/null 2>&1 || true
 }
 
-# The CLI's switch-session only acts on a client attached to the window's own
-# session, so run it from a tiny unfocused floating pane there. A floating pane
-# never reaches the tab bar, so a session's tab watcher sees no new tab.
+# The server fans a CLI switch with no last_active_client out to the session's
+# attached clients (zellij-793aa61-p1), so this process can switch the window
+# itself; no keystroke in that window is needed first. The switch is still
+# asynchronous, so the title is what confirms it.
 switch_window_session() {
     switch_target=$1
     switch_id=$2
@@ -143,9 +144,7 @@ switch_window_session() {
     switch_current=$(session_of "$switch_title")
     case $switch_current in main | agents) ;; *) return 1 ;; esac
     [ "$switch_current" = "$switch_target" ] && return 0
-    "$zellij" --session "$switch_current" action new-pane --floating --no-focus \
-        --close-on-exit --name zellij-terminal-switch --width 1% --height 1% \
-        --x 100% --y 100% -- "$zellij" action switch-session "$switch_target" \
+    "$zellij" --session "$switch_current" action switch-session "$switch_target" \
         >/dev/null 2>&1 || return 1
     switch_i=0
     while [ "$switch_i" -lt 8 ]; do
@@ -158,7 +157,6 @@ switch_window_session() {
     done
     return 1
 }
-
 
 # Keep one target window, preferring one already on the current workspace.
 target_id=
@@ -176,8 +174,8 @@ while IFS=$(printf '\t') read -r id ws title; do
 done < "$tmp"
 
 # The target has no window here. If the other main/agents window is on this
-# workspace, switch that window in place from a floating pane in its own session
-# instead of closing it and spawning another.
+# workspace, switch that window in place instead of closing it and spawning
+# another.
 if [ -z "$target_id" ]; then
     other_id=
     other_ws=
