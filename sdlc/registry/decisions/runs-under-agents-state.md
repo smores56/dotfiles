@@ -3,7 +3,7 @@ id = "decision:runs-under-agents-state"
 title = "Delegation runs live under the agents state dir"
 status = "accepted"
 feature = "feature:owned-visual-sdlc"
-evidence = [ { repo = "dotfiles", path = "home/.local/bin/agents-run", sha = "c3dcfa721f53a930b244fac7087bce5232e83306" } ]
+evidence = [ { repo = "dotfiles", path = "home/.local/bin/agents-run", sha = "3fee4bf16dbc4cd6a219eebad5d60eb1a483e593" } ]
 +++
 ## Context
 
