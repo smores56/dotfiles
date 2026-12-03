@@ -37,9 +37,11 @@ TYPES = (
     "tab_moved",
 )
 HOT = ("NeedsYou", "Failed")
-# A tab that exists to run one command and close -- zellij-terminal's session
-# switch -- is not a change to the workspace: it opens and closes inside the
-# time it takes to report it, so its events say nothing an agent can act on.
+# A tab that exists to run one command and close -- zellij-terminal's old
+# session switch -- is not a change to the workspace: it opens and closes inside
+# the time it takes to report it, so its events say nothing an agent can act on.
+# The helper switches over the CLI now and opens no such tab, so this is a guard
+# for any pane that still names itself the scratch one.
 HIDDEN_TABS = ("zellij-terminal-switch",)
 # A tab zellij named itself carries nothing that says what it is for, so the
 # pane's own title -- the command it was opened with -- is the evidence.
