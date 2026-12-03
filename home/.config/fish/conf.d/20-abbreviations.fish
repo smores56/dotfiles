@@ -15,6 +15,8 @@ abbr -a s 'sdlc tui'
 # keeps the command legible.
 abbr -a d dotfiles-sync
 abbr -a gw git worktree
+# r jumps to a personal checkout; /srv/git is <host>/<owner>/<repo>.
+abbr -a r 'find /srv/git -mindepth 3 -maxdepth 3 -type d 2>/dev/null | string replace -r "^/srv/git/" "" | fzf | read -l f; and cd /srv/git/$f'
 abbr -a sm ssh smortress -t fish
 abbr -a sn ssh root@smoresnet -t fish
 # fish's own clipboard functions: copy also sends OSC 52, so it works over SSH
@@ -25,4 +27,5 @@ abbr -a paste fish_clipboard_paste
 # Pickers. Cancelling fzf prints nothing, so read fails and nothing runs.
 abbr -a ef 'fd -t f | fzf | read f; and hx $f'
 abbr -a et 'rg -n . | fzf -d : --nth 3.. | string replace -r \'^([^:]+:\d+):.*\' \'$1\' | read f; and hx $f'
-abbr -a w 'git worktree list | string match -v \'*(bare)\' | fzf | string split -f1 \' \' | read f; and c $f'
+# Worktrees live under the git root's .worktrees; the root checkout is "root".
+abbr -a w 'set -l r (git rev-parse --path-format=absolute --git-common-dir 2>/dev/null | string replace -r "/\.git\$" ""); printf "%s\n" root (path basename $r/.worktrees/* 2>/dev/null) | fzf | read -l w; and c (test "$w" = root; and echo $r; or echo $r/.worktrees/$w)'

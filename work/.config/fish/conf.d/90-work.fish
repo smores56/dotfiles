@@ -26,8 +26,6 @@ test -d ~/.nvm; and set -gx NVM_DIR ~/.nvm
 status is-interactive; or return
 
 abbr -a a claude agents
-# Work checkouts are flat hand clones in ~/Blitzy, worktrees under .worktrees/.
-abbr -a r 'path dirname ~/Blitzy/*/.git ~/Blitzy/*/.worktrees/*/.git | fzf | read f; and c $f'
 
 # blitzy-dev ships its helpers (set-dev, rdb_dev, ddb, ...) as zsh functions
 # that export into the calling shell. Each gets a fish wrapper that runs it in

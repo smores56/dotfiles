@@ -584,6 +584,7 @@ pick_() {
     (cd "$3" && env -i HOME="$h" PATH="$base_path" TERM=xterm-256color "$h/.local/bin/fish" -i -c "
         function hx; echo OPEN \$argv; end
         function c; echo JUMP \$argv; end
+        function cd; echo JUMP \$argv; end
         $(printf '%s' "$exp" | sed "s/fzf/fzf --filter=$2/")" </dev/null) 2>"$BATS_TEST_TMPDIR/pick.err"
 }
 
@@ -636,8 +637,6 @@ have_pickers() {
     use_home work-home
     run --separate-stderr exp_ a
     assert_output 'claude agents'
-    run --separate-stderr exp_ r
-    assert_output 'path dirname ~/Blitzy/*/.git ~/Blitzy/*/.worktrees/*/.git | fzf | read f; and c $f'
     run --separate-stderr exp_ gc
     assert_output ""
     run --separate-stderr exp_ sm
