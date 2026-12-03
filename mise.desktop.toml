@@ -33,6 +33,8 @@
 "flatpak-user:com.valvesoftware.Steam" = { version = "latest", os = ["linux"] }
 "flatpak-user:com.bitwarden.desktop" = { version = "latest", os = ["linux"] }
 "flatpak-user:com.tutanota.Tutanota" = { version = "latest", os = ["linux"] }
+# Flathub's org.mozilla.Thunderbird is end-of-life-rebased to the ESR app id.
+"flatpak-user:org.mozilla.thunderbird_esr" = { version = "latest", os = ["linux"] }
 "flatpak-user:net.waterfox.waterfox" = { version = "latest", os = ["linux"] }
 # The nym VPN GUI only; its CLI needs sudo and no abbreviation drives it now.
 "flatpak-user:net.nymtech.NymVPN" = { version = "latest", os = ["linux"] }
