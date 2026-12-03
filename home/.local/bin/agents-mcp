@@ -117,6 +117,11 @@ def zellij_text(session, call, *args):
 
 def zellij_json_call(session, call, *args):
     text = zellij_text(session, call, *args)
+    if not text.strip():
+        # A reflow right after a close can return an empty reply before the log.
+        # The CLI path is the reference, so use it rather than failing the tool.
+        LOG.warning("empty socket reply for %s, using the CLI", args[0] if args else "list")
+        text = zellij(session, *args)
     try:
         return json.loads(text)
     except ValueError as exc:
