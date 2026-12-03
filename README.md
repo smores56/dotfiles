@@ -13,7 +13,7 @@ is the boundary between the two.
 | Machine | What it is | Environments |
 | --- | --- | --- |
 | `smortress` | Fedora CoreOS server | `identity` |
-| `smorespro` | Fedora bootc desktop (niri + Noctalia) | `desktop,identity` |
+| `smorespro` | Fedora bootc desktop (Umbriel + Noctalia) | `desktop,identity` |
 | `smoreswork` | macOS work laptop | `desktop,work` |
 
 ## Set up a machine

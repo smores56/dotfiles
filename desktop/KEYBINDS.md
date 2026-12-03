@@ -1,11 +1,11 @@
 # Keybinds
 
-One grammar for niri + Noctalia on Linux and AeroSpace on macOS. The configs
+One grammar for Umbriel + Noctalia on Linux and AeroSpace on macOS. The configs
 are the source of truth; this page is the contract they must keep.
 
 ## Modifier grammar
 
-| Symbol | Linux (niri) | macOS (AeroSpace) |
+| Symbol | Linux (Umbriel) | macOS (AeroSpace) |
 | --- | --- | --- |
 | **Nav** | `Mod` = Super | `Ctrl` |
 | **Act** | `Mod` = Super | `Cmd+Ctrl` |
@@ -47,17 +47,17 @@ window/column to that workspace and follows it.
 | width −/+ | `Mod+Minus` / `Mod+Equal` | `cmd-ctrl-minus` / `cmd-ctrl-equal` |
 | height −/+ | `Mod+Shift+Minus` / `Mod+Shift+Equal` | `cmd-ctrl-shift-minus` / `cmd-ctrl-shift-equal` |
 
-On niri the wheel follows the same grammar: `Mod+WheelUp/Down` focuses
+On Umbriel the wheel follows the same grammar: `Mod+WheelUp/Down` focuses
 `primary`/`secondary`, `Mod+Shift+WheelUp/Down` sends and follows,
-`Mod+WheelLeft/Right` focuses a column, and `Mod+Shift+WheelLeft/Right` moves
+`Mod+WheelLeft/Right` focuses a window, and `Mod+Shift+WheelLeft/Right` moves
 one.
 
 ## Windows, apps, shell
 
 | Action | Linux | macOS |
 | --- | --- | --- |
-| flat / tiles | `Mod+E` | `cmd-ctrl-e` |
-| stacked / accordion | `Mod+W` | `cmd-ctrl-w` |
+| tiles / flat | `Mod+E` | `cmd-ctrl-e` |
+| tabbed | `Mod+W` | `cmd-ctrl-w` |
 | toggle floating | `Mod+V` | `cmd-ctrl-v` |
 | maximize | `Mod+F` | `cmd-ctrl-f` |
 | native fullscreen | `Mod+Shift+F` | `cmd-ctrl-shift-f` |
@@ -71,6 +71,9 @@ one.
 | settings | `Mod+Comma` | `cmd-ctrl-comma` |
 | lock | `Mod+L` | `cmd-ctrl-l` |
 | session menu | `Mod+Escape` | — |
+
+`Mod+B` opens Waterfox from Flatpak; the image's fallback session opens the
+browser it installs.
 
 ## Terminal window
 
@@ -91,14 +94,13 @@ terminal" keeps working; only the bare shortcut summons the one window.
 ## Linux-only
 
 `Mod+Alt`: `V` clipboard history, `C` control center, `S` Orca, `O` overview,
-`P` power off monitors, `Slash` hotkey overlay, `Escape` keyboard inhibit,
-`Space` previous layout.
+`P` power off monitors, `Slash` hotkey cheatsheet, `Escape` keyboard inhibit.
 
-`Mod+Ctrl`: `R` previous width preset, `F` expand column, `C` center visible
-columns, `V` floating/tiling focus. Bare `Mod+R` is the next width preset,
-`Mod+M` maximize-to-edges, `Mod+C` center column, `Mod+BracketLeft/Right`
-consume/expel. `Ctrl+Alt+Delete` quits niri; `Print`, `Ctrl+Print` and
-`Alt+Print` take screenshots.
+`Mod+Ctrl`: `R` previous width preset, `F` expand column, `V` floating/tiling
+focus. Bare `Mod+R` is the next width preset, `Mod+M` maximize-to-edges, `Mod+C`
+center column, `Mod+BracketLeft/Right` consume/expel. `Ctrl+Alt+Delete` quits
+the session. Screenshots have no compositor bind: Umbriel exposes no screenshot
+action, so Noctalia's portal-backed commands or `grim` are the way.
 
 ## Deliberate exceptions
 
@@ -112,14 +114,21 @@ consume/expel. `Ctrl+Alt+Delete` quits niri; `Print`, `Ctrl+Print` and
   cycling. Mission Control's chords are disabled in `mise.work.toml`, so this
   is the deliberate cost of a Super-like primary modifier on macOS.
 - Screenshots, media, brightness and the app switcher are native on macOS.
+- Umbriel merges `[keybinds]` over its built-in set, so chords this grammar does
+  not name stay: `Mod+hjkl` focus/move, `Mod+1..9` and `Mod+Shift+1..9`
+  workspaces, `Mod+P` pinned, `Mod+Period` consume, `Mod+Shift+R` previous
+  width preset. They are extras, not part of the shared contract.
 
 ## Implementation notes
 
-- niri allows one action per bind, so send-and-follow is two ordered IPC calls
-  in a `spawn-sh`; AeroSpace uses `move-node-to-workspace --focus-follows-window …`.
-- The niri workspace names are pinned with `open-on-output` to the current
-  connectors (`DP-1` primary, `eDP-1` secondary). Update them if the monitor
-  moves to a different port.
+- Umbriel's `column-move-to-workspace` already follows the moved window, so a
+  send-and-follow is one action; AeroSpace uses
+  `move-node-to-workspace --focus-follows-window …`.
+- The workspace names are pinned with `[[workspace]] name = …` and
+  `output = …` to the current connectors (`DP-1` primary, `eDP-1` secondary).
+  Update them if the monitor moves to a different port.
 - `tests/statics/keybinds.bats` checks the invariants: named workspaces, no old
   `Mod+Ctrl` move layer, Shift only on movement/escalation keys, no bare
-  `ctrl+letter` on macOS, the shared action letters, and the `Cmd+Q` exception.
+  `ctrl+letter` on macOS, the shared action letters, the `Cmd+Q` exception, and
+  the absence of the three niri-only chords (screenshots, layout presets,
+  centre-visible-columns).
