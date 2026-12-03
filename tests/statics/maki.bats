@@ -8,3 +8,12 @@ load ../helpers
     run grep -rnE '^\s*export (NEURALWATT|TINYFISH)_API_KEY' "$dotfiles_root/home"
     assert_failure
 }
+
+@test "the work lane allows only Baseten models" {
+    local init="$dotfiles_root/work/.config/maki/init.lua"
+    run grep -c '"baseten/\*"' "$init"
+    assert_output 1
+    # Every quoted provider/model spec, the allowlist and default included.
+    run sh -c "grep -oE '\"[A-Za-z0-9_-]+/[^\"]*\"' '$init' | grep -v '^\"baseten/'"
+    assert_failure
+}
