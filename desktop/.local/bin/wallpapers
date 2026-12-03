@@ -220,7 +220,7 @@ apply() {
     # shape a wallpaper actually fills; fall back to the current mode for an
     # output that reports no logical size. Disabled outputs are not on screen.
     if ! printf '%s' "$outputs" | jq -r '
-        .ok[] | select(.enabled) |
+        .ok[] | select(.enabled != false) |
         (if .logical_size.width > 0 and .logical_size.height > 0
          then .logical_size else ([.modes[]? | select(.current)][0]) end) as $m |
         select($m != null) |

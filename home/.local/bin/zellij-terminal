@@ -49,21 +49,29 @@ case $platform in
 Linux)
     list_windows() {
         windows=$(umbriel windows --json) || return 1
+        # A scratchpad window reports no workspace; "-" keeps the empty field
+        # from collapsing under read's whitespace IFS and matches no real id.
         printf '%s\n' "$windows" |
             jq -r '.ok[] | select(.app_id == "dev.zellij.Zellij")
-                   | [.id, .workspace, .title] | @tsv'
+                   | [.id, (if .workspace == "" then "-" else .workspace end), .title] | @tsv'
     }
     # A named workspace is addressed by name, an unnamed one by its 1-based index
     # plus the output it sits on, so the row carries both and the connector.
     focused_workspace() {
         workspaces=$(umbriel workspaces --json) || return 1
-        printf '%s\n' "$workspaces" |
-            jq -r '.ok[] | select(.focused)
-                   | [.id, (if .named then .name else .index end), .output] | @tsv' |
-            head -1
+        rows=$(printf '%s\n' "$workspaces" | jq -r '.ok[] | select(.focused)
+                   | [.id, (if .named then .name else .index end), .output] | @tsv') || return 1
+        printf '%s\n' "$rows" | head -1
     }
+    # Umbriel's move acts on the focused window, so focus the named one first;
+    # the caller focuses it again after the move.
     move_window() {
-        umbriel msg window-move-to-workspace-silent "$2" --output "$3"
+        umbriel msg window-focus "$1" || return 1
+        if [ -n "${3:-}" ]; then
+            umbriel msg window-move-to-workspace-silent "$2" --output "$3"
+        else
+            umbriel msg window-move-to-workspace-silent "$2"
+        fi
     }
     focus_window() { umbriel msg window-focus "$1"; }
     close_window() { umbriel msg window-close "$1"; }

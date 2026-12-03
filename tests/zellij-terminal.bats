@@ -184,8 +184,23 @@ refute_log() { run grep -qF "$1" "$LOG"; assert_failure; }
     umbriel_workspace
     run "$helper" main
     assert_success
-    assert_log 'umbriel msg window-move-to-workspace-silent primary --output DP-1'
     assert_log 'umbriel msg window-focus win-3'
+    assert_log 'umbriel msg window-move-to-workspace-silent primary --output DP-1'
+    # The move acts on the focused window, so the focus has to come first.
+    focus_line=$(grep -nxF 'umbriel msg window-focus win-3' "$LOG" | head -1 | cut -d: -f1)
+    move_line=$(grep -nxF 'umbriel msg window-move-to-workspace-silent primary --output DP-1' "$LOG" | cut -d: -f1)
+    assert [ "$focus_line" -lt "$move_line" ]
+}
+
+# A scratchpad window reports no workspace, so it is never mistaken for one
+# already on the focused workspace: it is pulled onto it.
+@test "a scratchpad window is pulled onto the focused workspace" {
+    windows "$(window win-5 '' 'main | maki')" > "$FAKE_WINDOWS"
+    umbriel_workspace
+    run "$helper" main
+    assert_success
+    assert_log 'umbriel msg window-focus win-5'
+    assert_log 'umbriel msg window-move-to-workspace-silent primary --output DP-1'
 }
 
 # An unnamed workspace has no name to select it by: the index and the output it

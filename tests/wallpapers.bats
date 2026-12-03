@@ -84,6 +84,10 @@ if [ "${FAKE_UMBRIEL_ROTATED:-}" = 1 ]; then
     # it fills is 1440x3440, so only the logical size buckets it as Standard.
     edp='{"name":"eDP-1","enabled":true,"powered":true,"focused":false,"logical_size":{"width":1920,"height":1080},"usable_area":{"x":0,"y":0,"width":1920,"height":1080},"modes":[{"width":1920,"height":1080,"refresh_mhz":59940,"preferred":true,"current":true}]}'
     dp='{"name":"DP-1","enabled":true,"powered":true,"focused":true,"logical_size":{"width":1440,"height":3440},"usable_area":{"x":0,"y":0,"width":1440,"height":3440},"modes":[{"width":3440,"height":1440,"refresh_mhz":100000,"preferred":true,"current":true}]}'
+elif [ "${FAKE_UMBRIEL_DISABLED:-}" = 1 ]; then
+    # A disabled output is not on screen and must get no wallpaper.
+    edp='{"name":"eDP-1","enabled":true,"powered":true,"focused":false,"logical_size":{"width":1920,"height":1080},"usable_area":{"x":0,"y":0,"width":1920,"height":1080},"modes":[{"width":1920,"height":1080,"refresh_mhz":59940,"preferred":true,"current":true}]}'
+    dp='{"name":"DP-1","enabled":false,"powered":false,"focused":false,"logical_size":{"width":0,"height":0},"usable_area":{"x":0,"y":0,"width":0,"height":0},"modes":[{"width":3440,"height":1440,"refresh_mhz":100000,"preferred":true,"current":true}]}'
 elif [ "${FAKE_UMBRIEL_NO_LOGICAL:-}" = 1 ]; then
     # No logical size: only the mode marked current can bucket this display.
     edp='{"name":"eDP-1","enabled":true,"powered":true,"focused":false,"logical_size":{"width":0,"height":0},"usable_area":{"x":0,"y":0,"width":0,"height":0},"modes":[{"width":1920,"height":1080,"refresh_mhz":59940,"preferred":true,"current":true}]}'
@@ -116,6 +120,7 @@ wallpapers() {
         FAKE_LSF_NESTED="${FAKE_LSF_NESTED:-}" \
         FAKE_UMBRIEL_FAIL="${FAKE_UMBRIEL_FAIL:-}" \
         FAKE_UMBRIEL_ROTATED="${FAKE_UMBRIEL_ROTATED:-}" \
+        FAKE_UMBRIEL_DISABLED="${FAKE_UMBRIEL_DISABLED:-}" \
         FAKE_UMBRIEL_NO_LOGICAL="${FAKE_UMBRIEL_NO_LOGICAL:-}" \
         FAKE_TS_FAIL="${FAKE_TS_FAIL:-}" FAKE_TS_NONAME="${FAKE_TS_NONAME:-}" \
         NOCTALIA_STATE="$state" \
@@ -232,8 +237,21 @@ have_jq() { PATH="$bin:/usr/bin:/bin" command -v jq >/dev/null 2>&1; }
     FAKE_UMBRIEL_ROTATED=1
     run wallpapers sync
     assert_success
+    # The mode is still 3440x1440; only the post-transform size buckets it
+    # Standard, so this pins the number the branch chose.
+    assert_output --partial 'DP-1 1440x3440 -> Standard'
     run cat "$state/set-DP-1"
     assert_output --partial /a.jpg
+}
+
+# A disabled output is not part of the desktop and must not be set.
+@test "a disabled output gets no wallpaper" {
+    have_jq || skip "jq is not installed"
+    FAKE_UMBRIEL_DISABLED=1
+    run wallpapers sync
+    assert_success
+    run test -e "$state/set-DP-1"
+    assert_failure
 }
 
 # An output that reports no logical size still has a current mode to bucket on.
