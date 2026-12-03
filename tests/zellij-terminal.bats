@@ -39,6 +39,9 @@ printf 'zellij env %s %s\n' "${ZELLIJ_SESSION_NAME:-unset}" "${ZELLIJ_PANE_ID:-u
 case " $* " in
     *" list-sessions "*) [ -n "${FAKE_SESSIONS:-}" ] && cat "$FAKE_SESSIONS" ;;
     *" list-panes "*) printf 'terminal_0  terminal  zsh\n' ;;
+    *" list-clients "*)
+        printf 'CLIENT_ID ZELLIJ_PANE_ID RUNNING_COMMAND\n1 terminal_0 zsh\n'
+        ;;
     *" new-pane "*)
         [ -n "${FAKE_SWITCH_WINDOWS:-}" ] && [ -s "$FAKE_SWITCH_WINDOWS" ] \
             && cp "$FAKE_SWITCH_WINDOWS" "$FAKE_WINDOWS"
