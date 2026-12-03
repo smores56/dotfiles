@@ -212,18 +212,21 @@ apply() {
     classify_cache "$dest" "$work" || return 1
     # Outside a session (greetd, SSH) there is nothing to set: skip without
     # failing, so the oneshot never parks in a restart loop before login.
-    if ! outputs=$(niri msg --json outputs); then
-        log "niri msg failed (no session?); skipping"
+    if ! outputs=$(umbriel outputs --json); then
+        log "umbriel outputs failed (no session?); skipping"
         return 0
     fi
-    # logical is post-transform, so a rotated display is bucketed by the shape a
-    # wallpaper actually fills; fall back to the mode for older niri IPC.
+    # logical_size is post-transform, so a rotated display is bucketed by the
+    # shape a wallpaper actually fills; fall back to the current mode for an
+    # output that reports no logical size. Disabled outputs are not on screen.
     if ! printf '%s' "$outputs" | jq -r '
-        to_entries[] | select(.value.current_mode != null) |
-        (.value.logical // .value.modes[.value.current_mode]) as $m |
-        "\(.key)\t\($m.width)\t\($m.height)"
+        .ok[] | select(.enabled) |
+        (if .logical_size.width > 0 and .logical_size.height > 0
+         then .logical_size else ([.modes[]? | select(.current)][0]) end) as $m |
+        select($m != null) |
+        "\(.name)\t\($m.width)\t\($m.height)"
     ' >"$work/displays"; then
-        log "could not parse niri outputs; skipping"
+        log "could not parse umbriel outputs; skipping"
         return 0
     fi
     if [ ! -s "$work/displays" ]; then
