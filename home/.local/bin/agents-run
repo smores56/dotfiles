@@ -185,6 +185,8 @@ def cmd_start(args):
         fail("worktree %s already belongs to live task %s/%s" % (worktree, owner[0], owner[1]))
 
     task_dir = os.path.join(root, run, "tasks", task)
+    if os.path.exists(os.path.join(task_dir, "task.toml")):
+        fail("task %s/%s already exists; an attempt needs its own --task id" % (run, task))
     os.makedirs(os.path.join(task_dir, "inbox"), exist_ok=True)
     plan = os.path.join(root, run, "plan.md")
     if not os.path.exists(plan):

@@ -88,6 +88,25 @@ start() {
     assert_output --partial "worktree"
 }
 
+@test "start refuses to reuse a task id in a run" {
+    # The id names the attempt: overwriting task.toml, brief.md and status would
+    # erase the blocked or failed attempt whose answer the new one carries.
+    start 'Edit README.md only.' --run run1 --task thing --repo "$repo" \
+        --worktree "$worktree" --gate 'true' --goal 'make the thing'
+    assert_success
+
+    second="$repo/.worktrees/other"
+    git -C "$repo" worktree add -q "$second" -b other
+    second=$(CDPATH='' cd -- "$second" && pwd -P)
+    start 'The answer is 42.' --run run1 --task thing --repo "$repo" \
+        --worktree "$second" --gate 'true' --goal 'the same thing, answered'
+    assert_failure
+    assert_output --partial "already exists"
+
+    run grep -q 'Edit README.md only.' "$run_dir/tasks/thing/brief.md"
+    assert_success
+}
+
 @test "start refuses a worktree that is not a git work tree" {
     plain="$BATS_TEST_TMPDIR/plain"
     mkdir -p "$plain"
