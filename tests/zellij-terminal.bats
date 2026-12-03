@@ -247,3 +247,15 @@ EOF
     assert_log 'niri msg action close-window --id 3'
     refute_log 'move-window-to-workspace'
 }
+
+@test "the current zellij: <session> window title is recognised" {
+    cat > "$FAKE_WINDOWS" <<'EOF'
+[{"id":3,"app_id":"dev.zellij.Zellij","workspace_id":1,"title":"zellij: main"},
+ {"id":7,"app_id":"dev.zellij.Zellij","workspace_id":1,"title":"zellij: agents"}]
+EOF
+    niri_workspace
+    run "$helper" main
+    assert_success
+    assert_log 'niri msg action focus-window --id 3'
+    assert_log 'niri msg action close-window --id 7'
+}

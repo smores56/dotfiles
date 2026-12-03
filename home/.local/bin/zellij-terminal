@@ -31,6 +31,8 @@ fi
 
 session_of() {
     case $1 in
+    'zellij: main' | 'zellij: main '*) printf main ;;
+    'zellij: agents' | 'zellij: agents '*) printf agents ;;
     main | 'main |'*) printf main ;;
     agents | 'agents |'*) printf agents ;;
     *) printf '' ;;
