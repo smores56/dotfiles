@@ -7,9 +7,9 @@ request id, so a caller sends one action and reads until that unblock. A frame
 is a 4-byte little-endian length plus a protobuf message
 (`zellij-utils/src/ipc.rs`).
 
-Pinned to one Zellij build. A contract bump renames the socket directory
-(`contract_version_N`), which raises `Unavailable` instead of sending an action
-the server would misread.
+Pinned to one Zellij build, the same commit the binaries are built from. A
+contract bump renames the socket directory (`contract_version_N`), which raises
+`Unavailable` instead of sending an action the server would misread.
 """
 
 import glob
@@ -17,6 +17,7 @@ import os
 import socket
 import sqlite3
 import struct
+import tempfile
 
 PIN = "793aa6145de71ea46a4ce2b5344a065ae29cb1b0"
 CONTRACT_VERSION = 1
@@ -39,6 +40,7 @@ class ServerError(Exception):
 
 
 def _varint(value):
+    value &= 0xFFFFFFFFFFFFFFFF
     out = bytearray()
     while True:
         byte = value & 0x7F
@@ -86,6 +88,8 @@ def _fields(buf):
             value, pos = _read_varint(buf, pos)
         elif wire == 2:
             size, pos = _read_varint(buf, pos)
+            if pos + size > len(buf):
+                raise ServerError("truncated protobuf field %d" % field)
             value, pos = buf[pos:pos + size], pos + size
         elif wire == 1:
             value, pos = buf[pos:pos + 8], pos + 8
@@ -102,48 +106,59 @@ def _cache_roots():
                  os.path.join(os.path.expanduser("~"), ".cache")):
         if base:
             roots.append(os.path.join(base, "zellij"))
+    # ProjectDirs names the macOS cache directory after the bundle.
     roots += glob.glob(os.path.join(os.path.expanduser("~"), "Library", "Caches", "*zellij*"))
     return roots
 
 
 def _session_id(session):
+    """The socket file name for a session: its id, or the name before ids."""
     contract = "contract_version_%d" % CONTRACT_VERSION
     candidates = []
     for root in _cache_roots():
         candidates.append(os.path.join(root, contract, "session_index.sqlite"))
-        candidates += sorted(glob.glob(os.path.join(root, "**", "session_index.sqlite"), recursive=True))
+        # Overriding ZELLIJ_SOCKET_DIR hashes the index file name.
+        candidates += sorted(glob.glob(os.path.join(root, "**", "session_index*.sqlite"),
+                                       recursive=True))
     seen = set()
     for path in candidates:
         if path in seen or not os.path.isfile(path):
             continue
         seen.add(path)
-        db = sqlite3.connect("file:%s?mode=ro" % path, uri=True)
+        try:
+            db = sqlite3.connect("file:%s?mode=ro" % path, uri=True, timeout=1)
+        except sqlite3.Error:
+            continue
         try:
             row = db.execute("select id from sessions where name = ?", (session,)).fetchone()
         except sqlite3.Error:
             continue
         finally:
             db.close()
-        if row and row[0]:
-            return row[0]
-    raise Unavailable("no socket index entry for session %r" % session)
+        if row:
+            return row[0] or session
+    return session
 
 
 def _socket_dir():
     contract = "contract_version_%d" % CONTRACT_VERSION
+    temp = os.environ.get("TMPDIR") or tempfile.gettempdir()
     bases = []
     if os.environ.get("ZELLIJ_SOCKET_DIR"):
         bases.append(os.environ["ZELLIJ_SOCKET_DIR"])
     if os.environ.get("XDG_RUNTIME_DIR"):
         bases.append(os.path.join(os.environ["XDG_RUNTIME_DIR"], "zellij"))
-    if os.environ.get("TMPDIR"):
-        bases.append(os.path.join(os.environ["TMPDIR"], "zellij"))
+    # The fallback when ProjectDirs has no runtime dir, which is always on macOS.
+    if hasattr(os, "getuid"):
+        bases.append(os.path.join(temp, "zellij-%d" % os.getuid()))
+    bases.append(os.path.join(temp, "zellij"))
     bases.append("/tmp/zellij")
     for base in bases:
         path = os.path.join(base, contract)
         if os.path.isdir(path):
             return path
-    raise Unavailable("no %s socket directory under %s" % (contract, ", ".join(bases)))
+    raise Unavailable("no %s socket directory under %s; this client is pinned to zellij-%s"
+                      % (contract, ", ".join(bases), PIN[:7]))
 
 
 _PATHS = {}
@@ -191,7 +206,8 @@ def _exit_code(message):
 
 
 def _drain(sock):
-    out, err, code = [], [], None
+    """The CLI's own reply loop: the last frame that sets a status wins."""
+    out, err, code, seen = [], [], 0, False
     while True:
         try:
             size = struct.unpack("<I", _recv_exact(sock, 4))[0]
@@ -199,14 +215,19 @@ def _drain(sock):
                 raise ServerError("refusing a %d-byte frame" % size)
             body = _recv_exact(sock, size)
         except EOFError:
-            raise ServerError("the server closed the connection: %s" % "".join(err).strip())
+            if seen:
+                return "".join(out), "".join(err), code
+            raise ServerError("the server closed the connection without a reply")
+        seen = True
         for field, _, value in _fields(body):
             if field == _UNBLOCK:
-                return "".join(out), "".join(err), code if code is not None else 0
+                return "".join(out), "".join(err), code
             if field == _LOG:
                 out += _lines(value)
+                code = 0
             elif field == _LOG_ERROR:
                 err += _lines(value)
+                code = 2
             elif field == _EXIT:
                 code = _exit_code(value)
 
@@ -227,6 +248,8 @@ def run(session, action, timeout=DEFAULT_TIMEOUT):
         return _drain(sock)
     except socket.timeout:
         raise ServerError("zellij timed out after %ss: session %r" % (timeout, session))
+    except OSError as exc:
+        raise ServerError("zellij connection failed: %s" % exc)
     finally:
         sock.close()
 

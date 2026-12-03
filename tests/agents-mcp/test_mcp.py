@@ -216,7 +216,7 @@ def http_unit(root, workroot, env):
 
 
 def socket_unit(env):
-    """pane_list over a fake server socket, then the CLI fallback."""
+    """pane_list over a fake server socket, its error path, and the CLI fallback."""
     import sqlite3
     import struct
     import threading
@@ -230,71 +230,93 @@ def socket_unit(env):
                 return value
         return None
 
-    def serve(server, seen, lines):
+    def serve(server, seen, reply):
         conn, _ = server.accept()
         with conn:
             size = struct.unpack("<I", recv_exact(conn, 4))[0]
             seen.append(recv_exact(conn, size))
-            reply = zellij_rpc._blob(5, zellij_rpc._blob(1, json.dumps(lines)))
-            reply += zellij_rpc._blob(2, b"")
             conn.sendall(struct.pack("<I", len(reply)) + reply)
 
+    def start(sockdir, reply):
+        seen = []
+        server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        path = os.path.join(sockdir, ident)
+        if os.path.exists(path):
+            os.unlink(path)
+        server.bind(path)
+        server.listen(1)
+        thread = threading.Thread(target=serve, args=(server, seen, reply), daemon=True)
+        thread.start()
+        return server, thread, seen
+
+    def session(parent):
+        client = Client(parent)
+        client.request("initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "test", "version": "0"}})
+        client.notify("notifications/initialized")
+        return client
+
     tmp = tempfile.mkdtemp(prefix="zellij-socket.")
-    sockroot = os.path.join(tmp, "runtime")
-    cacherroot = os.path.join(tmp, "cache")
-    sockdir = os.path.join(sockroot, "zellij", "contract_version_1")
-    cachedir = os.path.join(cacherroot, "zellij", "contract_version_1")
-    os.makedirs(sockdir)
-    os.makedirs(cachedir)
-    ident = "deadbeefcafe"
-    db = sqlite3.connect(os.path.join(cachedir, "session_index.sqlite"))
-    db.execute("create table sessions (name text primary key, id text)")
-    db.execute("insert into sessions values ('main', ?)", (ident,))
-    db.commit()
-    db.close()
-
-    panes = [{"id": 99, "tab_id": 0, "tab_name": "socket", "title": "from the socket",
-              "pane_command": "socket-cmd", "is_plugin": False, "is_floating": False,
-              "is_suppressed": False, "exited": False, "exit_status": None,
-              "attention": {"status": "Idle", "source": None, "text": "", "seen": True, "detail": {"kind": None}},
-              "command_state": {"phase": "Running", "cwd": {"path": "/socket", "source": "Osc7"}}}]
-    seen = []
-    server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    server.bind(os.path.join(sockdir, ident))
-    server.listen(1)
-    thread = threading.Thread(target=serve, args=(server, seen, panes), daemon=True)
-    thread.start()
-
-    ipc = dict(env)
-    ipc.update({"AGENTS_ZELLIJ_BACKEND": "ipc", "ZELLIJ_SOCKET_DIR": os.path.join(sockroot, "zellij"),
-                "XDG_CACHE_HOME": cacherroot})
-    client = Client(ipc)
     try:
-        client.request("initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "test", "version": "0"}})
-        client.notify("notifications/initialized")
-        _, rows = client.call("pane_list", {})
-        expect([row["title"] for row in rows["panes"]] == ["from the socket"], rows)
-        thread.join(timeout=5)
-        expect(seen, "the socket was never used")
-        action = field_bytes(field_bytes(seen[0], 9), 1)
-        expect(action is not None and any(field == 98 for field, _, _ in zellij_rpc._fields(action)),
-               "the request was not Action.list_panes")
-    finally:
-        client.close()
-        server.close()
+        sockroot = os.path.join(tmp, "runtime")
+        cacherroot = os.path.join(tmp, "cache")
+        sockdir = os.path.join(sockroot, "zellij", "contract_version_1")
+        cachedir = os.path.join(cacherroot, "zellij", "contract_version_1")
+        os.makedirs(sockdir)
+        os.makedirs(cachedir)
+        ident = "deadbeefcafe"
+        # An overridden ZELLIJ_SOCKET_DIR hashes the index file name.
+        db = sqlite3.connect(os.path.join(cachedir, "session_index-deadbeef1234.sqlite"))
+        db.execute("create table sessions (name text primary key, id text)")
+        db.execute("insert into sessions values ('main', ?)", (ident,))
+        db.commit()
+        db.close()
 
-    # No socket for the session: the same tool must fall back to the CLI.
-    fallback = dict(env)
-    fallback.update({"AGENTS_ZELLIJ_BACKEND": "ipc", "ZELLIJ_SOCKET_DIR": os.path.join(tmp, "empty"),
-                     "XDG_CACHE_HOME": cacherroot})
-    client = Client(fallback)
-    try:
-        client.request("initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "test", "version": "0"}})
-        client.notify("notifications/initialized")
-        _, rows = client.call("pane_list", {})
-        expect("maki" in [row["title"] for row in rows["panes"]], rows)
+        ipc = dict(env)
+        ipc.update({"AGENTS_ZELLIJ_BACKEND": "ipc", "ZELLIJ_SOCKET_DIR": os.path.join(sockroot, "zellij"),
+                    "XDG_CACHE_HOME": cacherroot})
+
+        panes = [{"id": 99, "tab_id": 0, "tab_name": "socket", "title": "from the socket",
+                  "pane_command": "socket-cmd", "is_plugin": False, "is_floating": False,
+                  "is_suppressed": False, "exited": False, "exit_status": None,
+                  "attention": {"status": "Idle", "source": None, "text": "", "seen": True,
+                                "detail": {"kind": None}},
+                  "command_state": {"phase": "Running", "cwd": {"path": "/socket", "source": "Osc7"}}}]
+        reply = zellij_rpc._blob(5, zellij_rpc._blob(1, json.dumps(panes))) + zellij_rpc._blob(2, b"")
+        server, thread, seen = start(sockdir, reply)
+        client = session(ipc)
+        try:
+            _, rows = client.call("pane_list", {})
+            expect([row["title"] for row in rows["panes"]] == ["from the socket"], rows)
+            thread.join(timeout=5)
+            expect(seen, "the socket was never used")
+            action = field_bytes(field_bytes(seen[0], 9), 1)
+            expect(action is not None and any(field == 98 for field, _, _ in zellij_rpc._fields(action)),
+                   "the request was not Action.list_panes")
+        finally:
+            client.close()
+            server.close()
+
+        # A LogError reply is a failure with the server's own text, not "invalid JSON".
+        error = zellij_rpc._blob(6, zellij_rpc._blob(1, "Timeout listing panes")) + zellij_rpc._blob(2, b"")
+        server, thread, _ = start(sockdir, error)
+        client = session(ipc)
+        try:
+            result, text = client.call("pane_list", {})
+            expect(result.get("isError") and "Timeout listing panes" in text, text)
+        finally:
+            client.close()
+            server.close()
+
+        # No socket for the session: the same tool must fall back to the CLI.
+        fallback = dict(ipc)
+        fallback["ZELLIJ_SOCKET_DIR"] = os.path.join(tmp, "empty")
+        client = session(fallback)
+        try:
+            _, rows = client.call("pane_list", {})
+            expect("maki" in [row["title"] for row in rows["panes"]], rows)
+        finally:
+            client.close()
     finally:
-        client.close()
         shutil.rmtree(tmp, ignore_errors=True)
 
 
@@ -317,6 +339,8 @@ def unit():
     env = dict(os.environ)
     env["PATH"] = FAKE + os.pathsep + env.get("PATH", "")
     env["FIX"] = root
+    # The fixtures stand in for the CLI; the socket path has its own test.
+    env["AGENTS_ZELLIJ_BACKEND"] = "cli"
     env["AGENTS_SESSION"] = "main"
     state = tempfile.mkdtemp(prefix="agents-state.")
     env["XDG_STATE_HOME"] = state

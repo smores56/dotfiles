@@ -36,7 +36,7 @@ except ImportError:  # a lone script copy still works on the CLI backend
     zellij_rpc = None
 
 LOG = logging.getLogger("agents-mcp")
-ZELLIJ_BACKEND = os.environ.get("AGENTS_ZELLIJ_BACKEND", "cli")
+ZELLIJ_BACKEND = os.environ.get("AGENTS_ZELLIJ_BACKEND", "ipc")
 IPC_WARNED = False
 SERVER_NAME = "agents-mcp"
 SERVER_VERSION = "0.1.0"
