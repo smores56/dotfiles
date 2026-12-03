@@ -15,12 +15,14 @@ setup() {
     export FAKE_WORKSPACES=$BATS_TEST_TMPDIR/workspaces.json
     export FAKE_WINDOWS_AFTER=$BATS_TEST_TMPDIR/after.json
     export FAKE_SESSIONS=$BATS_TEST_TMPDIR/sessions
+    export FAKE_SWITCH_WINDOWS=$BATS_TEST_TMPDIR/switch.json
     export FAKE_AERO_WINDOWS=$BATS_TEST_TMPDIR/aero-windows
     export FAKE_AERO_FOCUSED=$BATS_TEST_TMPDIR/aero-focused
     printf '[]\n' > "$FAKE_WINDOWS"
     printf '[]\n' > "$FAKE_WORKSPACES"
     : > "$FAKE_WINDOWS_AFTER"
     : > "$FAKE_SESSIONS"
+    : > "$FAKE_SWITCH_WINDOWS"
     : > "$FAKE_AERO_WINDOWS"
     : > "$FAKE_AERO_FOCUSED"
 
@@ -32,6 +34,11 @@ printf '\n' >> "$LOG"
 case " $* " in
     *" list-sessions "*) [ -n "${FAKE_SESSIONS:-}" ] && cat "$FAKE_SESSIONS" ;;
     *" list-panes "*) printf 'terminal_0  terminal  zsh\n' ;;
+    *" new-tab "*)
+        [ -n "${FAKE_SWITCH_WINDOWS:-}" ] && [ -s "$FAKE_SWITCH_WINDOWS" ] \
+            && cp "$FAKE_SWITCH_WINDOWS" "$FAKE_WINDOWS"
+        printf '1\n'
+        ;;
     *" terminal "*)
         [ -n "${FAKE_SPAWN_DELAY:-}" ] && sleep "$FAKE_SPAWN_DELAY"
         [ -n "${FAKE_WINDOWS_AFTER:-}" ] && cp "$FAKE_WINDOWS_AFTER" "$FAKE_WINDOWS"
@@ -258,4 +265,21 @@ EOF
     assert_success
     assert_log 'niri msg action focus-window --id 3'
     assert_log 'niri msg action close-window --id 7'
+}
+
+@test "a wrong-session window switches from a hidden tab" {
+    cat > "$FAKE_WINDOWS" <<'EOF'
+[{"id":3,"app_id":"dev.zellij.Zellij","workspace_id":1,"title":"main | maki"}]
+EOF
+    cat > "$FAKE_SWITCH_WINDOWS" <<'EOF'
+[{"id":3,"app_id":"dev.zellij.Zellij","workspace_id":1,"title":"agents | zsh"}]
+EOF
+    niri_workspace
+    run "$helper" agents
+    assert_success
+    run grep -qF 'action new-tab --no-focus' "$LOG"
+    assert_success
+    assert_log 'zellij --session main action close-tab-by-id 1'
+    refute_log 'zellij terminal'
+    assert_log 'niri msg action focus-window --id 3'
 }
