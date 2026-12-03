@@ -69,6 +69,7 @@ FAKE
 {"event":"tab_created","tab":{"tab_id":9,"name":"zellij-terminal-switch"}}
 {"event":"pane_opened","pane":{"id":12,"tab_id":9,"title":"zellij-terminal-switch"}}
 {"event":"tab_closed","tab":{"tab_id":9,"name":"zellij-terminal-switch"}}
+{"event":"pane_closed","pane":{"id":12,"tab_id":9}}
 {"event":"pane_opened","pane":{"id":14,"tab_id":2,"title":"zellij-terminal-switch"}}
 {"event":"pane_opened","pane":{"id":15,"tab_id":2,"title":"/usr/bin/zellij action switch-session main"}}
 {"event":"pane_opened","pane":{"id":13,"tab_id":2,"title":"worker"}}
@@ -83,6 +84,40 @@ EVENTS
     # A floating scratch pane lives in the tab it switches away from: the pane
     # events are noise, but the tab and its later events are not.
     refute_output --partial "terminal_14"
+    # The close arrives after tab_closed, so the tab id is no longer the
+    # evidence: the pane the open was dropped for is.
+    refute_output --partial "terminal_12"
     refute_output --partial "terminal_15"
     refute_output --partial "tab 2"
+}
+
+@test "a scratch pane's close is silent even without its tab" {
+    # zellij-terminal now switches from a floating pane inside the current tab
+    # (--close-on-exit, 1%x1%), so the pane's own id is the only identity the
+    # open and the close share.
+    fake=$BATS_TEST_TMPDIR/bin
+    mkdir -p "$fake"
+    cat >"$fake/zellij" <<'FAKE'
+#!/bin/sh
+case "$*" in
+    *" events "*)
+        cat "$FAKE_EVENTS"
+        ;;
+    *list-panes*)
+        printf '[]\n'
+        ;;
+esac
+FAKE
+    chmod +x "$fake/zellij"
+    cat >"$BATS_TEST_TMPDIR/events" <<'EVENTS'
+{"event":"pane_opened","pane":{"id":20,"tab_id":2,"title":"zellij-terminal-switch"}}
+{"event":"pane_closed","pane":{"id":20,"tab_id":2}}
+{"event":"pane_closed","pane":{"id":21,"tab_id":2,"title":"worker"}}
+EVENTS
+
+    FAKE_EVENTS="$BATS_TEST_TMPDIR/events" PATH="$fake:$PATH" \
+        run "$dotfiles_root/home/.local/bin/agents-watch" --stream --no-summary
+    assert_success
+    refute_output --partial "terminal_20"
+    assert_output --partial "terminal_21"
 }

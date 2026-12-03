@@ -153,16 +153,25 @@ def scratch_pane(event):
     return title in HIDDEN_TABS or ("zellij" in title and SCRATCH_COMMAND in title)
 
 
-def hidden(event, hidden_tabs):
+def hidden(event, hidden_tabs, hidden_panes):
     """Is this event the scratch tab, or a pane inside one?
 
     The tab ids are learned from the tab_created that named the tab, because a
     pane event carries only its tab_id.
     """
     key = tab_key(event)
+    ident = pane_id(event)
+    ident = None if ident is None else bare(ident)
+    # The pane is the identity the open and the close share: the scratch pane
+    # lives in the tab it switches away from, so the tab cannot be the key, and
+    # the close carries no title. Its id is learned at the open.
+    if ident is not None and ident in hidden_panes:
+        if event.get("event") == "pane_closed":
+            hidden_panes.discard(ident)
+        return True
     if scratch_pane(event):
-        # A floating scratch pane lives in the tab it switches away from, so
-        # hiding that tab would hide the real workspace with it.
+        if ident is not None:
+            hidden_panes.add(ident)
         return True
     if tab_name(event) in HIDDEN_TABS:
         if key is not None:
@@ -228,7 +237,7 @@ def attention_summary(session):
     return line
 
 
-def wants(event, want, ignore, hidden_tabs):
+def wants(event, want, ignore, hidden_tabs, hidden_panes):
     if not isinstance(event, dict):
         return False
     if event.get("event") not in want:
@@ -236,7 +245,7 @@ def wants(event, want, ignore, hidden_tabs):
     return (
         not is_plugin_event(event)
         and not ignored(event, ignore)
-        and not hidden(event, hidden_tabs)
+        and not hidden(event, hidden_tabs, hidden_panes)
     )
 
 
@@ -269,7 +278,7 @@ def decode(line, source):
     return payload, None
 
 
-def drain(unit, cursor, want, ignore, hidden_tabs, limit=4):
+def drain(unit, cursor, want, ignore, hidden_tabs, hidden_panes, limit=4):
     """Collect the siblings a burst wrote just after the first hit."""
     result = journal("agents-events@%s.service" % unit, "--after-cursor", cursor, "-n", "20", timeout=10)
     if result is None or result.returncode != 0:
@@ -282,7 +291,7 @@ def drain(unit, cursor, want, ignore, hidden_tabs, limit=4):
         event, saved = decoded
         if saved:
             write_cursor(unit, saved)
-        if wants(event, want, ignore, hidden_tabs):
+        if wants(event, want, ignore, hidden_tabs, hidden_panes):
             found.append(describe(event))
             if len(found) >= limit:
                 break
@@ -301,6 +310,7 @@ def follow(source, unit, session, cursor, want, ignore, summary, timeout, stream
         timer.start()
     matched = None
     hidden_tabs = set()
+    hidden_panes = set()
     try:
         for line in proc.stdout:
             decoded = decode(line, source)
@@ -309,7 +319,7 @@ def follow(source, unit, session, cursor, want, ignore, summary, timeout, stream
             event, saved = decoded
             if saved:
                 write_cursor(unit, saved)
-            if not wants(event, want, ignore, hidden_tabs):
+            if not wants(event, want, ignore, hidden_tabs, hidden_panes):
                 continue
             if stream:
                 print(describe(event), flush=True)
@@ -330,7 +340,7 @@ def follow(source, unit, session, cursor, want, ignore, summary, timeout, stream
     if source == "journal":
         time.sleep(0.2)
         matched = [matched] + drain(
-            unit, read_cursor(unit) or cursor, want, ignore, hidden_tabs
+            unit, read_cursor(unit) or cursor, want, ignore, hidden_tabs, hidden_panes
         )
     print("\n".join(matched) if isinstance(matched, list) else matched)
     if summary:
