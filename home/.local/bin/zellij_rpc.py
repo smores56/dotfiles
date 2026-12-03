@@ -28,7 +28,13 @@ MAX_FRAME = 64 * 1024 * 1024
 # log_error}, and the Action variants this module sends.
 _ACTION = 9
 _UNBLOCK, _EXIT, _LOG, _LOG_ERROR = 2, 3, 5, 6
-_DUMP_SCREEN, _LIST_CLIENTS, _LIST_PANES, _LIST_TABS = 15, 86, 98, 104
+(_DUMP_SCREEN, _NEW_FLOATING_PANE, _NEW_TILED_PANE, _NEW_STACKED_PANE, _NEW_TAB,
+ _GO_TO_TAB_NAME, _LIST_CLIENTS, _STACK_PANES, _LIST_PANES, _GO_TO_TAB_BY_ID,
+ _CLOSE_TAB_BY_ID, _LIST_TABS, _CLOSE_PANE, _RENAME_PANE, _FOCUS_PANE,
+ _TILED_SWAP, _TILED_SWAP_BY_TAB) = (15, 33, 34, 36, 42, 48, 86, 88, 98, 101,
+                                    102, 104, 125, 126, 135, 152, 154)
+
+_DIRECTIONS = {"left": 1, "right": 2, "up": 3, "down": 4}
 
 
 class Unavailable(Exception):
@@ -206,8 +212,11 @@ def _exit_code(message):
 
 
 def _drain(sock):
-    """The CLI's own reply loop: the last frame that sets a status wins."""
-    out, err, code, seen = [], [], 0, False
+    """The CLI's own reply loop: the first frame with a status ends the wait.
+
+    `new-tab` with a command reports its tab id and then its pane id, and the
+    CLI prints only the first, so a second log line here would be a diff.
+    """
     while True:
         try:
             size = struct.unpack("<I", _recv_exact(sock, 4))[0]
@@ -215,26 +224,31 @@ def _drain(sock):
                 raise ServerError("refusing a %d-byte frame" % size)
             body = _recv_exact(sock, size)
         except EOFError:
-            if seen:
-                return "".join(out), "".join(err), code
             raise ServerError("the server closed the connection without a reply")
-        seen = True
         for field, _, value in _fields(body):
-            if field == _UNBLOCK:
-                return "".join(out), "".join(err), code
             if field == _LOG:
-                out += _lines(value)
-                code = 0
-            elif field == _LOG_ERROR:
-                err += _lines(value)
-                code = 2
-            elif field == _EXIT:
-                code = _exit_code(value)
+                return "".join(_lines(value)), "", 0
+            if field == _LOG_ERROR:
+                return "", "".join(_lines(value)), 2
+            if field == _EXIT:
+                return "", "", _exit_code(value)
+            if field == _UNBLOCK:
+                return "", "", 0
+
+
+def _origin_pane():
+    """The pane this client acts from: the CLI sends $ZELLIJ_PANE_ID as terminal_id."""
+    value = os.environ.get("ZELLIJ_PANE_ID", "")
+    return int(value) if value.isdigit() else None
 
 
 def run(session, action, timeout=DEFAULT_TIMEOUT):
     """Send one encoded `Action` and return (stdout, stderr, exit code)."""
-    message = _blob(_ACTION, _blob(1, action) + _number(4, 1))
+    message = _blob(1, action)
+    origin = _origin_pane()
+    if origin is not None:
+        message += _number(2, origin)
+    message = _blob(_ACTION, message + _number(4, 1))
     path = socket_path(session)
     sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     sock.settimeout(timeout)
@@ -281,9 +295,129 @@ def list_clients(session):
 
 def dump_screen(session, pane, kind="terminal", scrollback=True):
     """`zellij action dump-screen -p <pane> [-f]` text."""
-    pane_id = _number(1 if kind == "terminal" else 2, int(pane))
     payload = _number(4, 1)
     if scrollback:
         payload += _number(2, 1)
-    payload += _blob(3, pane_id)
+    payload += _blob(3, _pane(kind, pane))
     return _text(session, _blob(_DUMP_SCREEN, payload))
+
+
+def _pane(kind, pane):
+    """A PaneId: a oneof of a bare uint32, carried as a submessage of its action."""
+    return _number(1 if kind == "terminal" else 2, int(pane))
+
+
+def _target_dir(cwd):
+    """The CLI resolves --cwd against its own directory and always sends one."""
+    return os.path.join(os.getcwd(), cwd) if cwd else os.getcwd()
+
+
+def _run_command(command, args=(), cwd=None, direction=None, close_on_exit=False):
+    """RunCommandAction; hold_on_close is the CLI's default, -c turns it off."""
+    payload = _blob(1, command)
+    for arg in args:
+        payload += _blob(2, arg)
+    payload += _blob(3, _target_dir(cwd))
+    if direction:
+        payload += _number(4, _DIRECTIONS[direction])
+    if not close_on_exit:
+        payload += _number(5, 1)
+    return payload
+
+
+def new_pane(session, command, args=(), cwd=None, direction=None, floating=False,
+             pinned=False, stacked=False, name=None, no_focus=False,
+             close_on_exit=False, tab=None):
+    """`zellij action new-pane ...` for a command pane; text is the new pane id."""
+    run_command = _run_command(command, args, cwd, direction, close_on_exit)
+    if floating:
+        payload = _blob(1, run_command)
+        if name:
+            payload += _blob(2, name)
+        if pinned:
+            payload += _blob(3, _number(5, 1))
+        if tab is not None:
+            payload += _number(8, tab)
+        if no_focus:
+            payload += _number(9, 1)
+        action = _NEW_FLOATING_PANE
+    elif stacked:
+        payload = _blob(1, run_command)
+        if name:
+            payload += _blob(2, name)
+        if tab is not None:
+            payload += _number(4, tab)
+        if no_focus:
+            payload += _number(5, 1)
+        action = _NEW_STACKED_PANE
+    else:
+        payload = _blob(2, run_command)
+        if name:
+            payload += _blob(3, name)
+        if tab is not None:
+            payload += _number(9, tab)
+        if no_focus:
+            payload += _number(10, 1)
+        if direction:
+            payload = _number(1, _DIRECTIONS[direction]) + payload
+        action = _NEW_TILED_PANE
+    return _text(session, _blob(action, payload))
+
+
+def new_tab(session, name=None, cwd=None, command=None, args=(), close_on_exit=False,
+            no_focus=False):
+    """`zellij action new-tab` without a layout; text is the new tab id."""
+    payload = b""
+    if name:
+        payload += _blob(5, name)
+    if not no_focus:
+        payload += _number(6, 1)
+    payload += _blob(7, _target_dir(cwd))
+    if command:
+        initial = _run_command(command, args, cwd, close_on_exit=close_on_exit)
+        payload += _blob(8, _blob(1, initial))
+    return _text(session, _blob(_NEW_TAB, payload))
+
+
+def go_to_tab(session, tab):
+    """`zellij action go-to-tab-by-id <id>`."""
+    return _text(session, _blob(_GO_TO_TAB_BY_ID, _number(1, tab)))
+
+
+def go_to_tab_name(session, name):
+    """`zellij action go-to-tab-name <name>`."""
+    return _text(session, _blob(_GO_TO_TAB_NAME, _blob(1, name)))
+
+
+def close_tab(session, tab):
+    """`zellij action close-tab-by-id <id>`."""
+    return _text(session, _blob(_CLOSE_TAB_BY_ID, _number(1, tab)))
+
+
+def focus_pane(session, pane, kind="terminal"):
+    """`zellij action focus-pane-id <pane>`."""
+    return _text(session, _blob(_FOCUS_PANE, _blob(1, _pane(kind, pane))))
+
+
+def close_pane(session, pane, kind="terminal"):
+    """`zellij action close-pane -p <pane>`."""
+    return _text(session, _blob(_CLOSE_PANE, _blob(1, _pane(kind, pane))))
+
+
+def rename_pane(session, pane, name, kind="terminal"):
+    """`zellij action rename-pane -p <pane> -- <name>`."""
+    payload = _blob(1, _pane(kind, pane)) + _blob(2, name)
+    return _text(session, _blob(_RENAME_PANE, payload))
+
+
+def stack_panes(session, panes):
+    """`zellij action stack-panes -- <pane>...`; panes are (kind, number) pairs."""
+    payload = b"".join(_blob(1, _pane(kind, number)) for kind, number in panes)
+    return _text(session, _blob(_STACK_PANES, payload))
+
+
+def apply_tiled_swap_layout(session, name, tab=None):
+    """`zellij action apply-tiled-swap-layout <name> [-t <tab>]`."""
+    if tab is None:
+        return _text(session, _blob(_TILED_SWAP, _blob(1, name)))
+    return _text(session, _blob(_TILED_SWAP_BY_TAB, _number(1, tab) + _blob(2, name)))
