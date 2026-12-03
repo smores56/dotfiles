@@ -3,6 +3,7 @@ id = "decision:zellij-build-keeps-its-name-and-gains-a-patch-line"
 title = "zellij-build stays a binary repo that carries a patch; no plugin workspace and no rename"
 status = "accepted"
 feature = "feature:zellij-ipc-control-plane"
+evidence = [ { repo = "zellij-build", path = "README.md", sha = "6dca5c35b790b008f89eae905b4fda5493e3fe50" } ]
 scope = ["zellij-build:README.md", "zellij-build:patches/", "zellij-build:.github/workflows/build.yml"]
 +++
 ## Context

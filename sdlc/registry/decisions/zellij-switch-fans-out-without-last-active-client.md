@@ -3,6 +3,7 @@ id = "decision:zellij-switch-fans-out-without-last-active-client"
 title = "A CLI-client switch with no last active client fans out to the session's attached clients"
 status = "accepted"
 feature = "feature:zellij-ipc-control-plane"
+evidence = [ { repo = "zellij-build", path = "patches/0001-switch-session-to-attached-clients.patch", sha = "c0aeed10fc9049de6ddafb4a5d2526fce460bbb5" } ]
 scope = ["zellij-build:patches/", "dotfiles:home/.local/bin/zellij-terminal"]
 +++
 ## Context
