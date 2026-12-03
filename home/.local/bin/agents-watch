@@ -37,6 +37,10 @@ TYPES = (
     "tab_moved",
 )
 HOT = ("NeedsYou", "Failed")
+# A tab that exists to run one command and close -- zellij-terminal's session
+# switch -- is not a change to the workspace: it opens and closes inside the
+# time it takes to report it, so its events say nothing an agent can act on.
+HIDDEN_TABS = ("zellij-terminal-switch",)
 
 
 def state_path(unit):
@@ -121,6 +125,46 @@ def ignored(event, ignore):
     return ident is not None and bare(ident) in ignore
 
 
+def tab_key(event):
+    """The tab an event belongs to: a pane's own, else the event's."""
+    pane = event.get("pane") or {}
+    tab = pane.get("tab_id")
+    if tab is None:
+        tab = event.get("tab_id")
+    if tab is None and isinstance(event.get("tab"), dict):
+        tab = event["tab"].get("tab_id")
+    return None if tab is None else str(tab)
+
+
+def tab_name(event):
+    """A tab event's name: nested, or flat beside tab_id."""
+    tab = event.get("tab")
+    if isinstance(tab, dict) and tab.get("name"):
+        return tab["name"]
+    return event.get("name")
+
+
+def hidden(event, hidden_tabs):
+    """Is this event the scratch tab, or a pane inside one?
+
+    The tab ids are learned from the tab_created that named the tab, because a
+    pane event carries only its tab_id.
+    """
+    key = tab_key(event)
+    if tab_name(event) in HIDDEN_TABS:
+        if key is not None:
+            hidden_tabs.add(key)
+        return True
+    if key is None:
+        return False
+    if event.get("event") == "tab_closed":
+        if key in hidden_tabs:
+            hidden_tabs.discard(key)
+            return True
+        return False
+    return key in hidden_tabs
+
+
 def describe(event):
     kind = event.get("event") or ""
     if kind.startswith("tab_"):
@@ -171,12 +215,16 @@ def attention_summary(session):
     return line
 
 
-def wants(event, want, ignore):
+def wants(event, want, ignore, hidden_tabs):
     if not isinstance(event, dict):
         return False
     if event.get("event") not in want:
         return False
-    return not is_plugin_event(event) and not ignored(event, ignore)
+    return (
+        not is_plugin_event(event)
+        and not ignored(event, ignore)
+        and not hidden(event, hidden_tabs)
+    )
 
 
 def open_stream(source, unit, session, cursor):
@@ -208,7 +256,7 @@ def decode(line, source):
     return payload, None
 
 
-def drain(unit, cursor, want, ignore, limit=4):
+def drain(unit, cursor, want, ignore, hidden_tabs, limit=4):
     """Collect the siblings a burst wrote just after the first hit."""
     result = journal("agents-events@%s.service" % unit, "--after-cursor", cursor, "-n", "20", timeout=10)
     if result is None or result.returncode != 0:
@@ -221,7 +269,7 @@ def drain(unit, cursor, want, ignore, limit=4):
         event, saved = decoded
         if saved:
             write_cursor(unit, saved)
-        if wants(event, want, ignore):
+        if wants(event, want, ignore, hidden_tabs):
             found.append(describe(event))
             if len(found) >= limit:
                 break
@@ -239,6 +287,7 @@ def follow(source, unit, session, cursor, want, ignore, summary, timeout, stream
         timer = threading.Timer(timeout, proc.terminate)
         timer.start()
     matched = None
+    hidden_tabs = set()
     try:
         for line in proc.stdout:
             decoded = decode(line, source)
@@ -247,7 +296,7 @@ def follow(source, unit, session, cursor, want, ignore, summary, timeout, stream
             event, saved = decoded
             if saved:
                 write_cursor(unit, saved)
-            if not wants(event, want, ignore):
+            if not wants(event, want, ignore, hidden_tabs):
                 continue
             if stream:
                 print(describe(event), flush=True)
@@ -267,7 +316,9 @@ def follow(source, unit, session, cursor, want, ignore, summary, timeout, stream
     # carry the whole burst, not one pane change per turn.
     if source == "journal":
         time.sleep(0.2)
-        matched = [matched] + drain(unit, read_cursor(unit) or cursor, want, ignore)
+        matched = [matched] + drain(
+            unit, read_cursor(unit) or cursor, want, ignore, hidden_tabs
+        )
     print("\n".join(matched) if isinstance(matched, list) else matched)
     if summary:
         print(attention_summary(session))

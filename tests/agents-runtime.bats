@@ -46,3 +46,36 @@ load helpers
         "$dotfiles_root/home/.local/bin/agents-attach"
     assert_success
 }
+
+@test "a scratch tab's pane is never reported" {
+    # zellij-terminal opens a tab, runs `switch-session`, and closes it inside a
+    # second. Nothing about the workspace changed, so a watcher must not wake
+    # the orchestrator for it -- but a real pane in the same batch still is.
+    fake=$BATS_TEST_TMPDIR/bin
+    mkdir -p "$fake"
+    cat >"$fake/zellij" <<'FAKE'
+#!/bin/sh
+case "$*" in
+    *" events "*)
+        cat "$FAKE_EVENTS"
+        ;;
+    *list-panes*)
+        printf '[]\n'
+        ;;
+esac
+FAKE
+    chmod +x "$fake/zellij"
+    cat >"$BATS_TEST_TMPDIR/events" <<'EVENTS'
+{"event":"tab_created","tab":{"tab_id":9,"name":"zellij-terminal-switch"}}
+{"event":"pane_opened","pane":{"id":12,"tab_id":9,"title":"zellij-terminal-switch"}}
+{"event":"tab_closed","tab":{"tab_id":9,"name":"zellij-terminal-switch"}}
+{"event":"pane_opened","pane":{"id":13,"tab_id":2,"title":"worker"}}
+EVENTS
+
+    FAKE_EVENTS="$BATS_TEST_TMPDIR/events" PATH="$fake:$PATH" \
+        run "$dotfiles_root/home/.local/bin/agents-watch" --stream --no-summary
+    assert_success
+    assert_output --partial "terminal_13"
+    refute_output --partial "terminal_12"
+    refute_output --partial "tab 9"
+}
