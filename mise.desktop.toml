@@ -40,6 +40,9 @@
 "flatpak-user:net.waterfox.waterfox" = { version = "latest", os = ["linux"] }
 # The nym VPN GUI only; its CLI needs sudo and no abbreviation drives it now.
 "flatpak-user:net.nymtech.NymVPN" = { version = "latest", os = ["linux"] }
+# Flathub's own store front-end (GTK4/libadwaita): browses and installs user
+# Flatpaks without PackageKit or root.
+"flatpak-user:io.github.kolunmi.Bazaar" = { version = "latest", os = ["linux"] }
 
 [bootstrap.hooks.pre-packages]
 description = "add the user Flathub remote"
