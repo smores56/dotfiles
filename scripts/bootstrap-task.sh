@@ -121,6 +121,23 @@ link_dotfiles_checkout() {
         || log "dotfiles link unchanged; see scripts/link-dotfiles-checkout.sh"
 }
 
+# mise reuses $MISE_DATA_DIR/bootstrap-repo for `mise bootstrap --from`, so a
+# link to this checkout makes that command pull and apply this repository. A
+# real clone someone made there is theirs; leave it alone.
+link_bootstrap_repo() {
+    data=${XDG_DATA_HOME:-$HOME/.local/share}/mise
+    link=$data/bootstrap-repo
+    mkdir -p "$data" 2>/dev/null || return 0
+    if [ -e "$link" ] || [ -L "$link" ]; then
+        want=$(cd "$repo_root" 2>/dev/null && pwd -P) || return 0
+        target=$(cd "$link" 2>/dev/null && pwd -P) || target=
+        [ "$target" = "$want" ] && return 0
+        log "$link points elsewhere; leaving it alone"
+        return 0
+    fi
+    ln -s "$repo_root" "$link" 2>/dev/null || log "could not link $link"
+}
+
 # `enable` rewrites the wants symlink and `start` is a bus round trip, so a
 # bootstrap on a running machine must not repeat either. The probes are cheap
 # enough to run every time; only a unit the manager disowns is touched.
@@ -336,6 +353,7 @@ install_noto_color_emoji() {
 }
 
 link_dotfiles_checkout
+link_bootstrap_repo
 tighten_ssh_dir
 remove_zellij_copy || log "could not remove the setup screen's zellij copy"
 sh "$(dirname "$0")/decrypt-secrets.sh" \

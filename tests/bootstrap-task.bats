@@ -844,6 +844,25 @@ teardown() { [ -z "${serve_pid:-}" ] || kill "$serve_pid" 2>/dev/null || true; }
     done
 }
 
+# mise reuses $MISE_DATA_DIR/bootstrap-repo for `mise bootstrap --from`, so a
+# link to this checkout is what makes `d` pull and apply this repository.
+@test "the bootstrap links the checkout where mise looks for a bootstrap repo" {
+    task_home bootstrap-repo FreeBSD
+    run run_task
+    assert_success
+    run readlink "$h/.local/share/mise/bootstrap-repo"
+    assert_output "$dotfiles_root"
+}
+
+@test "the bootstrap leaves a real bootstrap repo alone" {
+    task_home bootstrap-repo-real FreeBSD
+    mkdir -p "$h/.local/share/mise/bootstrap-repo"
+    run run_task
+    assert_success
+    run test -L "$h/.local/share/mise/bootstrap-repo"
+    assert_failure
+}
+
 # Background maintenance is per-user state: git's scheduler plus a registration
 # for every checkout. The bootstrap is the only step that can create both, and
 # registration is idempotent, so re-runs only pick up new clones.

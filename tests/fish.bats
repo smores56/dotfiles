@@ -376,7 +376,7 @@ push_change() { # push_change <path> <content>: a new commit on the fixture's or
 @test "d pulls the checkout and applies every dotfile" {
     use_home personal-home
     run --separate-stderr exp_ d
-    assert_output 'git -C ~/.dotfiles pull --ff-only --no-rebase --autostash; and mise -C ~/.dotfiles bootstrap --prune-dotfiles --force-dotfiles --yes'
+    assert_output 'mise bootstrap --from https://github.com/smores56/dotfiles.git --update --prune-dotfiles --force-dotfiles --yes'
 }
 
 @test "the sync script is gone" {

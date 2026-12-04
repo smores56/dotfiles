@@ -70,15 +70,18 @@ exits, so run it once more to apply the lane. To change the set later, run
 ## Day to day
 
 ```sh
-d                    # pull the dotfiles and apply what changed
+d                    # pull the dotfiles, then apply the full bootstrap
 td                   # edit the shared todo list in tuxedo
 mise dot diff        # preview what an apply would change
 gc owner/repo        # clone a repository under /srv/git
 ```
 
-`d` only applies what a pull changed. Run `mise bootstrap` by hand to repair a
-machine that already matches its checkout: secrets, user units, and git
-maintenance are repairs, not pulls.
+`d` runs `mise bootstrap --from <this repository> --update`, so mise
+fast-forwards the checkout behind `~/.local/share/mise/bootstrap-repo` (a link
+the bootstrap makes to this clone) and then applies everything with
+`--prune-dotfiles --force-dotfiles`. Run it by hand to repair a machine that
+already matches its checkout: secrets, user units, and git maintenance are
+repairs, not pulls.
 
 Personal repositories are plain clones under `/srv/git/<host>/<owner>/<repo>`,
 with the default branch checked out there; task worktrees live inside the repo

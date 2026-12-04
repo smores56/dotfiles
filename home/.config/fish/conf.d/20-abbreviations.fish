@@ -13,7 +13,7 @@ abbr -a a maki
 abbr -a s 'sdlc tui'
 # mise applies the checkout it is handed and never fetches it, while the hourly
 # fetch moves origin/* only, so the pull stays in the command.
-abbr -a d 'git -C ~/.dotfiles pull --ff-only --no-rebase --autostash; and mise -C ~/.dotfiles bootstrap --prune-dotfiles --force-dotfiles --yes'
+abbr -a d 'mise bootstrap --from https://github.com/smores56/dotfiles.git --update --prune-dotfiles --force-dotfiles --yes'
 abbr -a gw git worktree
 # r jumps to a personal checkout; /srv/git is <host>/<owner>/<repo>.
 abbr -a r 'printf "%s\n" /srv/git/*/*/* | string replace /srv/git/ "" | fzf | read -l f; and cd /srv/git/$f'
