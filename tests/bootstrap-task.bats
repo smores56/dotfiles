@@ -24,20 +24,20 @@ else
     zsh_bin=$(usable_shell zsh || true)
 fi
 
-links_into_repo() { [ -L "$1" ] && case $(readlink -- "$1") in "$dotfiles_root"/*) true ;; *) false ;; esac }
+links_into_repo() { [ -L "$1" ] && case $(readlink -- "$1") in "$checkout"/*) true ;; *) false ;; esac }
 
-# run_mise <home> <env> <args...>: mise with a clean environment, trusting only
-# this checkout, so no global or user config leaks into the case. The output is
-# appended to $mise_log -- the fixture log inside setup_file, the test's own file
-# everywhere else -- and the subshell keeps mise's status past tee.
+# run_mise <home> <env> <args...>: mise with a clean environment and the
+# checkout's global/ linked at ~/.config/mise as a machine has it, so no user
+# config leaks into the case. The output is appended to $mise_log -- the fixture log inside setup_file, the
+# test's own file everywhere else -- and the subshell keeps mise's status past tee.
 run_mise() {
     local home=$1 env=$2 log=${mise_log:-$BATS_TEST_TMPDIR/mise.log}
     shift 2
+    link_checkout "$home" "$checkout"
     (
         set -o pipefail
         env -i HOME="$home" PATH=/usr/bin:/bin:/usr/sbin:/sbin TERM=dumb \
-            MISE_ENV="$env" MISE_TRUSTED_CONFIG_PATHS="$dotfiles_root" MISE_YES=1 \
-            "$mise_bin" -C "$dotfiles_root" "$@" 2>&1 | tee -a "$log"
+            MISE_ENV="$env" MISE_YES=1 "$mise_bin" -C "$checkout" "$@" 2>&1 | tee -a "$log"
     )
 }
 
@@ -47,9 +47,18 @@ run_mise() {
 run_mise_unsaved() {
     local home=$1
     shift
+    link_checkout "$home" "$checkout"
     env -i HOME="$home" PATH=/usr/bin:/bin:/usr/sbin:/sbin TERM=dumb \
-        DOTFILES_ENVS=identity MISE_TRUSTED_CONFIG_PATHS="$dotfiles_root" MISE_YES=1 \
-        "$mise_bin" -C "$dotfiles_root" "$@"
+        DOTFILES_ENVS=identity MISE_YES=1 "$mise_bin" -C "$checkout" "$@"
+}
+
+# own_checkout: this test's own copy of the checkout. A saved machine set lands in
+# the copy's global/, so a test that saves or reads one must not share the file's
+# copy: tests run in parallel.
+own_checkout() {
+    mkdir -p "$BATS_TEST_TMPDIR/checkout"
+    checkout=$(cd -P "$BATS_TEST_TMPDIR/checkout" && pwd -P)
+    checkout_copy "$checkout"
 }
 
 # use_home <fixture>: a private copy of a prepared HOME. The links into the
@@ -95,6 +104,11 @@ apply_status() { cat "$BATS_FILE_TMPDIR/$1.status"; }
 
 setup_file() {
     [ -n "$mise_bin" ] || skip "mise not installed"
+    # The tree as a machine's checkout; the applies read it through the link.
+    mkdir -p "$BATS_FILE_TMPDIR/checkout"
+    checkout=$(cd -P "$BATS_FILE_TMPDIR/checkout" && pwd -P)
+    checkout_copy "$checkout"
+    export checkout
     # A plain assignment on purpose: these fixture applies log here, while a
     # test's own applies fall back to its own log.
     mise_log=$BATS_FILE_TMPDIR/mise.log
@@ -189,7 +203,7 @@ setup_file() {
     use_home base-home
     for target in .config/git/config .ssh/config .ssh/smortress.conf \
         .config/aerospace/aerospace.toml .local/bin/wallpapers \
-        .config/systemd/user/wallpapers.timer .config/mise; do
+        .config/systemd/user/wallpapers.timer; do
         run test -e "$h/$target"
         assert_failure
     done
@@ -644,6 +658,7 @@ EOF
 # the lane it names.
 @test "the bootstrap saves an unsaved machine set for the next apply" {
     h=$BATS_TEST_TMPDIR/home
+    own_checkout
     mkdir -p "$h"
     run run_mise_unsaved "$h" bootstrap --only dotfiles,final-hook
     assert_failure
@@ -660,6 +675,7 @@ EOF
 # the final hook runs: the run already loaded it and does not stop.
 @test "the installers' --save-env bootstraps once and records the set" {
     h=$BATS_TEST_TMPDIR/home
+    own_checkout
     mkdir -p "$h"
     run run_mise "$h" identity bootstrap --only dotfiles,final-hook --save-env
     assert_success
@@ -671,6 +687,7 @@ EOF
 # must not write machine state, or every fixture apply would seed a selection.
 @test "dot apply does not save the machine set" {
     h=$BATS_TEST_TMPDIR/home
+    own_checkout
     mkdir -p "$h"
     run run_mise "$h" identity dot apply
     assert_success
@@ -682,6 +699,7 @@ EOF
 # the rendered path is what finds the script from a subdirectory.
 @test "the final hook finds its script from a subdirectory" {
     h=$BATS_TEST_TMPDIR/home
+    own_checkout
     mkdir -p "$h"
     cd "$dotfiles_root/scripts"
     run run_mise_unsaved "$h" bootstrap --only final-hook
@@ -1174,7 +1192,7 @@ teardown() { [ -z "${serve_pid:-}" ] || kill "$serve_pid" 2>/dev/null || true; }
     run python3 -c 'import plistlib,sys; d=plistlib.load(open(sys.argv[1],"rb")); a=" ".join(d["ProgramArguments"]); assert d["StartCalendarInterval"] == {"Minute": 17}, d["StartCalendarInterval"]; assert "git-fetch-all" in a, a; assert "Library/Logs/git-fetch.log" in a, a; assert "umask 077" in a, a' "$plist"
     assert_success
     # The base lane carries it for macOS only.
-    run grep -q 'home/Library/LaunchAgents/dev.sammohr.git-fetch.plist.*os = "macos"' "$dotfiles_root/mise.toml"
+    run grep -q 'dev.sammohr.git-fetch.plist.*os = "macos"' "$dotfiles_root/global/conf.d/dotfiles.toml"
     assert_success
 }
 
@@ -1370,10 +1388,11 @@ EOF
     assert_stderr --partial 'differs ~/.config/fish'
 }
 
-@test "the bootstrap checks its own checkout's dotfiles" {
+# The dotfiles are global config, so the check reads them from wherever it runs.
+@test "the bootstrap checks the machine's dotfiles" {
     task_home clean FreeBSD
     run run_task
     assert_success
-    run grep -qxF "mise -C $dotfiles_root dot status --missing --json" "$calls"
+    run grep -qxF "mise dot status --missing --json" "$calls"
     assert_success
 }

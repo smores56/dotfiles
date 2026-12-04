@@ -1,89 +1,7 @@
-# Every host. Tools live in global/ (~/.config/mise); environments only add:
-# smortress identity, smorespro desktop,identity, smoreswork desktop,work.
+# The repo's own dev tasks. Everything a machine gets, tools and dotfiles and
+# the bootstrap, lives in global/ (~/.config/mise): smortress identity,
+# smorespro desktop,identity, smoreswork desktop,work.
 min_version = "2026.11.9"
-
-# fish plugins at pinned commits, loaded by config.fish from these paths:
-# pure v4.19.2, async-prompt v1.3.0, done 1.21.1.
-[bootstrap.repos]
-"~/.local/share/fish-plugins/pure" = { url = "https://github.com/pure-fish/pure.git", ref = "39ef70d91421322d1f90828d1838f19891f7772c" }
-"~/.local/share/fish-plugins/async-prompt" = { url = "https://github.com/acomagu/fish-async-prompt.git", ref = "b90e8a8c6d1634d8f04f1532b164b99530445159" }
-"~/.local/share/fish-plugins/done" = { url = "https://github.com/franciscolourenco/done.git", ref = "998ad4f5fc9cee36c09840a7e635b56428e554f9" }
-
-[dotfiles]
-"~/.zshenv" = { source = "home/.zshenv" }
-"~/.config/fish" = { source = "home/.config/fish", mode = "symlink-each" }
-"~/.config/shell" = { source = "home/.config/shell", mode = "symlink-each" }
-# A bash login reads only ~/.bash_profile, a non-login one only ~/.bashrc.
-"~/.bash_profile/shell-env" = { block = '[ -r "$HOME/.config/shell/env.sh" ] && . "$HOME/.config/shell/env.sh"' }
-"~/.bashrc/shell-env" = { block = '[ -r "$HOME/.config/shell/env.sh" ] && . "$HOME/.config/shell/env.sh"' }
-# macOS /etc/zprofile's path_helper reorders PATH after ~/.zshenv; a block
-# because installers append their own lines here.
-"~/.zprofile/shell-env" = { block = '''emulate sh -c 'f=${XDG_CONFIG_HOME:-$HOME/.config}/shell/env.sh; [ -r "$f" ] && . "$f"; unset f'''' }
-"~/.config/gh" = { source = "home/.config/gh", mode = "symlink-each" }
-"~/.config/git" = { source = "home/.config/git", mode = "symlink-each" }
-"~/.config/helix" = { source = "home/.config/helix", mode = "symlink-each" }
-# lazygit on macOS reads ~/Library/Application Support unless XDG_CONFIG_HOME is set.
-"~/.config/lazygit" = { source = "home/.config/lazygit", mode = "symlink-each", variants = [
-  { os = "macos", target = "~/Library/Application Support/lazygit" },
-  { default = true },
-] }
-"~/.config/yazi" = { source = "home/.config/yazi", mode = "symlink-each" }
-"~/.config/sops/sops.yaml" = { source = "home/.config/sops/sops.yaml" }
-"~/.config/rumdl.toml" = { source = "home/.config/rumdl.toml" }
-# matcha rewrites this when its settings change, so a change is a diff here.
-"~/.config/matcha/config.json" = { source = "home/.config/matcha/config.json" }
-"~/.config/matcha/signature.txt" = { source = "home/.config/matcha/signature.txt" }
-# Rendered so an environment can size the standalone window's font.
-"~/.config/zellij" = { source = "home/.config/zellij", mode = "symlink-each", exclude = ["config.kdl.tera"] }
-"~/.config/zellij/config.kdl" = { source = "home/.config/zellij/config.kdl.tera", mode = "template" }
-"~/.local/bin" = { source = "home/.local/bin", mode = "symlink-each" }
-"~/.local/bin/sdlc" = { source = "sdlc/sdlc_issues.py" }
-# git's prefetch prunes only its own shadow refs; this is the hourly leg that
-# moves origin/*, as one timer on Linux and one LaunchAgent on macOS. Per-file
-# because the desktop lane already claims ~/.config/systemd/user with
-# symlink-each.
-"~/.config/systemd/user/git-fetch.service" = { source = "home/.config/systemd/user/git-fetch.service", variants = [{ os = "linux" }] }
-"~/.config/systemd/user/git-fetch.timer" = { source = "home/.config/systemd/user/git-fetch.timer", variants = [{ os = "linux" }] }
-"~/Library/LaunchAgents/dev.sammohr.git-fetch.plist" = { source = "home/Library/LaunchAgents/dev.sammohr.git-fetch.plist", variants = [{ os = "macos" }] }
-# maki is built for personal machines: the identity profile, not an OS, decides.
-# Its AGENTS.md is the exception, because Claude imports it on every machine.
-"~/.config/maki" = { source = "home/.config/maki", mode = "symlink-each", exclude = ["AGENTS.md"], variants = [{ profile = "identity" }] }
-"~/.config/maki/AGENTS.md" = { source = "home/.config/maki/AGENTS.md" }
-"~/.agents/skills" = { source = "sdlc/skills", mode = "symlink-each" }
-# Claude Code rewrites settings.json, so only the keys this repo owns merge in.
-"~/.claude/CLAUDE.md" = { source = "home/.claude/CLAUDE.md" }
-# Placeholder for CLAUDE.md's import; the work environment replaces it.
-"~/.claude/work.md" = { source = "home/.claude/work.md" }
-"~/.claude/agents/Explore.md" = { source = "home/.claude/agents/Explore.md" }
-"~/.claude/skills" = { source = "sdlc/skills", mode = "symlink-each" }
-"~/.claude/settings.json/shared" = { source = "home/.claude-merge/settings.json", merge = true }
-
-# A checkout that moved leaves mise dotfile state keyed by the old source path;
-# --prune-dotfiles then deletes the links the live entries own, so every other
-# bootstrap undid half the dotfiles.
-[bootstrap.hooks.pre-dotfiles]
-description = "drop dotfile state from another checkout path"
-run = '''sh "{{ config_root }}/scripts/prune-dotfile-state.sh"'''
-
-# `--save-env` is what records the machine set for shells and shims, and a hand
-# run or an --adopt bootstrap skips it: the env-specific tools are then shims
-# that fail at exec. Save the set here, and stop so the rerun loads it; the
-# dotfiles and tools this run applied without it are the base lane only.
-[bootstrap.hooks.final]
-description = "save the machine's mise environments for the next run"
-run = '''
-status=0
-sh "{{ config_root }}/scripts/detect-envs.sh" --save || status=$?
-if [ "$status" -eq 0 ]; then
-    exit 0
-fi
-if [ "$status" -eq 3 ]; then
-    printf "bootstrap: saved the mise environments for this machine; run mise bootstrap again to apply them\n" >&2
-else
-    printf "bootstrap: could not save the mise environments (detect-envs.sh exited %s)\n" "$status" >&2
-fi
-exit 1
-'''
 
 [tasks.check]
 description = "Run the gate: every suite and static check, in parallel"
@@ -123,19 +41,6 @@ podman run --rm -e HOME=/root -e TERM=dumb \
 [tasks.hooks]
 description = "Point git at the repo's hooks (the pre-push gate)"
 run = "git config core.hooksPath .githooks"
-
-[tasks.bootstrap]
-description = "Install the pieces mise does not manage declaratively"
-depends = ["build:cbonsai", "build:yubikey-touch-detector"]
-run = "sh scripts/bootstrap-task.sh"
-
-[tasks."build:cbonsai"]
-description = "Build cbonsai from the pinned upstream source"
-run = "MISE_ENV=build mise -C . run cbonsai-build"
-
-[tasks."build:yubikey-touch-detector"]
-description = "Build the YubiKey touch detector from the pinned upstream source"
-run = "MISE_ENV=build mise -C . run yubikey-touch-detector-build"
 
 [tasks."check:sops"]
 description = "check the SOPS readers in the known checkouts"

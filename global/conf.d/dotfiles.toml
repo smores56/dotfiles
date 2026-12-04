@@ -1,0 +1,52 @@
+# Entries read home/ (dotfiles.root) at their own path. A `source` is only for a
+# file named differently or kept outside home/; it is literal because mise
+# renders no template there, and it is the Linux path: mise.work.toml repeats
+# these entries with the work Mac's.
+[dotfiles]
+"~/.zshenv" = {}
+"~/.config/fish" = { mode = "symlink-each" }
+"~/.config/shell" = { mode = "symlink-each" }
+# A bash login reads only ~/.bash_profile, a non-login one only ~/.bashrc.
+"~/.bash_profile/shell-env" = { block = '[ -r "$HOME/.config/shell/env.sh" ] && . "$HOME/.config/shell/env.sh"' }
+"~/.bashrc/shell-env" = { block = '[ -r "$HOME/.config/shell/env.sh" ] && . "$HOME/.config/shell/env.sh"' }
+# macOS /etc/zprofile's path_helper reorders PATH after ~/.zshenv; a block
+# because installers append their own lines here.
+"~/.zprofile/shell-env" = { block = '''emulate sh -c 'f=${XDG_CONFIG_HOME:-$HOME/.config}/shell/env.sh; [ -r "$f" ] && . "$f"; unset f'''' }
+"~/.config/gh" = { mode = "symlink-each" }
+"~/.config/git" = { mode = "symlink-each" }
+"~/.config/helix" = { mode = "symlink-each" }
+# lazygit on macOS reads ~/Library/Application Support unless XDG_CONFIG_HOME is set.
+"~/.config/lazygit" = { source = "/srv/git/github.com/smores56/dotfiles/home/.config/lazygit", mode = "symlink-each", variants = [
+  { os = "macos", target = "~/Library/Application Support/lazygit" },
+  { default = true },
+] }
+"~/.config/yazi" = { mode = "symlink-each" }
+"~/.config/sops/sops.yaml" = {}
+"~/.config/rumdl.toml" = {}
+# matcha rewrites this when its settings change, so a change is a diff here.
+"~/.config/matcha/config.json" = {}
+"~/.config/matcha/signature.txt" = {}
+# Rendered so an environment can size the standalone window's font.
+"~/.config/zellij" = { mode = "symlink-each", exclude = ["config.kdl.tera"] }
+"~/.config/zellij/config.kdl" = { source = "/srv/git/github.com/smores56/dotfiles/home/.config/zellij/config.kdl.tera", mode = "template" }
+"~/.local/bin" = { mode = "symlink-each" }
+"~/.local/bin/sdlc" = { source = "/srv/git/github.com/smores56/dotfiles/sdlc/sdlc_issues.py" }
+# git's prefetch prunes only its own shadow refs; this is the hourly leg that
+# moves origin/*, as one timer on Linux and one LaunchAgent on macOS. Per-file
+# because the desktop lane already claims ~/.config/systemd/user with
+# symlink-each.
+"~/.config/systemd/user/git-fetch.service" = { variants = [{ os = "linux" }] }
+"~/.config/systemd/user/git-fetch.timer" = { variants = [{ os = "linux" }] }
+"~/Library/LaunchAgents/dev.sammohr.git-fetch.plist" = { variants = [{ os = "macos" }] }
+# maki is built for personal machines: the identity profile, not an OS, decides.
+# Its AGENTS.md is the exception, because Claude imports it on every machine.
+"~/.config/maki" = { mode = "symlink-each", exclude = ["AGENTS.md"], variants = [{ profile = "identity" }] }
+"~/.config/maki/AGENTS.md" = {}
+"~/.agents/skills" = { source = "/srv/git/github.com/smores56/dotfiles/sdlc/skills", mode = "symlink-each" }
+# Claude Code rewrites settings.json, so only the keys this repo owns merge in.
+"~/.claude/CLAUDE.md" = {}
+# Placeholder for CLAUDE.md's import; the work environment replaces it.
+"~/.claude/work.md" = {}
+"~/.claude/agents/Explore.md" = {}
+"~/.claude/skills" = { source = "/srv/git/github.com/smores56/dotfiles/sdlc/skills", mode = "symlink-each" }
+"~/.claude/settings.json/shared" = { source = "/srv/git/github.com/smores56/dotfiles/home/.claude-merge/settings.json", merge = true }

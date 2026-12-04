@@ -43,13 +43,14 @@ fi
 
 # --- fixtures ----------------------------------------------------------------
 
-# mise with a clean environment, trusting only this checkout, so no global or
-# user config leaks into the case.
+# mise with a clean environment, reaching the checkout through ~/.config/mise as
+# a machine does, so no user config leaks into the case.
 mise_in() { # mise_in <home> <env set> <args...>
     local home=$1 env=$2
     shift 2
+    link_checkout "$home" "$checkout"
     env -i HOME="$home" PATH="$base_path" TERM=dumb MISE_ENV="$env" \
-        MISE_TRUSTED_CONFIG_PATHS="$dotfiles_root" MISE_YES=1 "$mise_bin" -C "$dotfiles_root" "$@"
+        MISE_YES=1 "$mise_bin" -C "$checkout" "$@"
 }
 
 # apply_home <fixture> <env set> <args...>: applies once into
@@ -147,6 +148,11 @@ picker_fixtures() { # picker_fixtures <root>
 setup_file() {
     [ -n "$mise_bin" ] || skip "mise not installed"
     [ -n "$fish_bin" ] || skip "fish not installed"
+
+    # Only setup_file applies, so the copy needs no export.
+    mkdir -p "$BATS_FILE_TMPDIR/checkout"
+    checkout=$(cd -P "$BATS_FILE_TMPDIR/checkout" && pwd -P)
+    checkout_copy "$checkout"
 
     # A personal machine: base plus desktop and identity, as on smorespro. The
     # dotfiles step only: stage_plugins stands in for the repos step's clones.

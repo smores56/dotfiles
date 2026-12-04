@@ -23,7 +23,7 @@ load ../helpers
 }
 
 @test "every fish plugin repo is pinned to a full commit" {
-    run sh -c "grep -E '^\"~/.local/share/fish-plugins/' '$dotfiles_root/mise.toml' | grep -vE 'ref = \"[0-9a-f]{40}\"( |,)'"
+    run sh -c "grep -E '^\"~/.local/share/fish-plugins/' '$dotfiles_root/global/conf.d/bootstrap.toml' | grep -vE 'ref = \"[0-9a-f]{40}\"( |,)'"
     assert_failure
 }
 

@@ -38,7 +38,12 @@ esac
 # global config from a checkout mise owns. The CI checkout can be a PR merge
 # commit, which is not advertised as a ref, so name it on a local branch first.
 source=$HOME/ci-source
-from_dir=$HOME/dotfiles
+# global/ names the checkout in literal dotfile sources: the Linux machines' path
+# and, for the work Mac, its own.
+case $env_set in
+    *work*) from_dir=$HOME/.local/state/dotfiles ;;
+    *) from_dir=/srv/git/github.com/smores56/dotfiles ;;
+esac
 MISE_TRUSTED_CONFIG_PATHS=$root:$from_dir
 export MISE_TRUSTED_CONFIG_PATHS
 rm -rf "$source"
@@ -47,7 +52,8 @@ git -C "$source" checkout -q -B ci-apply
 
 "$mise" bootstrap --from "file://$source?ref=ci-apply" --from-dir "$from_dir" \
     --config-dir global -E "$env_set" --save-env --skip packages,user --yes
-"$mise" -C "$from_dir" -E "$env_set" dot status
+# From the home directory, as a machine runs it: the checkout is not the cwd.
+(cd "$HOME" && "$mise" -E "$env_set" dot status)
 
 link() { [ -L "$1" ] || fail "$1 is not a link into the checkout"; }
 present() { [ -f "$1" ] || fail "$1 is missing"; }

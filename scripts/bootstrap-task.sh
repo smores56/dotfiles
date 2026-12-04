@@ -392,7 +392,7 @@ sh "$(dirname "$0")/install-claude-mcp.sh" \
     || log "the agents MCP server was not registered with Claude"
 # Last, and fatal: mise bootstrap exits 0 with dotfiles left unapplied. The
 # --json probe keeps a clean run silent; only drift prints the table.
-mise -C "$repo_root" dot status --missing --json >/dev/null 2>&1 || {
-    mise -C "$repo_root" dot status --missing >&2
+mise dot status --missing --json >/dev/null 2>&1 || {
+    mise dot status --missing >&2
     exit 1
 }

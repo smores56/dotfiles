@@ -23,6 +23,30 @@ assert_silent() {
     assert_equal "$output$stderr" ""
 }
 
+# checkout_copy <dir>: this tree as a machine's checkout. global/ names its
+# checkout in literal `source`s, because mise renders no template there, so the
+# copy points both machines' paths at itself. The mise link, and the
+# miserc.local.toml written through it, then belong to the copy, not the tree.
+checkout_copy() {
+    local item f
+    mkdir -p "$1"
+    for item in "$dotfiles_root"/* "$dotfiles_root"/.[!.]*; do
+        case ${item##*/} in .git | .worktrees) continue ;; esac
+        cp -a "$item" "$1/"
+    done
+    for f in "$1"/global/*.toml "$1"/global/conf.d/*.toml; do
+        sed -e "s|/srv/git/github.com/smores56/dotfiles|$1|g" \
+            -e "s|~/.local/state/dotfiles|$1|g" "$f" >"$f.new"
+        mv "$f.new" "$f"
+    done
+}
+
+# link_checkout <home> <checkout>: what `mise bootstrap --config-dir global` does.
+link_checkout() {
+    mkdir -p "$1/.config"
+    [ -e "$1/.config/mise" ] || ln -s "$2/global" "$1/.config/mise"
+}
+
 # A git hook exports GIT_DIR and friends; a test that makes a fixture
 # repository would otherwise commit into the invoking checkout.
 # shellcheck source=hook-env-lib.bash
