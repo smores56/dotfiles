@@ -84,6 +84,12 @@ exclude = ["/*"]
 "~/Library/Fonts/GoogleSansCode-Italic-MONO-VF.ttf" = { source = "fonts/GoogleSansCode-Italic-MONO-VF.ttf", mode = "copy", variants = [{ os = "macos" }] }
 "~/.local/share/fonts/GoogleSansCode-MONO-VF.ttf" = { source = "fonts/GoogleSansCode-MONO-VF.ttf", variants = [{ os = "linux" }] }
 "~/.local/share/fonts/GoogleSansCode-Italic-MONO-VF.ttf" = { source = "fonts/GoogleSansCode-Italic-MONO-VF.ttf", variants = [{ os = "linux" }] }
+# Iosevka Term 34.8.1 as Zellij bundles it (zellij-org/zellij 793aa61,
+# zellij-terminal/assets/fonts/IosevkaTerm-Regular.ttf, sha256
+# 2bfd5f0554fbb94bef37bb2a8928f5c244c15f4e6443facb6eaef89e2580cd74): the
+# terminal's font_fallback for the symbols and dingbats Google Sans Code lacks.
+"~/Library/Fonts/IosevkaTerm-Regular.ttf" = { source = "fonts/IosevkaTerm-Regular.ttf", mode = "copy", variants = [{ os = "macos" }] }
+"~/.local/share/fonts/IosevkaTerm-Regular.ttf" = { source = "fonts/IosevkaTerm-Regular.ttf", variants = [{ os = "linux" }] }
 
 [dotfiles]
 # A bash login reads only ~/.bash_profile, a non-login one only ~/.bashrc.
