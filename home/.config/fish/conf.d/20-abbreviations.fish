@@ -12,8 +12,9 @@ abbr -a td tuxedo /srv/files/todos/todo.txt
 abbr -a a maki
 abbr -a s 'sdlc tui'
 # The dotfiles are global mise config, so applying them needs no checkout; the
-# hourly fetch keeps the checkout current.
-abbr -a d 'mise dot apply'
+# hourly fetch keeps the checkout current. --prune drops links to files the
+# checkout no longer has; it removes only links that still point at it.
+abbr -a d 'mise dot apply --prune'
 # ~/.config/mise links into the checkout; path resolve follows the link, where a
 # lexical ".." would stay inside the link.
 abbr -a dc 'c (path resolve ~/.config/mise/..)'

@@ -79,15 +79,16 @@ that list deploys nothing and says to run `sh scripts/detect-envs.sh --save`.
 ## Day to day
 
 ```sh
-d                    # apply the dotfiles (mise dot apply)
+d                    # apply the dotfiles (mise dot apply --prune)
 dc                   # jump to the checkout
 td                   # edit the shared todo list in tuxedo
 mise dot diff        # preview what an apply would change
 gc owner/repo        # clone a repository under /srv/git
 ```
 
-`d` is `mise dot apply`: the dotfiles are global mise config, so it works from
-any directory and never fetches or bootstraps. The hourly fetch keeps the
+`d` is `mise dot apply --prune`: the dotfiles are global mise config, so it
+works from any directory and never fetches or bootstraps, and a file deleted
+from the checkout loses its link. The hourly fetch keeps the
 checkout current; `git pull` there to take new commits, then `d`.
 `mise bootstrap` is a deliberate repair, for a machine that no longer matches
 its checkout: secrets, user units, and git maintenance are repairs, not

@@ -385,7 +385,7 @@ push_change() { # push_change <path> <content>: a new commit on the fixture's or
 @test "d applies the dotfiles" {
     use_home personal-home
     run --separate-stderr exp_ d
-    assert_output 'mise dot apply'
+    assert_output 'mise dot apply --prune'
 }
 
 # fish resolves the link on disk; a ".." through it would be taken lexically.
