@@ -946,6 +946,23 @@ teardown() { [ -z "${serve_pid:-}" ] || kill "$serve_pid" 2>/dev/null || true; }
     assert_output "$co"
 }
 
+# An identity that cannot decrypt (a YubiKey left unplugged or untouched) is a
+# failed bootstrap, so the final hook keeps "bootstrap needed"; a machine with no
+# identity at all is decrypt-secrets' own exit 0. The steps after it still run.
+@test "the bootstrap fails after its other steps when the secrets cannot be decrypted" {
+    task_home secrets-fail FreeBSD
+    co=$BATS_TEST_TMPDIR/secrets-co
+    mkdir -p "$co"
+    cp -a "$dotfiles_root/scripts" "$co/scripts"
+    printf '#!/bin/sh\nexit 1\n' >"$co/scripts/decrypt-secrets.sh"
+    printf '#!/bin/sh\n: >"%s/later-step"\n' "$BATS_TEST_TMPDIR" >"$co/scripts/add-sudo-credential.sh"
+    task_script=$co/scripts/bootstrap-task.sh
+    run run_task
+    assert_failure
+    assert_output --partial "secrets refresh failed"
+    [ -e "$BATS_TEST_TMPDIR/later-step" ]
+}
+
 # The work Mac keeps its clones flat in ~/Blitzy, one level below the root, so
 # the walker cannot hardcode <host>/<owner>/<repo>.
 @test "the bootstrap registers a flat repos root at the declared depth" {

@@ -47,7 +47,10 @@ because they need a hand, a password or a token that no repository may hold:
   `~/.config/sops/fido2-identity.txt` (or `keys.age`) **before** the bootstrap.
   Without it `scripts/decrypt-secrets.sh` says `no usable SOPS identity`, writes no
   `~/.config/gh/token` and no `~/.ssh/id_smortress`, and the bootstrap still
-  succeeds -- `gh` and `ssh smortress` would simply have nothing to use
+  succeeds -- `gh` and `ssh smortress` would simply have nothing to use. An
+  identity that cannot decrypt (the YubiKey unplugged or untouched) fails the
+  bootstrap after its other steps, so "bootstrap needed" stays until a rerun
+  decrypts
 - `scripts/install-homebrew.sh` is the one step that asks for an admin password
   (it writes `/opt/homebrew`); everything else runs as the user
 - the tailnet login is

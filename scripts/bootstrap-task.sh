@@ -342,8 +342,13 @@ install_noto_color_emoji() {
 
 tighten_ssh_dir
 remove_zellij_copy || log "could not remove the setup screen's zellij copy"
-sh "$(dirname "$0")/decrypt-secrets.sh" \
-    || log "secrets refresh failed; run scripts/decrypt-secrets.sh by hand to see why"
+# No identity at all is decrypt-secrets' exit 0; an identity that cannot decrypt
+# fails the run at the end, so the final hook keeps "bootstrap needed" set.
+secrets_failed=
+sh "$(dirname "$0")/decrypt-secrets.sh" || {
+    secrets_failed=1
+    log "secrets refresh failed; run scripts/decrypt-secrets.sh by hand to see why"
+}
 # Before the agent: its plist and the smortress ProxyCommand both exec a wrapper.
 install_tailscale_wrappers \
     || log "the tailscaled agent and the smortress ProxyCommand have no wrapper to run"
@@ -382,3 +387,4 @@ mise dot status --missing --json >/dev/null 2>&1 || {
     mise dot status --missing >&2
     exit 1
 }
+[ -z "$secrets_failed" ] || exit 1
