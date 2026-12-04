@@ -38,10 +38,10 @@ shellcheck = "0.11.0"
 "aqua:helix-editor/helix" = "25.07.1"
 "aqua:jesseduffield/lazygit" = "0.66.3"
 # Upstream's 0.46.1 has no `zellij remote`; smores56/zellij-build publishes the
-# pinned commit from 0.47.0's line, plus the CLI switch-session patch, as
-# upstream-named tarballs. Swap back to
+# pinned commit from 0.47.0's line, plus the CLI switch-session and terminal
+# font_fallback patches, as upstream-named tarballs. Swap back to
 # aqua:zellij-org/zellij once 0.47.0 is released.
-"github:smores56/zellij-build" = { version = "zellij-793aa61-p1", os = ["macos"], matching = "aarch64-apple-darwin.tar.gz" }
+"github:smores56/zellij-build" = { version = "zellij-793aa61-p2", os = ["macos"], matching = "aarch64-apple-darwin.tar.gz" }
 "aqua:sxyazi/yazi" = "26.9.1"
 "aqua:ajeetdsouza/zoxide" = "0.10.0"
 "aqua:dandavison/delta" = "0.20.1"
