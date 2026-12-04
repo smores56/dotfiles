@@ -63,3 +63,16 @@ shellcheck = "0.11.0"
 "github:floatpane/matcha" = "1.6.0"
 "aqua:tamasfe/taplo" = "0.10.0"
 "aqua:rvben/rumdl" = "0.3.10"
+# yazi's preview stack comes from mise so no host image has to carry it:
+# file detects MIME types, 7zip lists archives (7z and 7zz), chafa is the image
+# driver when no compositor/terminal graphics path applies (umbriel: always),
+# poppler gives pdftoppm for PDFs, ffmpeg for video thumbnails, imagemagick for
+# AVIF/HEIC/JXL and fonts, and resvg for SVG. jq, ripgrep, fd, fzf and zoxide
+# are already above.
+"conda:file" = "5.48"
+"conda:7zip" = "26.06"
+"conda:chafa" = "1.18.3"
+"conda:poppler" = "26.11.0"
+"conda:ffmpeg" = "9.1.0"
+"conda:imagemagick" = "7.1.2_31"
+"conda:resvg" = "0.50.0"
