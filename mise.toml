@@ -38,6 +38,12 @@ min_version = "2026.11.9"
 "~/.config/zellij/config.kdl" = { source = "home/.config/zellij/config.kdl.tera", mode = "template" }
 "~/.local/bin" = { source = "home/.local/bin", mode = "symlink-each" }
 "~/.local/bin/sdlc" = { source = "sdlc/sdlc_issues.py" }
+# git's prefetch prunes only its own shadow refs; this is the hourly leg that
+# moves origin/*. Base lane plus an OS variant, so every Linux host gets it and
+# no macOS host does. Per-file because the desktop lane already claims
+# ~/.config/systemd/user with symlink-each.
+"~/.config/systemd/user/git-fetch.service" = { source = "home/.config/systemd/user/git-fetch.service", variants = [{ os = "linux" }] }
+"~/.config/systemd/user/git-fetch.timer" = { source = "home/.config/systemd/user/git-fetch.timer", variants = [{ os = "linux" }] }
 # maki is built for personal machines: the identity profile, not an OS, decides.
 # Its AGENTS.md is the exception, because Claude imports it on every machine.
 "~/.config/maki" = { source = "home/.config/maki", mode = "symlink-each", exclude = ["AGENTS.md"], variants = [{ profile = "identity" }] }

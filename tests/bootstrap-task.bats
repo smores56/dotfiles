@@ -152,6 +152,11 @@ setup_file() {
     else
         run links_into_repo "$h/.config/lazygit/config.yml"
         assert_success
+        # The base lane carries the hourly fetch on every Linux host.
+        run links_into_repo "$h/.config/systemd/user/git-fetch.timer"
+        assert_success
+        run links_into_repo "$h/.config/systemd/user/git-fetch.service"
+        assert_success
     fi
     # zellij's config is rendered so one environment can size the window's
     # font; without that var the terminal block keeps zellij's own size.
@@ -802,7 +807,7 @@ teardown() { [ -z "${serve_pid:-}" ] || kill "$serve_pid" 2>/dev/null || true; }
     task_home units Linux
     run run_task
     assert_success
-    for unit in ssh-agent.service yubikey-touch-detector.service wallpapers.timer agents-mcp.service agents-session.service agents-events@agents.service; do
+    for unit in ssh-agent.service yubikey-touch-detector.service wallpapers.timer agents-mcp.service agents-session.service agents-events@agents.service git-fetch.timer; do
         run grep -qx "systemctl --user enable --quiet $unit" "$calls"
         assert_success
         run grep -qx "systemctl --user start $unit" "$calls"
@@ -814,12 +819,12 @@ teardown() { [ -z "${serve_pid:-}" ] || kill "$serve_pid" 2>/dev/null || true; }
 # on an already-running unit must not repeat either.
 @test "the bootstrap leaves already-running user units alone" {
     task_home units-up Linux
-    printf '%s\n' ssh-agent.service yubikey-touch-detector.service wallpapers.timer agents-mcp.service agents-session.service agents-events@agents.service >"$h/systemd-state"
+    printf '%s\n' ssh-agent.service yubikey-touch-detector.service wallpapers.timer agents-mcp.service agents-session.service agents-events@agents.service git-fetch.timer >"$h/systemd-state"
     run run_task
     assert_success
     run grep -E '^systemctl --user (enable|start)' "$calls"
     assert_failure
-    for unit in ssh-agent.service yubikey-touch-detector.service wallpapers.timer agents-mcp.service agents-session.service agents-events@agents.service; do
+    for unit in ssh-agent.service yubikey-touch-detector.service wallpapers.timer agents-mcp.service agents-session.service agents-events@agents.service git-fetch.timer; do
         run grep -qx "systemctl --user is-enabled --quiet $unit" "$calls"
         assert_success
         run grep -qx "systemctl --user is-active --quiet $unit" "$calls"
@@ -902,6 +907,66 @@ teardown() { [ -z "${serve_pid:-}" ] || kill "$serve_pid" 2>/dev/null || true; }
     run run_task SMORES_REPOS_ROOT="$root"
     assert_success
     run grep -q 'maintenance start' "$calls"
+    assert_success
+}
+
+# Prefetch rewrites every destination into refs/prefetch/, so it warms objects
+# and never moves origin/*. The hourly fetch is the leg that does, and a second
+# hourly network pass would only duplicate it.
+@test "the bootstrap turns off the scheduled prefetch" {
+    task_home maintenance-prefetch Linux
+    root=$BATS_TEST_TMPDIR/repos-prefetch
+    git init -q "$root/github.com/me/plain"
+    run run_task SMORES_REPOS_ROOT="$root"
+    assert_success
+    run env -i HOME="$h" PATH=/usr/bin:/bin \
+        git config --file "$h/.config/git/local.inc" --get maintenance.prefetch.enabled
+    assert_success
+    assert_output false
+}
+
+# The macOS fetch agent does not exist yet, so the Mac must keep the prefetch it
+# has instead of losing the only leg that warms objects.
+@test "a Mac bootstrap leaves the scheduled prefetch alone" {
+    task_home maintenance-prefetch-mac Darwin
+    root=$BATS_TEST_TMPDIR/repos-prefetch-mac
+    git init -q "$root/github.com/me/plain"
+    run run_task SMORES_REPOS_ROOT="$root"
+    assert_success
+    run env -i HOME="$h" PATH=/usr/bin:/bin \
+        git config --file "$h/.config/git/local.inc" --get maintenance.prefetch.enabled
+    assert_failure
+}
+
+# A fresh host has the fetch timer linked but never enabled, so nothing refreshes
+# origin/* until someone fetches by hand.
+@test "the bootstrap enables the hourly fetch timer" {
+    task_home fetch-linux Linux
+    run run_task
+    assert_success
+    run grep -q 'systemctl --user enable --quiet git-fetch.timer' "$calls"
+    assert_success
+    run grep -q 'systemctl --user start git-fetch.timer' "$calls"
+    assert_success
+}
+
+# The unit is the whole job: one for-each-repo line over the registered list.
+# A gc started from an unattended fetch is the disruptive case, so it is off.
+@test "the fetch unit moves remote refs and the timer catches up" {
+    unit=$dotfiles_root/home/.config/systemd/user/git-fetch.service
+    timer=$dotfiles_root/home/.config/systemd/user/git-fetch.timer
+    run grep -q 'for-each-repo --keep-going --config=maintenance.repo fetch --all --prune --no-tags' "$unit"
+    assert_success
+    run grep -q 'maintenance.auto=false' "$unit"
+    assert_success
+    run grep -q '^OnCalendar=' "$timer"
+    assert_success
+    run grep -q '^Persistent=true' "$timer"
+    assert_success
+    # gh's token is exported by the shell, not the manager; the unit reads it.
+    run grep -q 'config/gh/token' "$unit"
+    assert_success
+    run grep -q '^WorkingDirectory=/' "$unit"
     assert_success
 }
 

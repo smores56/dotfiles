@@ -179,6 +179,17 @@ load_agents_events_linux() {
         "could not start agents-events@agents.service; the event record is missing"
 }
 
+# git's scheduler prunes only its shadow refs, so origin/* stays at whatever the
+# last real fetch saw. This timer is that fetch, and a fresh host has it linked
+# but never enabled.
+load_git_fetch_linux() {
+    [ "$(uname -s)" = Linux ] || return 0
+    command -v systemctl >/dev/null 2>&1 || return 0
+    systemctl --user daemon-reload >/dev/null 2>&1 || true
+    ensure_user_unit git-fetch.timer \
+        "could not start git-fetch.timer; origin/* stays stale until git fetch runs"
+}
+
 # The systemd timers `start` installs run `for-each-repo` over the registered
 # list, so registration below keeps the repos current and `start` only has work
 # when the units are gone or git itself moved. SMORES_REPOS_ROOT lets the tests
@@ -199,15 +210,23 @@ maintenance_scheduled() {
 # for every checkout. Registration is idempotent, so a re-run only adds clones
 # that appeared since the last bootstrap.
 register_git_maintenance() {
-    root=${SMORES_REPOS_ROOT:-$(git config --get smores.reposRoot 2>/dev/null || true)}
-    if [ -z "$root" ] || [ ! -d "$root" ]; then
-        return 0
-    fi
     # The global config is a symlink into the checkout; register into the
     # untracked include so a write never dirties the dotfiles repository.
     local_cfg=$HOME/.config/git/local.inc
     mkdir -p "${local_cfg%/*}" 2>/dev/null || return 0
     [ -e "$local_cfg" ] || : >"$local_cfg" 2>/dev/null || return 0
+    # Prefetch rewrites every destination into refs/prefetch/, so it warms objects
+    # and never moves origin/*; git-fetch.timer is that leg, and a second hourly
+    # network pass would only duplicate it. The macOS agent is a later task, so
+    # the disable waits for it rather than leaving the Mac with neither leg.
+    if [ "$(uname -s)" = Linux ]; then
+        git config --file "$local_cfg" maintenance.prefetch.enabled false 2>/dev/null \
+            || log "could not disable the scheduled prefetch in $local_cfg"
+    fi
+    root=${SMORES_REPOS_ROOT:-$(git config --get smores.reposRoot 2>/dev/null || true)}
+    if [ -z "$root" ] || [ ! -d "$root" ]; then
+        return 0
+    fi
     first=
     for dir in "$root"/*/*/*/; do
         dir=${dir%/}
@@ -294,6 +313,7 @@ load_agents_mcp_linux
 # After the session: the event stream follows it, and agents-watch resumes from
 # a journal cursor, so the stream must outlive any single attach.
 load_agents_events_linux
+load_git_fetch_linux
 register_git_maintenance
 install_noto_color_emoji \
     || log "terminal emoji will not render; run scripts/bootstrap-task.sh by hand to see why"
