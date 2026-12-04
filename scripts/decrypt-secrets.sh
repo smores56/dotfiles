@@ -14,6 +14,9 @@ ssh_key=$HOME/.ssh/id_smortress
 # One decrypt at bootstrap rather than one YubiKey touch per attach: the token
 # never expires, so this is the file a machine keeps and its client reads.
 zellij_token=$config/zellij/web-token
+# matcha's pass_cmd reads this at every launch; decrypting there would prompt
+# for the age identity inside the TUI.
+matcha_pass=$config/matcha/passwords.env
 key=$config/sops/keys.age
 state=${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles/secrets.sha256
 
@@ -69,10 +72,12 @@ have=
 token_marker=
 ssh_key_marker=
 zellij_marker=
+matcha_marker=
 if [ -n "$state_line" ]; then
-    # <cipher sha> <token marker> <ssh key marker> <zellij marker>; a missing
-    # marker forces a decrypt, so a state from an older script still settles.
-    read -r have token_marker ssh_key_marker zellij_marker _rest <<EOF
+    # <cipher sha> <token marker> <ssh key marker> <zellij marker> <matcha
+    # marker>; a missing marker forces a decrypt, so a state from an older
+    # script still settles.
+    read -r have token_marker ssh_key_marker zellij_marker matcha_marker _rest <<EOF
 $state_line
 EOF
 fi
@@ -98,7 +103,13 @@ if ! $prune && [ "$want" = "$have" ] && [ -s "$secrets" ]; then
         none) zellij_ok=yes ;;
         yes) [ -s "$zellij_token" ] && { chmod 600 "$zellij_token"; zellij_ok=yes; } ;;
     esac
-    if [ "$token_ok" = yes ] && [ "$ssh_key_ok" = yes ] && [ "$zellij_ok" = yes ]; then
+    matcha_ok=no
+    case $matcha_marker in
+        none) matcha_ok=yes ;;
+        yes) [ -s "$matcha_pass" ] && { chmod 600 "$matcha_pass"; matcha_ok=yes; } ;;
+    esac
+    if [ "$token_ok" = yes ] && [ "$ssh_key_ok" = yes ] && [ "$zellij_ok" = yes ] \
+            && [ "$matcha_ok" = yes ]; then
         exit 0
     fi
 fi
@@ -158,6 +169,31 @@ elif $prune; then
     log "$cipher has no ZELLIJ_WEB_TOKEN; removed $zellij_token"
 fi
 
+# One file for every account: matcha-pass picks its key out by name, and a
+# cipher with no MATCHA_PASS_* key leaves no file behind.
+matcha_marker=none
+matcha_keys=$(sed -n 's/^\(MATCHA_PASS_[A-Za-z0-9_]*\)=.*/\1/p' "$tmp" | sort -u)
+if [ -n "$matcha_keys" ]; then
+    mkdir -p "$(dirname "$matcha_pass")"
+    rm -f "$matcha_pass.tmp.$$"
+    for matcha_key in $matcha_keys; do
+        matcha_value=$(value_of "$matcha_key")
+        [ -n "$matcha_value" ] || continue
+        printf '%s=%s\n' "$matcha_key" "$matcha_value" >>"$matcha_pass.tmp.$$"
+    done
+    if [ -s "$matcha_pass.tmp.$$" ]; then
+        mv "$matcha_pass.tmp.$$" "$matcha_pass"
+        chmod 600 "$matcha_pass"
+        matcha_marker=yes
+    else
+        rm -f "$matcha_pass.tmp.$$"
+    fi
+fi
+if [ "$matcha_marker" = none ] && $prune; then
+    rm -f "$matcha_pass"
+    log "$cipher has no MATCHA_PASS_*; removed $matcha_pass"
+fi
+
 token_marker=$pat_name:none
 if [ -z "$pat_name" ]; then
     token_marker=hand
@@ -172,5 +208,5 @@ else
 fi
 
 mkdir -p "$(dirname "$state")"
-printf '%s %s %s %s\n' "$want" "$token_marker" "$ssh_key_marker" "$zellij_marker" >"$state"
+printf '%s %s %s %s %s\n' "$want" "$token_marker" "$ssh_key_marker" "$zellij_marker" "$matcha_marker" >"$state"
 log "wrote $secrets"

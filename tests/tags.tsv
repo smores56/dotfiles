@@ -21,6 +21,7 @@ add-sudo-credential	scripts/add-sudo-credential.sh
 check-sudo-pins	scripts/check-sudo-pins.sh
 bootstrap-script	scripts/bootstrap.sh
 decrypt-secrets	scripts/decrypt-secrets.sh
+matcha-pass	home/.local/bin/matcha-pass home/.config/matcha/* tests/matcha-pass.bats
 zellij-remote	home/.local/bin/zellij-remote
 zellij-terminal	home/.local/bin/zellij-terminal home/.local/bin/agents-attach desktop/.config/umbriel/config.toml desktop/.config/aerospace/aerospace.toml desktop/.local/share/applications/dev.zellij.Zellij.desktop tests/zellij-terminal.bats
 wallpapers	desktop/.local/bin/wallpapers tests/wallpapers.bats

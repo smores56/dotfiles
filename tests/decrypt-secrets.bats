@@ -22,6 +22,7 @@ printf 'TINYFISH_API_KEY=%s\n' "$FAKE_TINYFISH"
 [ -n "$FAKE_WORK_PAT" ] && printf 'GITHUB_WORK_PAT=%s\n' "$FAKE_WORK_PAT"
 [ -n "$FAKE_SMORTRESS_SSH_KEY" ] && printf 'SMORTRESS_SSH_KEY=%s\n' "$FAKE_SMORTRESS_SSH_KEY"
 [ -n "$FAKE_ZELLIJ_TOKEN" ] && printf 'ZELLIJ_WEB_TOKEN=%s\n' "$FAKE_ZELLIJ_TOKEN"
+[ -n "$FAKE_MATCHA_PASS" ] && printf 'MATCHA_PASS_THUNDERMAIL=%s\n' "$FAKE_MATCHA_PASS"
 exit 0
 EOF
     # The token is exported by the shell env, never handed to gh: any gh call is a
@@ -55,11 +56,13 @@ EOF
     fake_work_pat=ghp_work
     fake_key=ssh-key-test
     fake_zellij=
+    fake_matcha=
 
     secrets_env=$home/.config/maki/.env
     token=$home/.config/gh/token
     ssh_key=$home/.ssh/id_smortress
     zellij_token=$home/.config/zellij/web-token
+    matcha_pass=$home/.config/matcha/passwords.env
     state=$home/.local/state/dotfiles/secrets.sha256
 }
 
@@ -74,6 +77,7 @@ secrets() {
         FAKE_NEURALWATT="$fake_neuralwatt" FAKE_TINYFISH="$fake_tinyfish" \
         FAKE_PAT="$fake_pat" FAKE_WORK_PAT="$fake_work_pat" \
         FAKE_SMORTRESS_SSH_KEY="$fake_key" FAKE_ZELLIJ_TOKEN="$fake_zellij" \
+        FAKE_MATCHA_PASS="$fake_matcha" \
         DOTFILES_SECRETS="$cipher" \
         sh "$dotfiles_root/scripts/decrypt-secrets.sh" "$@"
 }
@@ -85,6 +89,7 @@ secrets_default() {
         FAKE_NEURALWATT="$fake_neuralwatt" FAKE_TINYFISH="$fake_tinyfish" \
         FAKE_PAT="$fake_pat" FAKE_WORK_PAT="$fake_work_pat" \
         FAKE_SMORTRESS_SSH_KEY="$fake_key" FAKE_ZELLIJ_TOKEN="$fake_zellij" \
+        FAKE_MATCHA_PASS="$fake_matcha" \
         sh "$dotfiles_root/scripts/decrypt-secrets.sh" "$@"
 }
 
@@ -139,6 +144,54 @@ mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
     assert_success
     run test -e "$zellij_token"
     assert_failure
+}
+
+# matcha's pass_cmd reads this file, so a launch never decrypts inside the TUI.
+@test "the mail password is written for matcha-pass, mode 600" {
+    fake_matcha=tb-secret
+    run secrets
+    assert_success
+    run grep -qx 'MATCHA_PASS_THUNDERMAIL=tb-secret' "$matcha_pass"
+    assert_success
+    assert_equal "$(mode_of "$matcha_pass")" 600
+}
+
+@test "the mail password stays out of the Maki cache and the output" {
+    fake_matcha=tb-secret
+    run secrets
+    assert_success
+    refute_output --partial 'tb-secret'
+    run grep -q tb-secret "$secrets_env"
+    assert_failure
+}
+
+@test "a cipher without a mail password leaves no file, and is not an error" {
+    run secrets
+    assert_success
+    run test -e "$matcha_pass"
+    assert_failure
+}
+
+@test "a deleted mail password is restored without a changed file" {
+    fake_matcha=tb-secret
+    run secrets
+    assert_success
+    rm "$matcha_pass"
+    run secrets
+    assert_success
+    assert_equal "$(cat "$matcha_pass" 2>/dev/null)" MATCHA_PASS_THUNDERMAIL=tb-secret
+    assert_equal "$(decrypts)" 2
+}
+
+@test "--prune removes the mail password file" {
+    fake_matcha=tb-secret
+    run secrets
+    assert_success
+    printf 'changed\n' >"$cipher"
+    fake_matcha=
+    run secrets --prune
+    assert_success
+    refute [ -e "$matcha_pass" ]
 }
 
 @test "the smortress key stays out of the Maki cache and the output" {
