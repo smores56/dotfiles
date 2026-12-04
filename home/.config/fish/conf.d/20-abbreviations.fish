@@ -11,9 +11,9 @@ abbr -a m mkdir -p
 abbr -a td tuxedo /srv/files/todos/todo.txt
 abbr -a a maki
 abbr -a s 'sdlc tui'
-# The update itself is a function so it can skip a no-op pull; the abbreviation
-# keeps the command legible.
-abbr -a d dotfiles-sync
+# mise applies the checkout it is handed and never fetches it, while the hourly
+# fetch moves origin/* only, so the pull stays in the command.
+abbr -a d 'git -C ~/.dotfiles pull --ff-only --no-rebase --autostash; and mise -C ~/.dotfiles bootstrap --prune-dotfiles --force-dotfiles --yes'
 abbr -a gw git worktree
 # r jumps to a personal checkout; /srv/git is <host>/<owner>/<repo>.
 abbr -a r 'printf "%s\n" /srv/git/*/*/* | string replace /srv/git/ "" | fzf | read -l f; and cd /srv/git/$f'

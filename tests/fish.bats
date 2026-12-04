@@ -344,9 +344,7 @@ exp_() { # exp_ <name>: an abbreviation's expansion, or nothing
     assert_output 'sdlc tui'
 }
 
-# `dotfiles-sync` (abbreviated `d`) pulls ~/.dotfiles and applies only what the
-# pull changed. The fixture repo has a local origin, so nothing here touches the
-# network, and a mise stub records the bootstrap it would have run.
+# The fixture repo has a local origin, so nothing here touches the network.
 dotfiles_repo() {
     repo=$h/.dotfiles
     upstream=$BATS_TEST_TMPDIR/dotfiles-upstream
@@ -359,17 +357,6 @@ dotfiles_repo() {
     git -C "$repo" commit -qm init
     git -C "$repo" remote add origin "$upstream"
     git -C "$repo" push -qu origin main
-    cat >"$h/.local/bin/mise" <<'EOF'
-#!/bin/sh
-printf 'mise %s\n' "$*" >>"$MISE_CALLS"
-for arg in "$@"; do
-    [ "$arg" = status ] || continue
-    [ -n "${MISE_STATUS_FILE:-}" ] && cat "$MISE_STATUS_FILE"
-done
-exit 0
-EOF
-    chmod 755 "$h/.local/bin/mise"
-    fish_extra=(MISE_CALLS=$BATS_TEST_TMPDIR/mise.calls)
 }
 
 push_change() { # push_change <path> <content>: a new commit on the fixture's origin
@@ -381,139 +368,37 @@ push_change() { # push_change <path> <content>: a new commit on the fixture's or
     printf '%s\n' "$2" >"$other/$1"
     git -C "$other" add -A
     git -C "$other" commit -qm change
-    git -C "$other" push -q
+    git -C "$other" push -q origin main
 }
 
-mise_calls() { cat "$BATS_TEST_TMPDIR/mise.calls" 2>/dev/null || true; }
-
-@test "d does nothing when the pull is already up to date" {
-    use_home personal-home
-    dotfiles_repo
-    run --separate-stderr fi_ dotfiles-sync
-    assert_success
-    # fish startup asks mise for a tool, so the file exists; assert on the
-    # bootstrap, not on the file.
-    run test -s "$BATS_TEST_TMPDIR/mise.calls"
-    assert_success
-    run grep -q bootstrap "$BATS_TEST_TMPDIR/mise.calls"
-    assert_failure
-    assert_no_fish_noise
-}
-
-# The old command applied the working tree; an edit without a pull is still work.
-@test "d applies an uncommitted change instead of skipping" {
-    use_home personal-home
-    dotfiles_repo
-    printf 'local\n' >"$repo/local-edit"
-    run --separate-stderr fi_ dotfiles-sync
-    assert_success
-    run mise_calls
-    assert_output --partial 'bootstrap --prune-dotfiles'
-    refute_output --partial '--skip'
-}
-
-@test "d skips the tool and repo checks when the pull only changes dotfiles" {
-    use_home personal-home
-    dotfiles_repo
-    push_change home/.config/fish/extra.fish '# change'
-    run --separate-stderr fi_ dotfiles-sync
-    assert_success
-    run mise_calls
-    assert_output --partial 'bootstrap --prune-dotfiles --skip repos,tools'
-}
-
-@test "d runs the full bootstrap when the pull changes the mise config" {
-    use_home personal-home
-    dotfiles_repo
-    push_change mise.toml '# change'
-    run --separate-stderr fi_ dotfiles-sync
-    assert_success
-    run mise_calls
-    assert_output --partial 'bootstrap --prune-dotfiles'
-    refute_output --partial '--skip'
-}
-
-# ~/.config/mise is a symlink to global/, so that tree is the real tool config.
-@test "d runs the full bootstrap when the pull touches the global tool config" {
-    use_home personal-home
-    dotfiles_repo
-    push_change global/config.toml '# change'
-    run --separate-stderr fi_ dotfiles-sync
-    assert_success
-    run mise_calls
-    assert_output --partial 'bootstrap --prune-dotfiles'
-    refute_output --partial '--skip'
-}
-
-@test "d abbreviates dotfiles-sync, which is a function" {
+# The pull stays in the abbreviation: mise applies the checkout it is given and
+# never fetches it, and the hourly fetch moves origin/*, not local main.
+@test "d pulls the checkout and applies every dotfile" {
     use_home personal-home
     run --separate-stderr exp_ d
-    assert_output dotfiles-sync
-    run --separate-stderr fi_ 'functions -q dotfiles-sync; and echo yes'
-    assert_output yes
+    assert_output 'git -C ~/.dotfiles pull --ff-only --no-rebase --autostash; and mise -C ~/.dotfiles bootstrap --prune-dotfiles --force-dotfiles --yes'
 }
 
-# --- dotfiles-sync --check: what the prompt runs ------------------------------
-
-@test "dotfiles-sync --check says nothing when the checkout is up to date" {
-    use_home personal-home
-    dotfiles_repo
-    run --separate-stderr fi_ 'dotfiles-sync --check'
-    assert_success
-    assert_output ""
+@test "the sync script is gone" {
+    run test -e "$dotfiles_root/home/.config/fish/functions/dotfiles-sync.fish"
+    assert_failure
 }
 
-@test "dotfiles-sync --check counts the commits the sync would pull" {
+# The hourly fetch keeps the upstream ref fresh, so the prompt needs no network.
+@test "the right prompt counts the commits the checkout is behind" {
     use_home personal-home
     dotfiles_repo
     push_change home/.config/fish/extra.fish '# change'
-    run --separate-stderr fi_ 'dotfiles-sync --check'
-    assert_success
-    assert_output --partial 'dotfiles'
-    assert_output --partial '1'
-}
-
-@test "dotfiles-sync --check reports dotfiles the checkout has not applied" {
-    use_home personal-home
-    dotfiles_repo
-    printf '%s\n' 'dotfiles  ~/.config/fish  symlink-each /src  differs (1 missing)' \
-        >"$BATS_TEST_TMPDIR/status"
-    fish_extra=(MISE_CALLS=$BATS_TEST_TMPDIR/mise.calls MISE_STATUS_FILE=$BATS_TEST_TMPDIR/status)
-    run --separate-stderr fi_ 'dotfiles-sync --check'
-    assert_success
-    assert_output --partial 'dotfiles'
-    assert_output --partial '!'
-}
-
-@test "dotfiles-sync --check does not fetch while its result is fresh" {
-    use_home personal-home
-    dotfiles_repo
-    fish_extra=(MISE_CALLS=$BATS_TEST_TMPDIR/mise.calls DOTFILES_CHECK_TTL=3600)
-    push_change home/.config/fish/extra.fish '# change'
-    run --separate-stderr fi_ 'dotfiles-sync --check'
-    assert_output --partial '1'
-    # A second commit would make the count 2; only a fresh fetch could see it.
-    push_change home/.config/fish/another.fish '# change'
-    run --separate-stderr fi_ 'dotfiles-sync --check'
-    refute_output --partial '2'
-    assert_output --partial '1'
-}
-
-@test "dotfiles-sync --check applies nothing" {
-    use_home personal-home
-    dotfiles_repo
-    run --separate-stderr fi_ 'dotfiles-sync --check'
-    run mise_calls
-    refute_output --partial '--prune-dotfiles'
-}
-
-@test "fish_right_prompt renders the dotfiles check" {
-    use_home personal-home
-    dotfiles_repo
-    push_change home/.config/fish/extra.fish '# change'
+    git -C "$repo" fetch -q origin
     run --separate-stderr fi_ 'fish_right_prompt'
-    assert_output --partial 'dotfiles'
-    assert_output --partial '1'
+    assert_output --partial 'dotfiles ↑1'
+}
+
+@test "the right prompt says nothing when the checkout is current" {
+    use_home personal-home
+    dotfiles_repo
+    run --separate-stderr fi_ 'fish_right_prompt'
+    assert_output ""
 }
 
 @test "config.fish asks async-prompt for the right prompt" {
