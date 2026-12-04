@@ -1,16 +1,6 @@
-# Git and SSH identity for personal machines; smoreswork uses mise.work.toml. A
-# literal `source` is the Linux checkout path: mise renders no template there.
+# Git and SSH identity for personal machines; smoreswork uses mise.work.toml. Its
+# files are the identity dotfile group.
 
 [vars]
 repos_root = "/srv/git"
 repos_depth = "3"
-
-[dotfiles]
-"~/.config/git/config" = { source = "/srv/git/github.com/smores56/dotfiles/identity/.config/git/config" }
-"~/.ssh/config" = { source = "/srv/git/github.com/smores56/dotfiles/identity/.ssh/config" }
-"~/.ssh/smortress.conf" = {}
-"~/.config/shell/env.d/20-identity.sh" = { source = "/srv/git/github.com/smores56/dotfiles/identity/.config/shell/env.d/20-identity.sh" }
-"~/.config/fish/conf.d/85-identity.fish" = { source = "/srv/git/github.com/smores56/dotfiles/identity/.config/fish/conf.d/85-identity.fish.tera", mode = "template" }
-"~/.config/git/machine.inc" = { source = "/srv/git/github.com/smores56/dotfiles/identity/.config/git/machine.inc.tera", mode = "template" }
-"~/.config/git/template/hooks/post-checkout" = { source = "/srv/git/github.com/smores56/dotfiles/identity/.config/git/template/hooks/post-checkout" }
-"~/.config/git/work.inc" = { source = "/srv/git/github.com/smores56/dotfiles/identity/.config/git/work.inc" }

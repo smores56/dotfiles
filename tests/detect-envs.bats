@@ -110,7 +110,7 @@ save_envs() {
     local home=$BATS_TEST_TMPDIR/save-home
     mkdir -p "$home/.config/mise"
     printf 'env = ["desktop", "work"]\n' >"$home/.config/mise/miserc.local.toml"
-    printf '[bootstrap]\ndotfile_groups = ["home", "desktop", "work"]\n' >"$home/.config/mise/config.local.toml"
+    printf '[bootstrap]\ndotfile_groups = ["home", "sdlc", "desktop", "work"]\n' >"$home/.config/mise/config.local.toml"
     run save_envs "$home" Linux '' FAKE_DM=1
     assert_success
     assert_output ''
@@ -164,7 +164,7 @@ FOO = "1"'
     assert_equal "$status" 3
     run cat "$home/.config/mise/config.local.toml"
     assert_output '[bootstrap]
-dotfile_groups = ["home", "desktop", "identity"]'
+dotfile_groups = ["home", "sdlc", "desktop", "identity"]'
 }
 
 @test "--save leaves out an environment that has no group" {
@@ -174,13 +174,13 @@ dotfile_groups = ["home", "desktop", "identity"]'
     assert_equal "$status" 3
     run cat "$home/.config/mise/config.local.toml"
     assert_output '[bootstrap]
-dotfile_groups = ["home", "desktop", "work"]'
+dotfile_groups = ["home", "sdlc", "desktop", "work"]'
 }
 
 @test "--save keeps the other keys of config.local.toml and replaces a stale list" {
     local home=$BATS_TEST_TMPDIR/save-home
     mkdir -p "$home/.config/mise"
-    printf '[settings]\nfoo = 1\n\n[bootstrap]\ndotfile_groups = ["home", "work"]\nother = 2\n' \
+    printf '[settings]\nfoo = 1\n\n[bootstrap]\ndotfile_groups = ["home", "sdlc", "work"]\nother = 2\n' \
         >"$home/.config/mise/config.local.toml"
     run save_envs "$home" Linux identity
     assert_equal "$status" 3
@@ -189,7 +189,7 @@ dotfile_groups = ["home", "desktop", "work"]'
 foo = 1
 
 [bootstrap]
-dotfile_groups = ["home", "identity"]
+dotfile_groups = ["home", "sdlc", "identity"]
 other = 2'
 }
 
@@ -215,7 +215,7 @@ other = 2'
     assert_equal "$status" 3
     run cat "$home/.config/mise/config.local.toml"
     assert_output '[bootstrap]
-dotfile_groups = ["home", "desktop", "work"]'
+dotfile_groups = ["home", "sdlc", "desktop", "work"]'
 }
 
 # check_groups <home> <envs>: what the pre-dotfiles hook runs, fail-closed.
@@ -228,7 +228,7 @@ check_groups() {
 @test "--check passes when the list matches the environments" {
     local home=$BATS_TEST_TMPDIR/save-home
     mkdir -p "$home/.config/mise"
-    printf '[bootstrap]\ndotfile_groups = ["home", "desktop", "identity"]\n' >"$home/.config/mise/config.local.toml"
+    printf '[bootstrap]\ndotfile_groups = ["home", "sdlc", "desktop", "identity"]\n' >"$home/.config/mise/config.local.toml"
     run check_groups "$home" desktop,identity
     assert_success
 }
@@ -245,9 +245,21 @@ check_groups() {
 @test "--check fails when the list is stale" {
     local home=$BATS_TEST_TMPDIR/save-home
     mkdir -p "$home/.config/mise"
-    printf '[bootstrap]\ndotfile_groups = ["home", "identity"]\n' >"$home/.config/mise/config.local.toml"
+    printf '[bootstrap]\ndotfile_groups = ["home", "sdlc", "identity"]\n' >"$home/.config/mise/config.local.toml"
     run check_groups "$home" desktop,identity
     assert_failure
-    assert_output --partial 'home, identity'
-    assert_output --partial 'home, desktop, identity'
+    assert_output --partial 'home, sdlc, identity'
+    assert_output --partial 'home, sdlc, desktop, identity'
+}
+
+# A machine with no environments still deploys the groups every machine has, and
+# the empty set must not read as "no check requested".
+@test "--check with no environments expects only the shared groups" {
+    local home=$BATS_TEST_TMPDIR/save-home
+    mkdir -p "$home/.config/mise"
+    run check_groups "$home" ''
+    assert_failure
+    printf '[bootstrap]\ndotfile_groups = ["home", "sdlc"]\n' >"$home/.config/mise/config.local.toml"
+    run check_groups "$home" ''
+    assert_success
 }

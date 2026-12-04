@@ -38,20 +38,21 @@ esac
 # global config from a checkout mise owns. The CI checkout can be a PR merge
 # commit, which is not advertised as a ref, so name it on a local branch first.
 source=$HOME/ci-source
-# global/ names the checkout in literal dotfile sources: the Linux machines' path
-# and, for the work Mac, its own.
-case $env_set in
-    *work*) from_dir=$HOME/.local/state/dotfiles ;;
-    *) from_dir=/srv/git/github.com/smores56/dotfiles ;;
-esac
+from_dir=${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles
 MISE_TRUSTED_CONFIG_PATHS=$root:$from_dir
 export MISE_TRUSTED_CONFIG_PATHS
 rm -rf "$source"
 cp -a "$root" "$source"
 git -C "$source" checkout -q -B ci-apply
 
+# The first run only clones and links; the machine's set and dotfile groups are
+# saved through the link before anything deploys, as install-mise.sh does.
 "$mise" bootstrap --from "file://$source?ref=ci-apply" --from-dir "$from_dir" \
-    --config-dir global -E "$env_set" --save-env --skip packages,user --yes
+    --config-dir global --only files --yes
+status=0
+DOTFILES_ENVS=$env_set sh "$from_dir/scripts/detect-envs.sh" --save || status=$?
+[ "$status" -eq 3 ] || fail "detect-envs.sh --save exited $status, not 3"
+"$mise" bootstrap -E "$env_set" --skip packages,user --yes
 # From the home directory, as a machine runs it: the checkout is not the cwd.
 (cd "$HOME" && "$mise" -E "$env_set" dot status)
 

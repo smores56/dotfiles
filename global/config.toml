@@ -7,7 +7,7 @@ locked = true
 experimental = true
 # The checkout is whatever ~/.config/mise links into, so the root follows it
 # and a moved checkout needs no edit here. canonicalize resolves the link.
-dotfiles.root = "{{ mise_config_dir | canonicalize | dirname }}/home"
+dotfiles.root = "{{ mise_config_dir | canonicalize | dirname }}"
 
 [tools]
 # tofu/opentofu for homelab-platform and the Cloudflare state.

@@ -12,7 +12,7 @@ load helpers
 }
 
 @test "the maki agents URL and the unit port agree" {
-    url=$(sed -n 's|^url = "http://127.0.0.1:\([0-9]*\)/mcp"$|\1|p' "$dotfiles_root/home/.config/maki/mcp.toml")
+    url=$(sed -n 's|^url = "http://127.0.0.1:\([0-9]*\)/mcp"$|\1|p' "$dotfiles_root/identity/.config/maki/mcp.toml")
     port=$(sed -n 's|.*--port \([0-9]*\).*|\1|p' "$dotfiles_root/desktop/.config/systemd/user/agents-mcp.service")
     assert_equal "$url" "$port"
 }

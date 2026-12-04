@@ -23,22 +23,26 @@ assert_silent() {
     assert_equal "$output$stderr" ""
 }
 
-# checkout_copy <dir>: this tree as a machine's checkout. global/ names its
-# checkout in literal `source`s, because mise renders no template there, so the
-# copy points both machines' paths at itself. The mise link, and the
-# miserc.local.toml written through it, then belong to the copy, not the tree.
+# checkout_copy <dir> [<envs>]: this tree as a machine's checkout, so the mise
+# link, and the selection written through it, belong to the copy and not to the
+# tree. With <envs> it saves that set and its dotfile groups the way a machine
+# does; "base" saves only the groups every machine has, and no argument saves
+# nothing.
 checkout_copy() {
-    local item f
+    local item status=0
     mkdir -p "$1"
     for item in "$dotfiles_root"/* "$dotfiles_root"/.[!.]*; do
         case ${item##*/} in .git | .worktrees) continue ;; esac
         cp -a "$item" "$1/"
     done
-    for f in "$1"/global/*.toml "$1"/global/conf.d/*.toml; do
-        sed -e "s|/srv/git/github.com/smores56/dotfiles|$1|g" \
-            -e "s|~/.local/state/dotfiles|$1|g" "$f" >"$f.new"
-        mv "$f.new" "$f"
-    done
+    case ${2-} in
+        '') ;;
+        base) printf '[bootstrap]\ndotfile_groups = ["home", "sdlc"]\n' >"$1/global/config.local.toml" ;;
+        *)
+            DOTFILES_ENVS=$2 MISE_CONFIG_DIR=$1/global sh "$1/scripts/detect-envs.sh" --save || status=$?
+            [ "$status" -eq 3 ] || return 1
+            ;;
+    esac
 }
 
 # link_checkout <home> <checkout>: what `mise bootstrap --config-dir global` does.

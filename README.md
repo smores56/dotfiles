@@ -57,16 +57,22 @@ because they need a hand, a password or a token that no repository may hold:
   password
 
 The environments are picked from the machine (see the table above); set
-`DOTFILES_ENVS` to override them. The set is saved in
-`~/.config/mise/miserc.local.toml`, because mise loads `mise.<env>.toml` only
-while `MISE_ENV` names it, and a shell or shim never sees `-E`. A bootstrap that
-finds the file missing (a hand run, or one set up with `--adopt`) saves it and
-exits, so run it once more to apply the lane. To change the set later, run
-`mise bootstrap -E <set> --save-env`.
+`DOTFILES_ENVS` to override them. `scripts/detect-envs.sh --save` records the set
+twice, in the checkout's `global/` (the gitignored files the link exposes):
+`miserc.local.toml` holds the environments, because mise loads `mise.<env>.toml`
+only while `MISE_ENV` names it and a shell or shim never sees `-E`, and
+`config.local.toml` holds the dotfile groups, `home`, `sdlc` and one per
+environment that has a directory here. mise applies every declared group when
+none is selected, so a bootstrap or `d` whose active environments do not match
+that list deploys nothing and says to run `sh scripts/detect-envs.sh --save`.
+`install-mise.sh` does it for you; to change the set later, delete
+`~/.config/mise/miserc.local.toml` and run
+`DOTFILES_ENVS=<set> sh scripts/detect-envs.sh --save`.
 
 | If it fails with | Do this |
 | --- | --- |
 | `macOS keeps its clone under ~/.local/state` | run `~/.local/state/dotfiles/scripts/install-mise.sh` instead |
+| `has no dotfile_groups` or `selects [...] but the environments need [...]` | run `sh scripts/detect-envs.sh --save` from the checkout, then re-run |
 | `not a plain clone` | remove the old checkout and re-run |
 | mise refusing to replace a file | sort out the conflict by hand, then re-run |
 

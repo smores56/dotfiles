@@ -9,9 +9,8 @@
 set -eu
 
 REPO_URL=https://github.com/smores56/dotfiles.git
-# The literal sources in global/ name these paths.
 case $(uname -s) in
-    Darwin) CHECKOUT=$HOME/.local/state/dotfiles ;;
+    Darwin) CHECKOUT=${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles ;;
     *) CHECKOUT=/srv/git/github.com/smores56/dotfiles ;;
 esac
 
@@ -35,6 +34,15 @@ printf 'install-mise: %s for %s\n' "$("$mise" --version)" "$envs"
 PATH=$HOME/.local/bin:$PATH
 export PATH
 
+# The first run only clones the checkout and links ~/.config/mise to its global/:
+# the environments and dotfile groups are saved there before anything deploys,
+# because the pre-dotfiles hook refuses to deploy without them.
 "$mise" bootstrap \
     --from "$REPO_URL" --from-dir "$CHECKOUT" --config-dir global \
-    -E "$envs" --save-env --skip user --update --yes "$@"
+    --only files --update --yes
+status=0
+DOTFILES_ENVS=$envs sh "$(dirname "$0")/detect-envs.sh" --save || status=$?
+# 3 is "wrote the selection", which is what a fresh machine needs.
+[ "$status" -eq 0 ] || [ "$status" -eq 3 ] \
+    || die "could not save the machine set (detect-envs.sh exited $status)"
+"$mise" bootstrap -E "$envs" --skip user --yes "$@"

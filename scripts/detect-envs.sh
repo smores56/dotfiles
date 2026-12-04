@@ -10,6 +10,7 @@
 # environments deploy: mise applies every declared group when none is selected.
 set -eu
 
+checking=
 check=
 case ${1-} in
     '') save= ;;
@@ -17,6 +18,7 @@ case ${1-} in
     --check)
         [ $# -eq 2 ] || { printf 'usage: %s --check <envs>\n' "$0" >&2; exit 2; }
         save=
+        checking=1
         check=$2
         ;;
     *)
@@ -26,7 +28,7 @@ case ${1-} in
 esac
 
 # Each environment with a directory of its own in the checkout is a dotfile group
-# of the same name; home is every machine's.
+# of the same name; home and sdlc are every machine's.
 # The inference needs neither, so a bare run works without a HOME.
 locate() {
     case $0 in */*) here=${0%/*} ;; *) here=. ;; esac
@@ -37,7 +39,7 @@ locate() {
 
 # groups_for <comma-separated envs>: the groups, comma-separated.
 groups_for() {
-    out=home
+    out=home,sdlc
     old_ifs=$IFS
     IFS=,
     # Intentional splitting: the set is a comma-separated list.
@@ -63,7 +65,7 @@ current_groups() {
     ' "$groups_file" | sed 's/^[^[]*\[//; s/\].*$//; s/[" ]//g'
 }
 
-if [ -n "$check" ]; then
+if [ -n "$checking" ]; then
     locate
     want=$(groups_for "$check")
     have=$(current_groups)

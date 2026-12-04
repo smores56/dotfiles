@@ -3,17 +3,28 @@
 # agent rules, the SDLC registries, and the ssh agent forwarding.
 load ../helpers
 
-@test "the checkout root matches in repos_root, bootstrap, and the dotfiles sources" {
+@test "the checkout root matches in repos_root, bootstrap, and the install script" {
     var_root=$(sed -n 's|^repos_root = "\(/[^"]*\)"$|\1|p' "$dotfiles_root/global/mise.identity.toml" | head -1)
     boot_root=$(sed -n 's|^ROOT=${BOOTSTRAP_ROOT:-\(/[^}]*\)}$|\1|p' "$dotfiles_root/scripts/bootstrap.sh" | head -1)
     run test -n "$var_root" -a "$var_root" = "$boot_root"
     assert_success
-    # The Linux machines' checkout is the clone under that root, and the install
-    # script and the literal dotfile sources say the same path.
+    # The Linux machines' checkout is the clone under that root.
     run grep -qF "$var_root/github.com/smores56/dotfiles" "$dotfiles_root/scripts/install-mise.sh"
     assert_success
-    run grep -qF "source = \"$var_root/github.com/smores56/dotfiles/" "$dotfiles_root/global/conf.d/dotfiles.toml"
-    assert_success
+}
+
+# mise renders no template in a dotfile source, so a path there would name one
+# machine's checkout; a group's relative source starts at its root instead.
+@test "no dotfile source names a checkout path" {
+    run grep -nE 'source = "(/|~|\.\.)' "$dotfiles_root"/global/*.toml "$dotfiles_root"/global/conf.d/*.toml
+    assert_failure
+}
+
+# A more local file's list replaces the others, so an environment that set one
+# would silently take over the machine's own.
+@test "only the machine's own file selects dotfile groups" {
+    run grep -nE '^[[:space:]]*dotfile_groups[[:space:]]*=' "$dotfiles_root"/global/*.toml "$dotfiles_root"/global/conf.d/*.toml
+    assert_failure
 }
 
 @test "bootstrap makes a plain clone and no git get alias remains" {

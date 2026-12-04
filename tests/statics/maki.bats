@@ -5,7 +5,7 @@
 load ../helpers
 
 @test "no file exports a provider key" {
-    run grep -rnE '^\s*export (NEURALWATT|TINYFISH)_API_KEY' "$dotfiles_root/home"
+    run grep -rnE '^\s*export (NEURALWATT|TINYFISH)_API_KEY' "$dotfiles_root/home" "$dotfiles_root/identity"
     assert_failure
 }
 

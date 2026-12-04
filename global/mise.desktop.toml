@@ -1,36 +1,12 @@
-# The desktop lane: tools only machines with a display need, then its
-# dotfiles and packages. A literal `source` is the Linux path or, on a macOS
-# entry, the work Mac's: mise renders no template there.
+# The desktop lane: tools only machines with a display need, then its packages;
+# its files are the desktop dotfile group.
+
 [tools]
 "aqua:umlx5h/gtrash" = { version = "0.0.6", os = ["linux"] }
 "aqua:rclone/rclone" = { version = "1.76.0", os = ["linux"] }
 # Noctalia's Bitwarden plugin drives the official CLI; the Flatpak app's copy is
 # inside its sandbox and not on PATH.
 "aqua:bitwarden/clients" = { version = "2026.10.1", os = ["linux"] }
-
-[dotfiles]
-"~/.config/aerospace/aerospace.toml" = { source = "~/.local/state/dotfiles/desktop/.config/aerospace/aerospace.toml", variants = [{ os = "macos" }] }
-"~/.local/bin/wallpapers" = { source = "/srv/git/github.com/smores56/dotfiles/desktop/.local/bin/wallpapers", variants = [{ os = "linux" }] }
-"~/.config/systemd/user" = { source = "/srv/git/github.com/smores56/dotfiles/desktop/.config/systemd/user", mode = "symlink-each", variants = [{ os = "linux" }] }
-# Quadlet units: the Stremio server builds its image from the Containerfile in
-# the same directory, so the server and its GPU passthrough survive a reinstall.
-"~/.config/containers/systemd" = { source = "/srv/git/github.com/smores56/dotfiles/desktop/.config/containers/systemd", mode = "symlink-each", variants = [{ os = "linux" }] }
-"~/.config/fish/conf.d/80-desktop.fish" = { source = "/srv/git/github.com/smores56/dotfiles/desktop/.config/fish/conf.d/80-desktop.fish", variants = [{ os = "linux" }] }
-"~/.config/mimeapps.list" = { source = "/srv/git/github.com/smores56/dotfiles/desktop/.config/mimeapps.list", mode = "copy", variants = [{ os = "linux" }] }
-"~/.config/umbriel" = { source = "/srv/git/github.com/smores56/dotfiles/desktop/.config/umbriel", mode = "symlink-each", variants = [{ os = "linux" }] }
-"~/.local/share/applications/dev.zellij.Zellij.desktop" = { source = "/srv/git/github.com/smores56/dotfiles/desktop/.local/share/applications/dev.zellij.Zellij.desktop", mode = "copy", variants = [{ os = "linux" }] }
-# The mailto handler; a copy, like the zellij entry, because matcha's own
-# setup-mailto rewrites it with a versioned install path.
-"~/.local/share/applications/matcha.desktop" = { source = "/srv/git/github.com/smores56/dotfiles/desktop/.local/share/applications/matcha.desktop", mode = "copy", variants = [{ os = "linux" }] }
-"~/.config/noctalia" = { source = "/srv/git/github.com/smores56/dotfiles/desktop/.config/noctalia", mode = "symlink-each", variants = [{ os = "linux" }] }
-# Google Sans Code v7.001 (googlefonts/googlesans-code, GoogleSansCode-v7.001.zip
-# sha256 eebba2a438882396e8530cad6d6cb80182b0afb6e9e0ad07b7340359a53ba2e9),
-# renamed because mise reads "[MONO,wght]" as a glob. macOS does not reliably
-# register a symlinked font, so it gets copies.
-"~/Library/Fonts/GoogleSansCode-MONO-VF.ttf" = { source = "~/.local/state/dotfiles/desktop/fonts/GoogleSansCode-MONO-VF.ttf", mode = "copy", variants = [{ os = "macos" }] }
-"~/Library/Fonts/GoogleSansCode-Italic-MONO-VF.ttf" = { source = "~/.local/state/dotfiles/desktop/fonts/GoogleSansCode-Italic-MONO-VF.ttf", mode = "copy", variants = [{ os = "macos" }] }
-"~/.local/share/fonts/GoogleSansCode-MONO-VF.ttf" = { source = "/srv/git/github.com/smores56/dotfiles/desktop/fonts/GoogleSansCode-MONO-VF.ttf", variants = [{ os = "linux" }] }
-"~/.local/share/fonts/GoogleSansCode-Italic-MONO-VF.ttf" = { source = "/srv/git/github.com/smores56/dotfiles/desktop/fonts/GoogleSansCode-Italic-MONO-VF.ttf", variants = [{ os = "linux" }] }
 
 [bootstrap.packages]
 # mise configures no Flatpak remotes; the pre-packages hook adds Flathub.

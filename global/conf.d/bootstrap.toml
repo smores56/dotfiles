@@ -8,31 +8,18 @@
 "~/.local/share/fish-plugins/async-prompt" = { url = "https://github.com/acomagu/fish-async-prompt.git", ref = "b90e8a8c6d1634d8f04f1532b164b99530445159" }
 "~/.local/share/fish-plugins/done" = { url = "https://github.com/franciscolourenco/done.git", ref = "998ad4f5fc9cee36c09840a7e635b56428e554f9" }
 
-# A checkout that moved leaves mise dotfile state keyed by the old source path;
-# --prune-dotfiles then deletes the links the live entries own, so every other
-# bootstrap undid half the dotfiles.
+# mise applies every declared group when none is selected, and a stale list
+# deploys the wrong ones: the list scripts/detect-envs.sh --save writes for the
+# active environments must be there, or nothing is deployed. A checkout that
+# moved leaves mise dotfile state keyed by the old source path; --prune-dotfiles
+# then deletes the links the live entries own, so every other bootstrap undid
+# half the dotfiles.
 [bootstrap.hooks.pre-dotfiles]
-description = "drop dotfile state from another checkout path"
-run = '''sh "{{ mise_config_dir | canonicalize | dirname }}/scripts/prune-dotfile-state.sh"'''
-
-# `--save-env` is what records the machine set for shells and shims, and a hand
-# run or an --adopt bootstrap skips it: the env-specific tools are then shims
-# that fail at exec. Save the set here, and stop so the rerun loads it; the
-# dotfiles and tools this run applied without it are the base lane only.
-[bootstrap.hooks.final]
-description = "save the machine's mise environments for the next run"
+description = "check the dotfile groups, drop dotfile state from another checkout path"
 run = '''
-status=0
-sh "{{ mise_config_dir | canonicalize | dirname }}/scripts/detect-envs.sh" --save || status=$?
-if [ "$status" -eq 0 ]; then
-    exit 0
-fi
-if [ "$status" -eq 3 ]; then
-    printf "bootstrap: saved the mise environments for this machine; run mise bootstrap again to apply them\n" >&2
-else
-    printf "bootstrap: could not save the mise environments (detect-envs.sh exited %s)\n" "$status" >&2
-fi
-exit 1
+checkout="{{ mise_config_dir | canonicalize | dirname }}"
+sh "$checkout/scripts/detect-envs.sh" --check "{{ mise_env | default(value=[]) | join(sep=",") }}" || exit 1
+sh "$checkout/scripts/prune-dotfile-state.sh"
 '''
 
 [tasks.bootstrap]

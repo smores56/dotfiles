@@ -54,13 +54,16 @@ mise_in() { # mise_in <home> <env set> <args...>
 }
 
 # apply_home <fixture> <env set> <args...>: applies once into
-# $BATS_FILE_TMPDIR/<fixture> and records the status the "exits 0" tests assert.
-# Applying each environment is the bulk of this suite's runtime, so every test
-# copies a fixture instead of applying again.
+# $BATS_FILE_TMPDIR/<fixture>, from a checkout that saved that set and its groups,
+# and records the status the "exits 0" tests assert. Applying each environment is
+# the bulk of this suite's runtime, so every test copies a fixture instead of
+# applying again.
 apply_home() {
     local fixture=$1 env=$2 status=0
     shift 2
-    mkdir -p "$BATS_FILE_TMPDIR/$fixture"
+    mkdir -p "$BATS_FILE_TMPDIR/$fixture" "$BATS_FILE_TMPDIR/checkouts/$fixture"
+    checkout=$(cd -P "$BATS_FILE_TMPDIR/checkouts/$fixture" && pwd -P)
+    checkout_copy "$checkout" "$env"
     mise_in "$BATS_FILE_TMPDIR/$fixture" "$env" "$@" \
         >"$BATS_FILE_TMPDIR/$fixture.apply.log" 2>&1 || status=$?
     printf '%s\n' "$status" >"$BATS_FILE_TMPDIR/$fixture.status"
@@ -148,11 +151,6 @@ picker_fixtures() { # picker_fixtures <root>
 setup_file() {
     [ -n "$mise_bin" ] || skip "mise not installed"
     [ -n "$fish_bin" ] || skip "fish not installed"
-
-    # Only setup_file applies, so the copy needs no export.
-    mkdir -p "$BATS_FILE_TMPDIR/checkout"
-    checkout=$(cd -P "$BATS_FILE_TMPDIR/checkout" && pwd -P)
-    checkout_copy "$checkout"
 
     # A personal machine: base plus desktop and identity, as on smorespro. The
     # dotfiles step only: stage_plugins stands in for the repos step's clones.

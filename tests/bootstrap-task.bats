@@ -24,7 +24,7 @@ else
     zsh_bin=$(usable_shell zsh || true)
 fi
 
-links_into_repo() { [ -L "$1" ] && case $(readlink -- "$1") in "$checkout"/*) true ;; *) false ;; esac }
+links_into_repo() { [ -L "$1" ] && case $(readlink -- "$1") in "$checkouts"/*) true ;; *) false ;; esac }
 
 # run_mise <home> <env> <args...>: mise with a clean environment, run from the
 # home and reaching the checkout only through ~/.config/mise as a machine does,
@@ -43,8 +43,8 @@ run_mise() {
 }
 
 # run_mise_unsaved <home> <args...>: mise with neither MISE_ENV nor a saved set
-# in <home>, so the pre-dotfiles hook has to record one before the dotfiles load.
-# DOTFILES_ENVS keeps the inference off the host's display and Flatpak.
+# or group list in the checkout. DOTFILES_ENVS keeps the inference off the host's
+# display and Flatpak.
 run_mise_unsaved() {
     local home=$1
     shift
@@ -53,13 +53,13 @@ run_mise_unsaved() {
         DOTFILES_ENVS=identity MISE_YES=1 "$mise_bin" -C "$home" "$@"
 }
 
-# own_checkout: this test's own copy of the checkout. A saved machine set lands in
-# the copy's global/, so a test that saves or reads one must not share the file's
-# copy: tests run in parallel.
+# own_checkout [<envs>]: this test's own copy of the checkout. A saved machine set
+# and its groups land in the copy's global/, so a test that saves or reads one
+# must not share the file's copy: tests run in parallel.
 own_checkout() {
     mkdir -p "$BATS_TEST_TMPDIR/checkout"
     checkout=$(cd -P "$BATS_TEST_TMPDIR/checkout" && pwd -P)
-    checkout_copy "$checkout"
+    checkout_copy "$checkout" "$@"
 }
 
 # use_home <fixture>: a private copy of a prepared HOME. The links into the
@@ -91,11 +91,13 @@ assert_no_mise_warnings() {
 }
 
 # build_fixture <fixture> <env>: applies once into $BATS_FILE_TMPDIR/<fixture>
-# and records the status the "apply exits 0" tests assert. Applying each
-# environment is the bulk of this suite's runtime, so the four that many tests
-# read are built here instead of per test.
+# from a checkout that saved that set, and records the status the "apply exits 0"
+# tests assert. Applying each environment is the bulk of this suite's runtime, so
+# the four that many tests read are built here instead of per test.
 build_fixture() {
     local status=0
+    checkout=$checkouts/$1
+    checkout_copy "$checkout" "${2:-base}"
     mkdir -p "$BATS_FILE_TMPDIR/$1"
     run_mise "$BATS_FILE_TMPDIR/$1" "$2" dot apply >/dev/null || status=$?
     printf '%s\n' "$status" >"$BATS_FILE_TMPDIR/$1.status"
@@ -105,11 +107,14 @@ apply_status() { cat "$BATS_FILE_TMPDIR/$1.status"; }
 
 setup_file() {
     [ -n "$mise_bin" ] || skip "mise not installed"
-    # The tree as a machine's checkout; the applies read it through the link.
-    mkdir -p "$BATS_FILE_TMPDIR/checkout"
-    checkout=$(cd -P "$BATS_FILE_TMPDIR/checkout" && pwd -P)
-    checkout_copy "$checkout"
-    export checkout
+    # The tree as a machine's checkout, one per fixture because each saves its
+    # own groups; the applies read them through the link. The base copy is what
+    # the other tests apply from, and nothing writes to it.
+    mkdir -p "$BATS_FILE_TMPDIR/checkouts"
+    checkouts=$(cd -P "$BATS_FILE_TMPDIR/checkouts" && pwd -P)
+    checkout=$checkouts/base
+    checkout_copy "$checkout" base
+    export checkouts checkout
     # A plain assignment on purpose: these fixture applies log here, while a
     # test's own applies fall back to its own log.
     mise_log=$BATS_FILE_TMPDIR/mise.log
@@ -120,6 +125,7 @@ setup_file() {
     mkdir -p "$h/.claude"
     printf '{\n  "theme": "dark",\n  "autoMemoryEnabled": false\n}\n' >"$h/.claude/settings.json"
     build_fixture base-home ""
+    checkout=$checkouts/base
 
     h=$BATS_FILE_TMPDIR/identity-home
     mkdir -p "$h/.ssh"
@@ -134,6 +140,7 @@ setup_file() {
     mkdir -p "$h"
     printf 'export EMPLOYER_RC_TEST=1\n' >"$h/.zshrc"
     build_fixture work-home desktop,work
+    checkout=$checkouts/base
 }
 
 # --- base environment --------------------------------------------------------
@@ -191,6 +198,8 @@ setup_file() {
     assert_success
     run grep -q Blitzy "$h/.claude/CLAUDE.md"
     assert_failure
+    rm -rf "$h"
+    use_home identity-home
     run grep -q 'No machine-specific rules' "$h/.claude/work.md"
     assert_success
     for skill in "$dotfiles_root"/sdlc/skills/*/; do
@@ -202,8 +211,8 @@ setup_file() {
 
 @test "base leaves the files other environments own alone" {
     use_home base-home
-    for target in .config/git/config .ssh/config .ssh/smortress.conf \
-        .config/aerospace/aerospace.toml .local/bin/wallpapers \
+    for target in .ssh/config .config/git/work.inc .config/maki/init.lua \
+        .claude/work.md .config/aerospace/aerospace.toml .local/bin/wallpapers \
         .config/systemd/user/wallpapers.timer; do
         run test -e "$h/$target"
         assert_failure
@@ -401,7 +410,7 @@ setup_file() {
     # maki is gated to the identity profile: the desktop env gets no config.
     run test -e "$h/.config/maki/init.lua"
     assert_failure
-    run test -e "$h/.config/git/config"
+    run test -e "$h/.ssh/config"
     assert_failure
     # The work identity applies the same desktop environment plus work/.
     assert_equal "$(apply_status work-home)" 0
@@ -685,62 +694,66 @@ EOF
     assert_success
 }
 
-# mise loads mise.<env>.toml only while MISE_ENV names the set, and only
-# `--save-env` records the set for the shells and shims that never see -E. A
-# bootstrap that skipped it (an --adopt or a hand run) leaves desktop tools as
-# dead shims on PATH: the final hook saves the set and stops, and the rerun loads
-# the lane it names.
-@test "the bootstrap saves an unsaved machine set for the next apply" {
+# mise applies every declared group when none is selected, and loads
+# mise.<env>.toml only while an environment is saved or named. A bootstrap or an
+# apply that has neither the set nor the group list for it deploys nothing, and
+# says how to save them; the rerun then loads the lane they name.
+@test "the bootstrap refuses to deploy without a saved group list" {
     h=$BATS_TEST_TMPDIR/home
     own_checkout
     mkdir -p "$h"
-    run run_mise_unsaved "$h" bootstrap --only dotfiles,final-hook
+    # With none selected mise applies every group, and identity and work declare
+    # the same files, so it stops on that conflict before writing anything.
+    run run_mise_unsaved "$h" bootstrap --only dotfiles
     assert_failure
-    assert_output --partial 'run mise bootstrap again'
-    run cat "$h/.config/mise/miserc.local.toml"
-    assert_output 'env = ["identity"]'
-    run run_mise_unsaved "$h" bootstrap --only dotfiles,final-hook
+    assert_output --partial 'conflicting dotfile declarations'
+    run test -e "$h/.config/helix/config.toml"
+    assert_failure
+    run run_mise_unsaved "$h" dot apply
+    assert_failure
+    run test -e "$h/.config/helix/config.toml"
+    assert_failure
+}
+
+@test "a saved set deploys its groups on the next bootstrap" {
+    h=$BATS_TEST_TMPDIR/home
+    own_checkout
+    mkdir -p "$h"
+    link_checkout "$h" "$checkout"
+    run env -i HOME="$h" DOTFILES_ENVS=identity PATH=/usr/bin:/bin \
+        sh "$checkout/scripts/detect-envs.sh" --save
+    assert_equal "$status" 3
+    run run_mise_unsaved "$h" bootstrap --only dotfiles
     assert_success
     run test -x "$h/.config/git/template/hooks/post-checkout"
     assert_success
+    run test -e "$h/.config/maki/init.lua"
+    assert_success
 }
 
-# The one-shot installers pass -E and --save-env, so the set is recorded before
-# the final hook runs: the run already loaded it and does not stop.
-@test "the installers' --save-env bootstraps once and records the set" {
+# A list from another set deploys the wrong trees, so it is as much a refusal as
+# a missing one.
+@test "a group list that does not match the environments deploys nothing" {
     h=$BATS_TEST_TMPDIR/home
-    own_checkout
+    own_checkout base
     mkdir -p "$h"
-    run run_mise "$h" identity bootstrap --only dotfiles,final-hook --save-env
-    assert_success
-    run cat "$h/.config/mise/miserc.local.toml"
-    assert_output 'env = ["identity"]'
-}
-
-# The final hook is bootstrap's: `mise dot apply` runs the pre-dotfiles hook but
-# must not write machine state, or every fixture apply would seed a selection.
-@test "dot apply does not save the machine set" {
-    h=$BATS_TEST_TMPDIR/home
-    own_checkout
-    mkdir -p "$h"
-    run run_mise "$h" identity dot apply
-    assert_success
-    run test -e "$h/.config/mise/miserc.local.toml"
+    run run_mise "$h" desktop,work dot apply
+    assert_failure
+    assert_output --partial 'home, sdlc, desktop, work'
+    run test -e "$h/.config/helix/config.toml"
     assert_failure
 }
 
 # A hook runs in the directory the command was typed in, not the config root;
 # the rendered path is what finds the script from a subdirectory.
-@test "the final hook finds its script from a subdirectory" {
+@test "the pre-dotfiles hook finds its script from a subdirectory" {
     h=$BATS_TEST_TMPDIR/home
-    own_checkout
+    own_checkout base
     mkdir -p "$h"
     cd "$dotfiles_root/scripts"
-    run run_mise_unsaved "$h" bootstrap --only final-hook
+    run run_mise "$h" identity bootstrap --only dotfiles
     assert_failure
-    assert_output --partial 'run mise bootstrap again'
-    run cat "$h/.config/mise/miserc.local.toml"
-    assert_output 'env = ["identity"]'
+    assert_output --partial 'need [home, sdlc, identity]'
 }
 
 # --- the bootstrap task ------------------------------------------------------

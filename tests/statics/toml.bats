@@ -20,6 +20,7 @@ noctalia_config_ok() {
             "$dotfiles_root"/desktop/.config/noctalia/config.toml \
             "$dotfiles_root"/desktop/.config/umbriel/config.toml \
             "$dotfiles_root"/home/.config/maki/*.toml \
+            "$dotfiles_root"/identity/.config/maki/*.toml \
             "$dotfiles_root"/home/.config/helix/*.toml; do
         [ -f "$cfg" ] || continue
         run python3 -c 'import sys, tomllib; tomllib.load(open(sys.argv[1], "rb"))' "$cfg"
