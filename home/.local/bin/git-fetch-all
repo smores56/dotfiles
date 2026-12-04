@@ -123,6 +123,28 @@ flag_bootstrap() { # flag_bootstrap <repo> <before> <after>
         printf '%s %s\n' "$(date '+%Y-%m-%dT%H:%M:%S%z')" "$path" >"$marker"
 }
 
+fetch_repo() {
+    git -C "$1" -c credential.interactive=false -c gc.auto=0 -c maintenance.auto=false \
+        fetch --all --prune --no-tags
+}
+
+# A files backend on a case-insensitive filesystem cannot store two branches
+# that differ only in case, and the whole fetch fails until they are gone. Every
+# spelling is left out of that remote's fetch, so no branch silently stands in
+# for its twin; reftable would store both, but tools that read .git/HEAD (IDEs,
+# prompts) see its placeholder branch instead of the real one.
+exclude_case_twins() {
+    for remote in $(git -C "$1" remote); do
+        git -C "$1" -c credential.interactive=false ls-remote --heads "$remote" 2>/dev/null |
+            awk '{ k = tolower($2); n[k]++; s[k] = s[k] $2 "\n" }
+                 END { for (k in n) if (n[k] > 1) printf "%s", s[k] }' |
+            while read -r ref; do
+                git -C "$1" config --get-all "remote.$remote.fetch" | grep -qxF "^$ref" ||
+                    git -C "$1" config --add "remote.$remote.fetch" "^$ref"
+            done
+    done
+}
+
 repos=$(git config --get-all maintenance.repo) || exit 0
 [ -n "$repos" ] || exit 0
 status=0
@@ -132,8 +154,17 @@ IFS='
 '
 for repo in $repos; do
     [ -d "$repo" ] || continue
-    if git -C "$repo" -c credential.interactive=false -c gc.auto=0 -c maintenance.auto=false \
-        fetch --all --prune --no-tags; then
+    err=$(mktemp "${TMPDIR:-/tmp}/git-fetch-err.XXXXXX") || err=/dev/null
+    fetch_repo "$repo" 2>"$err"
+    fetched=$?
+    cat "$err" >&2
+    if [ "$fetched" -ne 0 ] && grep -q 'only differ in casing' "$err"; then
+        exclude_case_twins "$repo"
+        fetch_repo "$repo"
+        fetched=$?
+    fi
+    [ "$err" = /dev/null ] || rm -f "$err"
+    if [ "$fetched" -eq 0 ]; then
         before=$(git -C "$repo" rev-parse -q --verify HEAD 2>/dev/null)
         ff_checkout "$repo"
         after=$(git -C "$repo" rev-parse -q --verify HEAD 2>/dev/null)

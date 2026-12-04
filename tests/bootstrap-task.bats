@@ -1144,6 +1144,33 @@ teardown() { [ -z "${serve_pid:-}" ] || kill "$serve_pid" 2>/dev/null || true; }
     assert_output ""
 }
 
+# A remote with branches that differ only in case cannot be stored in a files
+# backend on a case-insensitive filesystem; the fetch then fails every hour and
+# the checkout never fast-forwards.
+@test "the fetch script excludes branches that differ only in case and still fast-forwards" {
+    base=$BATS_TEST_TMPDIR/fetch-case
+    mkdir -p "$base"
+    : >"$base/probe"
+    [ -e "$base/PROBE" ] || skip "the filesystem is case-sensitive"
+    git init -q --ref-format=reftable "$base/src"
+    git -C "$base/src" -c user.email=a@b -c user.name=a commit -q --allow-empty -m one
+    git clone -q --bare --ref-format=reftable "$base/src" "$base/origin.git"
+    git clone -q "$base/origin.git" "$base/work"
+    git -C "$base/src" -c user.email=a@b -c user.name=a commit -q --allow-empty -m two
+    git -C "$base/src" branch bugfix/ARUI-1
+    git -C "$base/src" branch bugfix/arui-1
+    git -C "$base/src" push -q "$base/origin.git" HEAD:main bugfix/ARUI-1 bugfix/arui-1
+    printf '[maintenance]\n\trepo = %s\n' "$base/work" >"$base/global"
+    run env -i HOME="$base/home" PATH=/usr/bin:/bin \
+        GIT_CONFIG_GLOBAL="$base/global" "$dotfiles_root/home/.local/bin/git-fetch-all"
+    assert_success
+    run git -C "$base/work" rev-parse HEAD
+    assert_equal "$output" "$(git -C "$base/src" rev-parse HEAD)"
+    run git -C "$base/work" config --get-all remote.origin.fetch
+    assert_line '^refs/heads/bugfix/ARUI-1'
+    assert_line '^refs/heads/bugfix/arui-1'
+}
+
 @test "the fetch script leaves a dirty or diverged checkout alone" {
     base=$BATS_TEST_TMPDIR/fetch-ff-safe
     mkdir -p "$base"
