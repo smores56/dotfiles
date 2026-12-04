@@ -233,6 +233,14 @@ check_groups() {
     assert_success
 }
 
+@test "--check ignores the order of the environments and the saved list" {
+    local home=$BATS_TEST_TMPDIR/save-home
+    mkdir -p "$home/.config/mise"
+    printf '[bootstrap]\ndotfile_groups = ["home", "sdlc", "desktop", "identity"]\n' >"$home/.config/mise/config.local.toml"
+    run check_groups "$home" identity,desktop
+    assert_success
+}
+
 @test "--check fails when no list was saved" {
     local home=$BATS_TEST_TMPDIR/save-home
     mkdir -p "$home/.config/mise"

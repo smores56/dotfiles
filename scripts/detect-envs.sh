@@ -50,6 +50,11 @@ groups_for() {
     printf '%s\n' "$out"
 }
 
+# as_set <comma-separated names>: the same names sorted, so lists compare as sets.
+as_set() {
+    printf '%s\n' "$1" | tr ',' '\n' | sort -u | paste -sd, -
+}
+
 # quoted <comma-separated names>: "a", "b" as a TOML array body.
 quoted() {
     printf '%s\n' "$1" | sed 's/,/", "/g; s/^/"/; s/$/"/'
@@ -69,7 +74,7 @@ if [ -n "$checking" ]; then
     locate
     want=$(groups_for "$check")
     have=$(current_groups)
-    [ "$have" = "$want" ] && exit 0
+    [ -n "$have" ] && [ "$(as_set "$have")" = "$(as_set "$want")" ] && exit 0
     if [ -z "$have" ]; then
         printf 'detect-envs: %s has no dotfile_groups, so every group would deploy; run sh %s --save\n' \
             "$groups_file" "$root/scripts/detect-envs.sh" >&2
