@@ -83,9 +83,8 @@ trailing `Evidence` appendix of links.
 
 A load-bearing choice is design prose in the feature issue (this repository),
 stated with its alternatives and consequences. There are no separate decision
-records: the `sdlc/registry/decisions/` file registry in a code repository and
-the `sdlc decision` / `sdlc why` tooling are retired for new work, and existing
-records stay as history. Because the choice lives in the body, changing it
+records: the `sdlc/registry/decisions/` records were deleted and the `sdlc
+decision` / `sdlc why` subcommands removed. Because the choice lives in the body, changing it
 changes the design hash and needs a human `sdlc approve <feature> --yes`.
 
 ## Ledger
