@@ -28,11 +28,15 @@ the bootstrap never takes the tree over.
 
 ```sh
 curl -fsSL https://bootstrap.sammohr.dev | sh
-mise -C ~/.dotfiles bootstrap --only user   # sets the login shell; asks for your password
+mise bootstrap --only user   # sets the login shell; asks for your password
 ```
 
-On the work Mac, clone this repository to `~/.dotfiles` and run
-`~/.dotfiles/scripts/install-mise.sh`. Four things there are the operator's,
+The checkout is `/srv/git/github.com/smores56/dotfiles`. The only link into it is
+`~/.config/mise`, which points at its `global/` directory, so the machine config
+is mise's global config and every `mise` command works from any directory.
+
+On the work Mac, clone this repository to `~/.local/state/dotfiles` and run
+`~/.local/state/dotfiles/scripts/install-mise.sh`. Four things there are the operator's,
 because they need a hand, a password or a token that no repository may hold:
 
 - copy the SOPS identity from another machine or the offline kit to
@@ -62,26 +66,26 @@ exits, so run it once more to apply the lane. To change the set later, run
 
 | If it fails with | Do this |
 | --- | --- |
-| `macOS keeps a normal clone` | run `~/.dotfiles/scripts/install-mise.sh` instead |
-| `~/.dotfiles is a real directory` | move it aside and re-run |
+| `macOS keeps its clone under ~/.local/state` | run `~/.local/state/dotfiles/scripts/install-mise.sh` instead |
 | `not a plain clone` | remove the old checkout and re-run |
 | mise refusing to replace a file | sort out the conflict by hand, then re-run |
 
 ## Day to day
 
 ```sh
-d                    # pull the dotfiles, then apply the full bootstrap
+d                    # apply the dotfiles (mise dot apply)
+dc                   # jump to the checkout
 td                   # edit the shared todo list in tuxedo
 mise dot diff        # preview what an apply would change
 gc owner/repo        # clone a repository under /srv/git
 ```
 
-`d` runs `mise bootstrap --from <this repository> --update`, so mise
-fast-forwards the checkout behind `~/.local/share/mise/bootstrap-repo` (a link
-the bootstrap makes to this clone) and then applies everything with
-`--prune-dotfiles --force-dotfiles`. Run it by hand to repair a machine that
-already matches its checkout: secrets, user units, and git maintenance are
-repairs, not pulls.
+`d` is `mise dot apply`: the dotfiles are global mise config, so it works from
+any directory and never fetches or bootstraps. The hourly fetch keeps the
+checkout current; `git pull` there to take new commits, then `d`.
+`mise bootstrap` is a deliberate repair, for a machine that no longer matches
+its checkout: secrets, user units, and git maintenance are repairs, not
+pulls.
 
 Personal repositories are plain clones under `/srv/git/<host>/<owner>/<repo>`,
 with the default branch checked out there; task worktrees live inside the repo

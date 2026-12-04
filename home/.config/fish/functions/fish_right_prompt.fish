@@ -3,7 +3,8 @@ function fish_right_prompt --description 'how far the dotfiles checkout is behin
     # belong in the line that is already history.
     contains -- --final-rendering $argv; and return
     # The hourly fetch keeps the upstream ref fresh, so this needs no network.
-    set -l behind (git -C ~/.dotfiles rev-list --count 'HEAD..@{u}' 2>/dev/null)
+    set -l checkout (path resolve ~/.config/mise/..)
+    set -l behind (git -C $checkout rev-list --count 'HEAD..@{u}' 2>/dev/null)
     string match -rq '^\d+$' -- "$behind"; or return
     test "$behind" -gt 0; or return
     set_color yellow

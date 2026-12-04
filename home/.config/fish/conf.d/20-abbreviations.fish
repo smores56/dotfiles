@@ -11,9 +11,12 @@ abbr -a m mkdir -p
 abbr -a td tuxedo /srv/files/todos/todo.txt
 abbr -a a maki
 abbr -a s 'sdlc tui'
-# mise applies the checkout it is handed and never fetches it, while the hourly
-# fetch moves origin/* only, so the pull stays in the command.
-abbr -a d 'mise bootstrap --from https://github.com/smores56/dotfiles.git --update --prune-dotfiles --force-dotfiles --yes'
+# The dotfiles are global mise config, so applying them needs no checkout; the
+# hourly fetch keeps the checkout current.
+abbr -a d 'mise dot apply'
+# ~/.config/mise links into the checkout; path resolve follows the link, where a
+# lexical ".." would stay inside the link.
+abbr -a dc 'c (path resolve ~/.config/mise/..)'
 abbr -a gw git worktree
 # r jumps to a personal checkout; /srv/git is <host>/<owner>/<repo>.
 abbr -a r 'printf "%s\n" /srv/git/*/*/* | string replace /srv/git/ "" | fzf | read -l f; and cd /srv/git/$f'

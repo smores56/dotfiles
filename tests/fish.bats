@@ -350,19 +350,24 @@ exp_() { # exp_ <name>: an abbreviation's expansion, or nothing
     assert_output 'sdlc tui'
 }
 
-# The fixture repo has a local origin, so nothing here touches the network.
+# The checkout is whatever ~/.config/mise links into, as mise's --config-dir
+# makes it. The fixture repo has a local origin, so nothing here touches the
+# network.
 dotfiles_repo() {
-    repo=$h/.dotfiles
+    repo=$h/checkout
     upstream=$BATS_TEST_TMPDIR/dotfiles-upstream
     git init -q --bare -b main "$upstream"
     git init -q -b main "$repo"
     git -C "$repo" config user.email t@t
     git -C "$repo" config user.name t
-    printf 'x\n' >"$repo/dotfile"
-    git -C "$repo" add dotfile
+    mkdir -p "$repo/global"
+    printf 'x\n' >"$repo/global/config.toml"
+    git -C "$repo" add global
     git -C "$repo" commit -qm init
     git -C "$repo" remote add origin "$upstream"
     git -C "$repo" push -qu origin main
+    ln -sfn "$repo/global" "$h/.config/mise"
+    repo=$(cd -P "$repo" && pwd -P)
 }
 
 push_change() { # push_change <path> <content>: a new commit on the fixture's origin
@@ -377,12 +382,22 @@ push_change() { # push_change <path> <content>: a new commit on the fixture's or
     git -C "$other" push -q origin main
 }
 
-# The pull stays in the abbreviation: mise applies the checkout it is given and
-# never fetches it, and the hourly fetch moves origin/*, not local main.
-@test "d pulls the checkout and applies every dotfile" {
+# The dotfiles are global config, so applying them needs no checkout and no
+# bootstrap; the hourly fetch fast-forwards a clean checkout.
+@test "d applies the dotfiles" {
     use_home personal-home
     run --separate-stderr exp_ d
-    assert_output 'mise bootstrap --from https://github.com/smores56/dotfiles.git --update --prune-dotfiles --force-dotfiles --yes'
+    assert_output 'mise dot apply'
+}
+
+# fish resolves the link on disk; a ".." through it would be taken lexically.
+@test "dc jumps to the checkout ~/.config/mise links into" {
+    use_home personal-home
+    dotfiles_repo
+    run --separate-stderr exp_ dc
+    assert_output 'c (path resolve ~/.config/mise/..)'
+    run --separate-stderr fi_ 'path resolve ~/.config/mise/..'
+    assert_output "$repo"
 }
 
 @test "the sync script is gone" {
