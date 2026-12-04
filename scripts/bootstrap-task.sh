@@ -111,30 +111,6 @@ load_ssh_agent() {
         "could not load dev.sammohr.ssh-agent; load it with launchctl bootstrap by hand"
 }
 
-# A moved checkout root drops the ~/.dotfiles link, which every mise command needs.
-link_dotfiles_checkout() {
-    [ "$(uname -s)" = Linux ] || return 0
-    sh "$(dirname "$0")/link-dotfiles-checkout.sh" \
-        || log "dotfiles link unchanged; see scripts/link-dotfiles-checkout.sh"
-}
-
-# mise reuses $MISE_DATA_DIR/bootstrap-repo for `mise bootstrap --from`, so a
-# link to this checkout makes that command pull and apply this repository. A
-# real clone someone made there is theirs; leave it alone.
-link_bootstrap_repo() {
-    data=${XDG_DATA_HOME:-$HOME/.local/share}/mise
-    link=$data/bootstrap-repo
-    mkdir -p "$data" 2>/dev/null || return 0
-    if [ -e "$link" ] || [ -L "$link" ]; then
-        want=$(cd "$repo_root" 2>/dev/null && pwd -P) || return 0
-        target=$(cd "$link" 2>/dev/null && pwd -P) || target=
-        [ "$target" = "$want" ] && return 0
-        log "$link points elsewhere; leaving it alone"
-        return 0
-    fi
-    ln -s "$repo_root" "$link" 2>/dev/null || log "could not link $link"
-}
-
 # `enable` rewrites the wants symlink and `start` is a bus round trip, so a
 # bootstrap on a running machine must not repeat either. The probes are cheap
 # enough to run every time; only a unit the manager disowns is touched.
@@ -242,24 +218,15 @@ maintenance_scheduled() {
     esac
 }
 
-# Background maintenance is per-user state: git's scheduler plus a registration
-# for every checkout. Registration is idempotent, so a re-run only adds clones
-# that appeared since the last bootstrap.
-register_git_maintenance() {
-    # The global config is a symlink into the checkout; register into the
-    # untracked include so a write never dirties the dotfiles repository.
-    local_cfg=$HOME/.config/git/local.inc
-    mkdir -p "${local_cfg%/*}" 2>/dev/null || return 0
-    [ -e "$local_cfg" ] || : >"$local_cfg" 2>/dev/null || return 0
-    # Prefetch rewrites every destination into refs/prefetch/, so it warms objects
-    # and never moves origin/*; the linked timer or agent is that leg, and a
-    # second hourly network pass would only duplicate it. A host that did not
-    # get one keeps prefetch: losing both legs is worse than duplicating.
-    if [ -f "$HOME/.config/systemd/user/git-fetch.timer" ] \
-        || [ -f "$HOME/Library/LaunchAgents/dev.sammohr.git-fetch.plist" ]; then
-        git config --file "$local_cfg" maintenance.prefetch.enabled false 2>/dev/null \
-            || log "could not disable the scheduled prefetch in $local_cfg"
-    fi
+# register_checkout <physical dir>: first is the checkout the scheduler starts from.
+register_checkout() {
+    GIT_CONFIG_GLOBAL=$local_cfg git -C "$1" maintenance register 2>/dev/null \
+        || log "could not register $1 for git maintenance"
+    first=${first:-$1}
+}
+
+# Every checkout under the machine's repos root; a host without one has none.
+register_repos_root() {
     root=${SMORES_REPOS_ROOT:-$(git config --get smores.reposRoot 2>/dev/null || true)}
     # A lane may write ~/ for its root; git config hands it back verbatim.
     case $root in "~") root=$HOME ;; "~"/*) root=$HOME${root#\~} ;; esac
@@ -279,7 +246,6 @@ register_git_maintenance() {
             log "smores.reposDepth '$depth' names no layout; skipping maintenance registration"
             return 0 ;;
     esac
-    first=
     for dir do
         dir=${dir%/}
         # A parked migration directory is not a checkout to maintain.
@@ -288,10 +254,35 @@ register_git_maintenance() {
         # A symlinked child must not smuggle in a checkout from outside the root.
         physical=$(cd "$dir" 2>/dev/null && pwd -P) || continue
         case $physical/ in "$root_phys"/*) ;; *) continue ;; esac
-        GIT_CONFIG_GLOBAL=$local_cfg git -C "$physical" maintenance register 2>/dev/null \
-            || log "could not register $physical for git maintenance"
-        first=${first:-$physical}
+        register_checkout "$physical"
     done
+}
+
+# Background maintenance is per-user state: git's scheduler plus a registration
+# for every checkout. Registration is idempotent, so a re-run only adds clones
+# that appeared since the last bootstrap.
+register_git_maintenance() {
+    # The global config is a symlink into the checkout; register into the
+    # untracked include so a write never dirties the dotfiles repository.
+    local_cfg=$HOME/.config/git/local.inc
+    mkdir -p "${local_cfg%/*}" 2>/dev/null || return 0
+    [ -e "$local_cfg" ] || : >"$local_cfg" 2>/dev/null || return 0
+    # Prefetch rewrites every destination into refs/prefetch/, so it warms objects
+    # and never moves origin/*; the linked timer or agent is that leg, and a
+    # second hourly network pass would only duplicate it. A host that did not
+    # get one keeps prefetch: losing both legs is worse than duplicating.
+    if [ -f "$HOME/.config/systemd/user/git-fetch.timer" ] \
+        || [ -f "$HOME/Library/LaunchAgents/dev.sammohr.git-fetch.plist" ]; then
+        git config --file "$local_cfg" maintenance.prefetch.enabled false 2>/dev/null \
+            || log "could not disable the scheduled prefetch in $local_cfg"
+    fi
+    first=
+    # The dotfiles checkout is registered wherever it sits: the work Mac keeps it
+    # in its state directory, outside the flat repos root.
+    if [ -d "$repo_root/.git" ]; then
+        own=$(cd "$repo_root" 2>/dev/null && pwd -P) && register_checkout "$own"
+    fi
+    register_repos_root
     [ -n "$first" ] || return 0
     maintenance_scheduled && return 0
     # Start from a real checkout: start writes that repository's local config and
@@ -349,8 +340,6 @@ install_noto_color_emoji() {
     fi
 }
 
-link_dotfiles_checkout
-link_bootstrap_repo
 tighten_ssh_dir
 remove_zellij_copy || log "could not remove the setup screen's zellij copy"
 sh "$(dirname "$0")/decrypt-secrets.sh" \

@@ -1,13 +1,19 @@
 #!/bin/sh
-# Install or upgrade mise and bootstrap the ~/.dotfiles checkout at the latest
-# main. The login shell is skipped (so extra args cannot use `--only`) because
-# chsh prompts; run `mise -C ~/.dotfiles bootstrap --only user` afterwards.
+# Install or upgrade mise and bootstrap the dotfiles checkout at the latest main:
+# under /srv/git on the Linux machines, ~/.local/state/dotfiles on the work Mac.
+# mise links ~/.config/mise to its global/, so later commands run from anywhere.
+# The login shell is skipped (so extra args cannot use `--only`) because chsh
+# prompts; run `mise bootstrap --only user` afterwards.
 #
 # usage: [DOTFILES_ENVS=...] install-mise.sh [extra bootstrap args...]
 set -eu
 
 REPO_URL=https://github.com/smores56/dotfiles.git
-CHECKOUT=$HOME/.dotfiles
+# The literal sources in global/ name these paths.
+case $(uname -s) in
+    Darwin) CHECKOUT=$HOME/.local/state/dotfiles ;;
+    *) CHECKOUT=/srv/git/github.com/smores56/dotfiles ;;
+esac
 
 die() { printf 'install-mise: %s\n' "$*" >&2; exit 1; }
 

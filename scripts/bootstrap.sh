@@ -1,17 +1,17 @@
 #!/bin/sh
-# Bring a fresh personal Linux machine to a plain dotfiles clone, then hand off
-# to its install-mise.sh. Served as https://bootstrap.sammohr.dev, so it runs
-# without a checkout or mise. The BOOTSTRAP_* overrides exist for the test.
+# Bring a fresh personal Linux machine to a plain dotfiles clone under /srv/git,
+# then hand off to its install-mise.sh. Served as https://bootstrap.sammohr.dev,
+# so it runs without a checkout or mise. The BOOTSTRAP_* overrides exist for the
+# test.
 set -eu
 
 REMOTE=${BOOTSTRAP_REMOTE:-https://github.com/smores56/dotfiles.git}
 ROOT=${BOOTSTRAP_ROOT:-/srv/git}
-CHECKOUT=${BOOTSTRAP_CHECKOUT:-$HOME/.dotfiles}
 
 die() { printf 'bootstrap: %s\n' "$*" >&2; exit 1; }
 log() { printf 'bootstrap: %s\n' "$*"; }
 
-[ "$(uname -s)" = Darwin ] && die "macOS keeps a normal clone; run ~/.dotfiles/scripts/install-mise.sh instead"
+[ "$(uname -s)" = Darwin ] && die "macOS keeps its clone under ~/.local/state; run its scripts/install-mise.sh instead"
 
 case $REMOTE in
     https://*) path=${REMOTE#https://} ;;
@@ -36,18 +36,6 @@ case $host in
     *@*|*:*) die "credentials in the remote are not supported: $REMOTE" ;;
 esac
 repo=$ROOT/$host/$owner/$name
-checkout_target=$repo
-
-if [ -e "$CHECKOUT" ] || [ -L "$CHECKOUT" ]; then
-    [ -L "$CHECKOUT" ] || die "$CHECKOUT is a real directory; move it aside and re-run"
-    # readlink -f fails while the worktree is missing, so a broken link to the
-    # expected target also passes; the link script repairs it below.
-    raw=$(readlink "$CHECKOUT")
-    resolved=$(readlink -f "$CHECKOUT" 2>/dev/null || printf '%s' "$CHECKOUT")
-    want=$(readlink -f "$checkout_target" 2>/dev/null || printf '%s' "$checkout_target")
-    [ "$raw" = "$checkout_target" ] || [ "$resolved" = "$want" ] \
-        || die "$CHECKOUT points at $raw, expected $checkout_target; resolve it by hand"
-fi
 
 if [ ! -d "$ROOT" ]; then
     command -v sudo >/dev/null 2>&1 || die "sudo is required to create $ROOT"
@@ -81,12 +69,8 @@ git -C "$repo" merge-base --is-ancestor HEAD origin/main \
 git -C "$repo" reset --hard origin/main >/dev/null \
     || die "could not update $repo to origin/main"
 
-DOTFILES_LINK=$CHECKOUT DOTFILES_CHECKOUT=$repo \
-    sh "$repo/scripts/link-dotfiles-checkout.sh" \
-    || die "could not link $CHECKOUT"
-
-[ -x "$CHECKOUT/scripts/install-mise.sh" ] \
-    || die "$CHECKOUT is not the linked worktree; see the link script output above"
+[ -x "$repo/scripts/install-mise.sh" ] \
+    || die "$repo has no scripts/install-mise.sh"
 
 log "running the checkout's installer"
-exec "$CHECKOUT/scripts/install-mise.sh"
+exec "$repo/scripts/install-mise.sh"

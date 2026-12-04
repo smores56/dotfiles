@@ -5,3 +5,8 @@ local.env
 # `--adopt` can make this repository the global config directory; the machine's
 # own selection then lands at its root and must not dirty the tree.
 miserc.local.toml
+# The work Mac keeps this checkout in its state directory, where the scripts keep
+# their own stamps.
+/secrets.sha256
+/*.stamp
+/git-maintenance.version

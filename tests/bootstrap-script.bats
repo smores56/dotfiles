@@ -15,9 +15,7 @@ setup() {
 
     mkdir -p "$src/scripts" "$repos"
     printf '#!/bin/sh\ntouch "$BOOTSTRAP_MARKER"\n' >"$src/scripts/install-mise.sh"
-    printf '#!/bin/sh\nln -sfn "$DOTFILES_CHECKOUT" "$DOTFILES_LINK"\n' \
-        >"$src/scripts/link-dotfiles-checkout.sh"
-    chmod +x "$src/scripts/install-mise.sh" "$src/scripts/link-dotfiles-checkout.sh"
+    chmod +x "$src/scripts/install-mise.sh"
     git -C "$src" init -q -b main
     git -C "$src" add -A
     git -C "$src" -c user.email=fixture@example.invalid -c user.name=fixture \
@@ -36,11 +34,11 @@ EOF
     repo=$repos/github.com/smores56/dotfiles
 }
 
-# run_bootstrap <home> <root> <checkout>: the script as a fresh login shell sees
-# it, with the https remote redirected to the fixture and nothing else inherited.
+# run_bootstrap <home> <root>: the script as a fresh login shell sees it, with
+# the https remote redirected to the fixture and nothing else inherited.
 run_bootstrap() {
     env -i HOME="$1" PATH="/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin" \
-        BOOTSTRAP_ROOT="$2" BOOTSTRAP_CHECKOUT="$3" \
+        BOOTSTRAP_ROOT="$2" \
         BOOTSTRAP_REMOTE="https://github.com/smores56/dotfiles.git" \
         BOOTSTRAP_MARKER="$marker" \
         GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="url.file://$remote.insteadOf" \
@@ -51,15 +49,8 @@ run_bootstrap() {
 # bootstrapped: the fresh-machine run, failing the calling test with the script's
 # own output so a later assertion is never read against a half-built checkout.
 bootstrapped() {
-    run run_bootstrap "$home" "$repos" "$home/.dotfiles"
+    run run_bootstrap "$home" "$repos"
     assert_success
-}
-
-# a machine whose ~/.dotfiles is already a real directory, at a root of its own
-real_checkout() {
-    home=$BATS_TEST_TMPDIR/home2
-    repos=$BATS_TEST_TMPDIR/root2
-    mkdir -p "$home/.dotfiles"
 }
 
 # a force-push on origin that rewrites the history the worktree has
@@ -74,7 +65,7 @@ rewrite_origin() {
 # --- a fresh machine, after the one sudo prompt that creates the root
 
 @test "bootstrap exits 0 on a fresh machine" {
-    run run_bootstrap "$home" "$repos" "$home/.dotfiles"
+    run run_bootstrap "$home" "$repos"
     assert_success
 }
 
@@ -118,10 +109,12 @@ rewrite_origin() {
     assert_output origin/main
 }
 
-@test '~/.dotfiles is a symlink to the clone root' {
+@test "no ~/.dotfiles alias is made" {
     bootstrapped
-    run readlink "$home/.dotfiles"
-    assert_output "$repo"
+    run test -e "$home/.dotfiles"
+    assert_failure
+    run test -L "$home/.dotfiles"
+    assert_failure
 }
 
 @test "the checkout's installer runs" {
@@ -132,49 +125,17 @@ rewrite_origin() {
 
 @test "a second bootstrap keeps the clone and succeeds" {
     bootstrapped
-    run run_bootstrap "$home" "$repos" "$home/.dotfiles"
+    run run_bootstrap "$home" "$repos"
     assert_success
 }
 
 @test "the second bootstrap runs the installer again" {
     bootstrapped
     rm -f "$marker"
-    run run_bootstrap "$home" "$repos" "$home/.dotfiles"
+    run run_bootstrap "$home" "$repos"
     assert_success
     run test -e "$marker"
     assert_success
-}
-
-# --- a machine that already has a real checkout
-
-@test "bootstrap refuses an existing real checkout" {
-    real_checkout
-    run run_bootstrap "$home" "$repos" "$home/.dotfiles"
-    assert_failure
-}
-
-@test "the existing checkout is still a real directory" {
-    real_checkout
-    run run_bootstrap "$home" "$repos" "$home/.dotfiles"
-    assert_failure
-    run test -d "$home/.dotfiles"
-    assert_success
-}
-
-@test "the existing checkout was not replaced by a symlink" {
-    real_checkout
-    run run_bootstrap "$home" "$repos" "$home/.dotfiles"
-    assert_failure
-    run test -L "$home/.dotfiles"
-    assert_failure
-}
-
-@test "nothing is cloned before the refusal" {
-    real_checkout
-    run run_bootstrap "$home" "$repos" "$home/.dotfiles"
-    assert_failure
-    run test -e "$repos/github.com"
-    assert_failure
 }
 
 # --- a force-push on origin rewrote the history the worktree has
@@ -182,14 +143,14 @@ rewrite_origin() {
 @test "a bootstrap after an upstream history rewrite exits 0" {
     bootstrapped
     rewrite_origin
-    run run_bootstrap "$home" "$repos" "$home/.dotfiles"
+    run run_bootstrap "$home" "$repos"
     assert_success
 }
 
 @test "the worktree follows the rewritten origin/main" {
     bootstrapped
     rewrite_origin
-    run run_bootstrap "$home" "$repos" "$home/.dotfiles"
+    run run_bootstrap "$home" "$repos"
     assert_success
     head=$(git -C "$repo" rev-parse HEAD)
     run git -C "$repo" rev-parse refs/remotes/origin/main
@@ -200,7 +161,7 @@ rewrite_origin() {
     bootstrapped
     rewrite_origin
     rm -f "$marker"
-    run run_bootstrap "$home" "$repos" "$home/.dotfiles"
+    run run_bootstrap "$home" "$repos"
     assert_success
     run test -e "$marker"
     assert_success
@@ -211,14 +172,14 @@ rewrite_origin() {
 @test "a bootstrap refuses a checkout with uncommitted changes" {
     bootstrapped
     printf '\n# local edit\n' >>"$repo/scripts/install-mise.sh"
-    run run_bootstrap "$home" "$repos" "$home/.dotfiles"
+    run run_bootstrap "$home" "$repos"
     assert_failure
 }
 
 @test "the hand edit survives the refusal" {
     bootstrapped
     printf '\n# local edit\n' >>"$repo/scripts/install-mise.sh"
-    run run_bootstrap "$home" "$repos" "$home/.dotfiles"
+    run run_bootstrap "$home" "$repos"
     assert_failure
     run grep -qF '# local edit' "$repo/scripts/install-mise.sh"
     assert_success
@@ -228,7 +189,7 @@ rewrite_origin() {
     bootstrapped
     printf '\n# local edit\n' >>"$repo/scripts/install-mise.sh"
     rm -f "$marker"
-    run run_bootstrap "$home" "$repos" "$home/.dotfiles"
+    run run_bootstrap "$home" "$repos"
     assert_failure
     run test -e "$marker"
     assert_failure
@@ -238,7 +199,7 @@ rewrite_origin() {
 
 @test "an unwritable root is refused instead of adopted" {
     chmod 0555 "$repos"
-    run run_bootstrap "$home" "$repos" "$home/.dotfiles"
+    run run_bootstrap "$home" "$repos"
     chmod 0755 "$repos"
     assert_failure
     assert_output --partial "$repos exists but is not writable"
@@ -246,7 +207,7 @@ rewrite_origin() {
 
 @test "the refused bootstrap clones nothing into the machine's root" {
     chmod 0555 "$repos"
-    run run_bootstrap "$home" "$repos" "$home/.dotfiles"
+    run run_bootstrap "$home" "$repos"
     chmod 0755 "$repos"
     run test -e "$repos/github.com"
     assert_failure

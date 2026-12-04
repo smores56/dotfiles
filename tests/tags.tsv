@@ -11,7 +11,6 @@ tags	tests/tags.bats
 prune-dotfile-state	scripts/prune-dotfile-state.sh home/.config/gh/*
 detect-envs	scripts/detect-envs.sh
 install-maki	scripts/install-maki.sh
-link-dotfiles-checkout	scripts/link-dotfiles-checkout.sh
 sops-policy	scripts/sops-policy.py home/.config/sops/sops.yaml
 sops-age-key-contract	home/.local/bin/sops-age-key home/.config/sops/* secrets/dotfiles.json
 sops-age-key	home/.local/bin/sops-age-key home/.config/sops/*

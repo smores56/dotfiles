@@ -3,12 +3,16 @@
 # agent rules, the SDLC registries, and the ssh agent forwarding.
 load ../helpers
 
-@test "the checkout root matches in repos_root, bootstrap, and the link script" {
+@test "the checkout root matches in repos_root, bootstrap, and the dotfiles sources" {
     var_root=$(sed -n 's|^repos_root = "\(/[^"]*\)"$|\1|p' "$dotfiles_root/global/mise.identity.toml" | head -1)
     boot_root=$(sed -n 's|^ROOT=${BOOTSTRAP_ROOT:-\(/[^}]*\)}$|\1|p' "$dotfiles_root/scripts/bootstrap.sh" | head -1)
-    link_root=$(sed -n 's|^checkout=${DOTFILES_CHECKOUT:-\(/srv/git\)/.*|\1|p' \
-        "$dotfiles_root/scripts/link-dotfiles-checkout.sh" | head -1)
-    run test -n "$var_root" -a "$var_root" = "$boot_root" -a "$var_root" = "$link_root"
+    run test -n "$var_root" -a "$var_root" = "$boot_root"
+    assert_success
+    # The Linux machines' checkout is the clone under that root, and the install
+    # script and the literal dotfile sources say the same path.
+    run grep -qF "$var_root/github.com/smores56/dotfiles" "$dotfiles_root/scripts/install-mise.sh"
+    assert_success
+    run grep -qF "source = \"$var_root/github.com/smores56/dotfiles/" "$dotfiles_root/global/conf.d/dotfiles.toml"
     assert_success
 }
 

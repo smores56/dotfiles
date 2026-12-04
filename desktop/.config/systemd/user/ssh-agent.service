@@ -26,7 +26,7 @@ ExecStart=/usr/bin/ssh-agent -D -a %h/.local/state/ssh/agent.sock
 # wait is longer than the bootstrap's: systemd returns from ExecStart as soon as
 # ssh-agent is forked, and the socket appears a moment later.
 Environment=SUDO_CREDENTIAL_WAIT=100
-ExecStartPost=%h/.dotfiles/scripts/add-sudo-credential.sh
+ExecStartPost=/srv/git/github.com/smores56/dotfiles/scripts/add-sudo-credential.sh
 Restart=on-failure
 
 [Install]

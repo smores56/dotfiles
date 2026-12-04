@@ -453,6 +453,11 @@ setup_file() {
         # every sudo afterwards is a password prompt.
         run grep -qF 'add-sudo-credential.sh' "$h/.config/systemd/user/ssh-agent.service"
         assert_success
+        # A user unit cannot follow a checkout that moves, and the Linux desktops
+        # keep theirs among the repositories.
+        run grep -qxF 'ExecStartPost=/srv/git/github.com/smores56/dotfiles/scripts/add-sudo-credential.sh' \
+            "$h/.config/systemd/user/ssh-agent.service"
+        assert_success
         run grep -q 'SSH_AUTH_SOCK' "$h/.config/shell/env.d/10-ssh-agent.sh"
         assert_success
         run links_into_repo "$h/.local/share/fonts/GoogleSansCode-MONO-VF.ttf"
@@ -493,6 +498,34 @@ EOF
     run grep -qxF "PATH=$h/.local/bin:$fake:/usr/bin:/bin" "$log"
     assert_success
     run grep -qF 'ARGS=bootstrap --from https://github.com/smores56/dotfiles.git' "$log"
+    assert_success
+}
+
+# The checkout is where mise's --from-dir clones it: a personal machine keeps it
+# among its repositories, the work Mac under its state directory.
+@test "install-mise bootstraps the checkout where this OS keeps it" {
+    h=$BATS_TEST_TMPDIR/home
+    local fake=$BATS_TEST_TMPDIR/fake-bin
+    local log=$BATS_TEST_TMPDIR/install-mise.log
+    mkdir -p "$h/.local/bin" "$fake"
+    cat >"$h/.local/bin/mise" <<EOF
+#!/bin/sh
+printf 'ARGS=%s\n' "\$*" >>"$log"
+[ "\${1-}" = --version ] && printf 'mise stub\n'
+exit 0
+EOF
+    chmod +x "$h/.local/bin/mise"
+    printf '#!/bin/sh\nexit 0\n' >"$fake/curl"
+    chmod +x "$fake/curl"
+    run env -i HOME="$h" PATH="$fake:/usr/bin:/bin" DOTFILES_ENVS=identity \
+        sh "$dotfiles_root/scripts/install-mise.sh"
+    assert_success
+    if [ "$os" = Darwin ]; then
+        want=$h/.local/state/dotfiles
+    else
+        want=/srv/git/github.com/smores56/dotfiles
+    fi
+    run grep -qF -- "--from-dir $want --config-dir global" "$log"
     assert_success
 }
 
@@ -765,7 +798,7 @@ EOF
 run_task() {
     env -i HOME="$h" PATH="/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin" \
         DOTFILES_CHECKOUT="$h/no-checkout" "$@" \
-        sh "$dotfiles_root/scripts/bootstrap-task.sh"
+        sh "${task_script:-$dotfiles_root/scripts/bootstrap-task.sh}"
 }
 
 # A recording git that still runs the real one, so a test can tell a scheduler
@@ -863,25 +896,6 @@ teardown() { [ -z "${serve_pid:-}" ] || kill "$serve_pid" 2>/dev/null || true; }
     done
 }
 
-# mise reuses $MISE_DATA_DIR/bootstrap-repo for `mise bootstrap --from`, so a
-# link to this checkout is what makes `d` pull and apply this repository.
-@test "the bootstrap links the checkout where mise looks for a bootstrap repo" {
-    task_home bootstrap-repo FreeBSD
-    run run_task
-    assert_success
-    run readlink "$h/.local/share/mise/bootstrap-repo"
-    assert_output "$dotfiles_root"
-}
-
-@test "the bootstrap leaves a real bootstrap repo alone" {
-    task_home bootstrap-repo-real FreeBSD
-    mkdir -p "$h/.local/share/mise/bootstrap-repo"
-    run run_task
-    assert_success
-    run test -L "$h/.local/share/mise/bootstrap-repo"
-    assert_failure
-}
-
 # Background maintenance is per-user state: git's scheduler plus a registration
 # for every checkout. The bootstrap is the only step that can create both, and
 # registration is idempotent, so re-runs only pick up new clones.
@@ -900,6 +914,23 @@ teardown() { [ -z "${serve_pid:-}" ] || kill "$serve_pid" 2>/dev/null || true; }
     assert_output --partial "$root/github.com/me/bare/.git"
     assert_output --partial "$root/github.com/me/plain"
     refute_output --partial "parked.old"
+}
+
+# The work Mac keeps the dotfiles under its state directory, outside the flat
+# ~/Blitzy root, and the hourly fetch still has to reach it.
+@test "the bootstrap registers its own checkout wherever it sits" {
+    task_home own-checkout FreeBSD
+    mkdir -p "$BATS_TEST_TMPDIR/state/dotfiles" "$BATS_TEST_TMPDIR/blitzy"
+    co=$(cd -P "$BATS_TEST_TMPDIR/state/dotfiles" && pwd -P)
+    cp -a "$dotfiles_root/scripts" "$co/scripts"
+    git init -q "$co"
+    task_script=$co/scripts/bootstrap-task.sh
+    run run_task SMORES_REPOS_ROOT="$BATS_TEST_TMPDIR/blitzy" SMORES_REPOS_DEPTH=1
+    assert_success
+    run env -i HOME="$h" PATH=/usr/bin:/bin \
+        git config --file "$h/.config/git/local.inc" --get-all maintenance.repo
+    assert_success
+    assert_output "$co"
 }
 
 # The work Mac keeps its clones flat in ~/Blitzy, one level below the root, so
