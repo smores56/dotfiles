@@ -88,8 +88,8 @@ setup() {
 }
 
 @test "the Linux utility layer is complete" {
-    for bind in 'Mod+Alt+V' 'Mod+Alt+C' 'Mod+Alt+S' 'Mod+Alt+O' 'Mod+Alt+P' \
-        'Mod+Alt+Slash' 'Mod+Alt+Escape'; do
+    for bind in 'Mod+Alt+V' 'Mod+Alt+B' 'Mod+Alt+C' 'Mod+Alt+S' 'Mod+Alt+O' \
+        'Mod+Alt+P' 'Mod+Alt+Slash' 'Mod+Alt+Escape'; do
         run grep -qF "\"$bind\"" "$umbriel" || break
     done
     assert_success

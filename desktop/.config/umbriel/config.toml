@@ -122,6 +122,8 @@ output = "eDP-1"
 "Mod+Comma" = "spawn noctalia msg settings-toggle"
 "Mod+Alt+C" = "spawn noctalia msg panel-toggle control-center"
 "Mod+Alt+V" = "spawn noctalia msg panel-toggle clipboard"
+# The launcher context seeds the query, so the vault items are already listed.
+"Mod+Alt+B" = { action = "spawn noctalia msg panel-open launcher /bw", repeat = false }
 "Mod+Escape" = "spawn noctalia msg panel-toggle session"
 "Mod+L" = "spawn noctalia msg session lock"
 "Mod+Alt+S" = "spawn pkill orca || exec orca"

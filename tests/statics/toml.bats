@@ -46,9 +46,19 @@ noctalia_config_ok() {
     run python3 -c '
 import sys, tomllib
 cfg = tomllib.load(open(sys.argv[1], "rb"))
-assert cfg["plugins"]["enabled"] == ["rylos/tailnet"]
+assert "rylos/tailnet" in cfg["plugins"]["enabled"]
 assert cfg["widget"]["tailnet"]["type"] == "rylos/tailnet:bar"
 assert "tailnet" in cfg["bar"]["main"]["end"]
+' "$dotfiles_root/desktop/.config/noctalia/config.toml"
+    assert_success
+}
+
+@test "the Bitwarden plugin is enabled" {
+    python3 -c 'import tomllib' >/dev/null 2>&1 || skip "python3 tomllib missing"
+    run python3 -c '
+import sys, tomllib
+cfg = tomllib.load(open(sys.argv[1], "rb"))
+assert "noctalia/bitwarden" in cfg["plugins"]["enabled"]
 ' "$dotfiles_root/desktop/.config/noctalia/config.toml"
     assert_success
 }

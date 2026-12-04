@@ -3,3 +3,6 @@
 [tools]
 "aqua:umlx5h/gtrash" = { version = "0.0.6", os = ["linux"] }
 "aqua:rclone/rclone" = { version = "1.76.0", os = ["linux"] }
+# Noctalia's Bitwarden plugin drives the official CLI; the Flatpak app's copy is
+# inside its sandbox and not on PATH.
+"aqua:bitwarden/clients" = { version = "2026.10.1", os = ["linux"] }

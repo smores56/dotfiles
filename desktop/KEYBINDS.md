@@ -95,8 +95,9 @@ terminal" keeps working; only the bare shortcut summons the one window.
 
 ## Linux-only
 
-`Mod+Alt`: `V` clipboard history, `C` control center, `S` Orca, `O` overview,
-`P` power off monitors, `Slash` hotkey cheatsheet, `Escape` keyboard inhibit.
+`Mod+Alt`: `V` clipboard history, `B` Bitwarden vault, `C` control center,
+`S` Orca, `O` overview, `P` power off monitors, `Slash` hotkey cheatsheet,
+`Escape` keyboard inhibit.
 
 `Mod+Ctrl`: `R` previous width preset, `F` expand column, `V` floating/tiling
 focus. Bare `Mod+R` is the next width preset, `Mod+M` maximize-to-edges, `Mod+C`
