@@ -356,6 +356,7 @@ setup_file() {
     run test -z "$(gitcfg "$h/scratch" alias.get)"
     assert_success
     assert_equal "$(gitcfg "$h/scratch" smores.reposRoot)" /srv/git
+    assert_equal "$(gitcfg "$h/scratch" smores.reposDepth)" 3
     run test -z "$(gitcfg "$h/scratch" commit.gpgsign)"
     assert_success
     mkrepo "$h/wip/elsewhere" git@github.com:blitzy-ai/service.git
@@ -594,6 +595,10 @@ EOF
     run test -z "$(gitcfg "$h/scratch" alias.get)"
     assert_success
     assert_equal "$(url_of "$h/Blitzy/svc")" https://github.com/blitzy-ai/svc.git
+    # A fresh work clone must join maintenance on checkout, as on personal hosts.
+    run links_into_repo "$h/.config/git/template/hooks/post-checkout"
+    assert_success
+    assert_equal "$(gitcfg "$h/scratch" init.templateDir)" '~/.config/git/template'
     run in_h ssh -F "$h/.ssh/config" -G github.com
     run grep -qi '^identityagent ' <<<"$output"
     assert_failure
@@ -852,6 +857,35 @@ teardown() { [ -z "${serve_pid:-}" ] || kill "$serve_pid" 2>/dev/null || true; }
     refute_output --partial "parked.old"
 }
 
+# The work Mac keeps its clones flat in ~/Blitzy, one level below the root, so
+# the walker cannot hardcode <host>/<owner>/<repo>.
+@test "the bootstrap registers a flat repos root at the declared depth" {
+    task_home work-repos FreeBSD
+    root=$BATS_TEST_TMPDIR/blitzy
+    git init -q "$root/libfoo"
+    git init -q "$root/libfoo/vendored"
+    run run_task SMORES_REPOS_ROOT="$root" SMORES_REPOS_DEPTH=1
+    assert_success
+    run env -i HOME="$h" PATH=/usr/bin:/bin \
+        git config --file "$h/.config/git/local.inc" --get-all maintenance.repo
+    assert_success
+    assert_output --partial "$root/libfoo"
+    refute_output --partial "libfoo/vendored"
+}
+
+# git config returns a lane's ~/ verbatim; only the walker can expand it.
+@test "the bootstrap expands a tilde repos root" {
+    task_home tilde-repos FreeBSD
+    mkdir -p "$h/Blitzy"
+    git init -q "$h/Blitzy/libfoo"
+    run run_task SMORES_REPOS_ROOT="~/Blitzy" SMORES_REPOS_DEPTH=1
+    assert_success
+    run env -i HOME="$h" PATH=/usr/bin:/bin \
+        git config --file "$h/.config/git/local.inc" --get-all maintenance.repo
+    assert_success
+    assert_output --partial "$h/Blitzy/libfoo"
+}
+
 # The systemd unit runs `for-each-repo` over the registered list, so `start` is
 # only work when the units are gone or git itself moved. Re-running it rewrites
 # the units on every bootstrap for no change.
@@ -995,6 +1029,69 @@ teardown() { [ -z "${serve_pid:-}" ] || kill "$serve_pid" 2>/dev/null || true; }
         git config --file "$h/.config/git/local.inc" --get-all maintenance.repo
     assert_output --partial "$(cd "$root/github.com/me/repo" && pwd -P)"
     refute_output --partial "/outside"
+}
+
+# The flat work layout: a clone one level below the root joins, a nested checkout
+# under it does not.
+@test "the clone hook honours the declared depth" {
+    use_home identity-home
+    hook=$h/.config/git/template/hooks/post-checkout
+    root=$BATS_TEST_TMPDIR/blitzy-hook
+    git init -q "$root/libfoo"
+    git init -q "$root/nested/libbar"
+    for repo in "$root/libfoo" "$root/nested/libbar"; do
+        git -C "$repo" config smores.reposRoot "$root"
+        git -C "$repo" config smores.reposDepth 1
+    done
+    (cd "$root/libfoo" &&
+        env -i HOME="$h" PATH=/usr/bin:/bin "$hook")
+    (cd "$root/nested/libbar" &&
+        env -i HOME="$h" PATH=/usr/bin:/bin "$hook")
+    run env -i HOME="$h" PATH=/usr/bin:/bin \
+        git config --file "$h/.config/git/local.inc" --get-all maintenance.repo
+    assert_output --partial "$(cd "$root/libfoo" && pwd -P)"
+    refute_output --partial "libbar"
+}
+
+# A root written as ~/ is the work lane's whole shape; the hook must expand it.
+@test "the clone hook expands a tilde repos root" {
+    use_home identity-home
+    hook=$h/.config/git/template/hooks/post-checkout
+    git init -q "$h/Blitzy/libfoo"
+    git -C "$h/Blitzy/libfoo" config smores.reposRoot "~/Blitzy"
+    git -C "$h/Blitzy/libfoo" config smores.reposDepth 1
+    (cd "$h/Blitzy/libfoo" &&
+        env -i HOME="$h" PATH=/usr/bin:/bin "$hook")
+    run env -i HOME="$h" PATH=/usr/bin:/bin \
+        git config --file "$h/.config/git/local.inc" --get-all maintenance.repo
+    assert_output --partial "$(cd "$h/Blitzy/libfoo" && pwd -P)"
+}
+
+# A symlinked child is how a checkout outside the root could sneak into the
+# hourly fetch; the walker compares physical paths.
+@test "the bootstrap skips a symlinked checkout outside the root" {
+    task_home symlink-escape FreeBSD
+    root=$BATS_TEST_TMPDIR/escape-root
+    mkdir -p "$root"
+    git init -q "$BATS_TEST_TMPDIR/outside/repo"
+    ln -s "$BATS_TEST_TMPDIR/outside/repo" "$root/sneaky"
+    run run_task SMORES_REPOS_ROOT="$root" SMORES_REPOS_DEPTH=1
+    assert_success
+    run env -i HOME="$h" PATH=/usr/bin:/bin \
+        git config --file "$h/.config/git/local.inc" --get-all maintenance.repo
+    assert_failure
+}
+
+# A depth no walker implements must fail loudly in the bootstrap, not half-work.
+@test "a depth no layout implements registers nothing" {
+    task_home bogus-depth FreeBSD
+    root=$BATS_TEST_TMPDIR/bogus-depth
+    git init -q "$root/github.com/me/plain"
+    run run_task SMORES_REPOS_ROOT="$root" SMORES_REPOS_DEPTH=9
+    assert_success
+    run env -i HOME="$h" PATH=/usr/bin:/bin \
+        git config --file "$h/.config/git/local.inc" --get-all maintenance.repo
+    assert_failure
 }
 
 # Google Sans Code carries no emoji, so the terminal falls back to Noto's, which is

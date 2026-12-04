@@ -19,8 +19,17 @@ load ../helpers
     assert_failure
     run grep -q 'alias.get' "$dotfiles_root/identity/.config/git/machine.inc.tera"
     assert_failure
-    run grep -q '{{ vars.repos_root }}' "$dotfiles_root/work/.config/git/machine.inc.tera"
-    assert_failure
+    run grep -q '{{ vars.repos_root }}' "$dotfiles_root/identity/.config/git/machine.inc.tera"
+    assert_success
+    # The work lane renders its own root and depth: its clones are flat in
+    # ~/Blitzy, one level below, not <host>/<owner>/<repo>.
+    run grep -qF 'reposRoot = "{{ vars.repos_root }}"' "$dotfiles_root/work/.config/git/machine.inc.tera"
+    assert_success
+    run grep -qF 'reposDepth = "{{ vars.repos_depth }}"' "$dotfiles_root/work/.config/git/machine.inc.tera"
+    assert_success
+    # The work root stays the laptop's own, never the personal /srv/git.
+    run grep -qx 'repos_root = "~/Blitzy"' "$dotfiles_root/mise.work.toml"
+    assert_success
 }
 
 @test "CLAUDE.md imports the shared rules instead of copying them" {

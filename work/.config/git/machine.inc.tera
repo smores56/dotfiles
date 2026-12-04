@@ -1,6 +1,12 @@
 # Every checkout on this laptop is work.
+[init]
+    # Clones copy the template hook that registers a checkout for maintenance.
+    templateDir = ~/.config/git/template
+
 [user]
     name = "Sam Mohr"
     email = "smohr@blitzy.com"
 [smores]
     flow = "pr"
+    reposRoot = "{{ vars.repos_root }}"
+    reposDepth = "{{ vars.repos_depth }}"

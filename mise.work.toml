@@ -11,12 +11,16 @@ go = "1.27.4"
 
 [vars]
 zellij_terminal_font_size = 15
+# Work clones are flat in ~/Blitzy, one level below the root.
+repos_root = "~/Blitzy"
+repos_depth = "1"
 
 [dotfiles]
 "~/.config/shell/env.d/30-work.sh" = { source = "work/.config/shell/env.d/30-work.sh" }
 "~/.config/fish/conf.d/90-work.fish" = { source = "work/.config/fish/conf.d/90-work.fish" }
 "~/.claude/work.md" = { source = "work/.claude/work.md" }
 "~/.config/git/config" = { source = "identity/.config/git/config" }
+"~/.config/git/template/hooks/post-checkout" = { source = "identity/.config/git/template/hooks/post-checkout" }
 "~/.ssh/config" = { source = "work/.ssh/config" }
 "~/.ssh/smortress.conf" = { source = "home/.ssh/smortress.conf" }
 "~/Library/LaunchAgents/dev.sammohr.tailscaled.plist" = { source = "work/.config/LaunchAgents/dev.sammohr.tailscaled.plist" }

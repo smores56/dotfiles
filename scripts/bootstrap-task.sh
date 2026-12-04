@@ -224,18 +224,36 @@ register_git_maintenance() {
             || log "could not disable the scheduled prefetch in $local_cfg"
     fi
     root=${SMORES_REPOS_ROOT:-$(git config --get smores.reposRoot 2>/dev/null || true)}
+    # A lane may write ~/ for its root; git config hands it back verbatim.
+    case $root in "~") root=$HOME ;; "~"/*) root=$HOME${root#\~} ;; esac
     if [ -z "$root" ] || [ ! -d "$root" ]; then
         return 0
     fi
+    root_phys=$(cd "$root" 2>/dev/null && pwd -P) || return 0
+    depth=${SMORES_REPOS_DEPTH:-$(git config --get smores.reposDepth 2>/dev/null || true)}
+    # Personal clones are <host>/<owner>/<repo>; the work Mac keeps its flat.
+    # The hook accepts the same 1..4; a layout outside that is a code change.
+    case ${depth:-3} in
+        1) set -- "$root"/*/ ;;
+        2) set -- "$root"/*/*/ ;;
+        3) set -- "$root"/*/*/*/ ;;
+        4) set -- "$root"/*/*/*/*/ ;;
+        *)
+            log "smores.reposDepth '$depth' names no layout; skipping maintenance registration"
+            return 0 ;;
+    esac
     first=
-    for dir in "$root"/*/*/*/; do
+    for dir do
         dir=${dir%/}
         # A parked migration directory is not a checkout to maintain.
         case $dir in *.old) continue ;; esac
         [ -d "$dir/.git" ] || continue
-        GIT_CONFIG_GLOBAL=$local_cfg git -C "$dir" maintenance register 2>/dev/null \
-            || log "could not register $dir for git maintenance"
-        first=${first:-$dir}
+        # A symlinked child must not smuggle in a checkout from outside the root.
+        physical=$(cd "$dir" 2>/dev/null && pwd -P) || continue
+        case $physical/ in "$root_phys"/*) ;; *) continue ;; esac
+        GIT_CONFIG_GLOBAL=$local_cfg git -C "$physical" maintenance register 2>/dev/null \
+            || log "could not register $physical for git maintenance"
+        first=${first:-$physical}
     done
     [ -n "$first" ] || return 0
     maintenance_scheduled && return 0

@@ -2,6 +2,7 @@
 
 [vars]
 repos_root = "/srv/git"
+repos_depth = "3"
 
 [dotfiles]
 "~/.config/git/config" = { source = "identity/.config/git/config" }
