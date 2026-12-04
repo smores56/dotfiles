@@ -1,0 +1,32 @@
+#!/bin/sh
+# Fetch every checkout registered for background maintenance. This is the leg
+# that moves origin/*: git's prefetch task prunes only refs/prefetch/.
+# A loop rather than for-each-repo --keep-going, which needs git 2.46 and the
+# Mac's /usr/bin/git is older; a failing remote must not skip the rest.
+#
+# The token lives where decrypt-secrets writes it on personal machines; the
+# work Mac's gh has its own stored token. launchd and systemd have no shell.
+token=${XDG_CONFIG_HOME:-$HOME/.config}/gh/token
+if [ -r "$token" ]; then
+    read -r GH_TOKEN <"$token" || [ -n "$GH_TOKEN" ]
+    export GH_TOKEN
+fi
+# gh's credential helper is a mise shim; /opt/homebrew is the Mac's own bin.
+PATH=$HOME/.local/bin:$HOME/.local/share/mise/shims:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin
+export PATH
+# for-each-repo reads local config when the cwd is a checkout.
+cd / || exit 0
+
+repos=$(git config --get-all maintenance.repo) || exit 0
+[ -n "$repos" ] || exit 0
+status=0
+# A registered path may be dead (a parked or moved checkout); skip it quietly
+# rather than failing every later repo.
+IFS='
+'
+for repo in $repos; do
+    [ -d "$repo" ] || continue
+    git -C "$repo" -c credential.interactive=false -c gc.auto=0 -c maintenance.auto=false \
+        fetch --all --prune --no-tags || status=1
+done
+exit $status

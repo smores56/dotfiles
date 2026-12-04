@@ -726,6 +726,13 @@ case \${0##*/} in
             [ -f '$h/systemd-state' ] && grep -qxF "\$unit" '$h/systemd-state' && exit 0
             exit 1 ;;
     esac ;;
+    # Same idea for launchd: only a label the test names is loaded.
+    launchctl) case \$1 in
+        print)
+            for unit do :; done
+            [ -f '$h/launchd-state' ] && grep -qxF "\$unit" '$h/launchd-state' && exit 0
+            exit 1 ;;
+    esac ;;
 esac
 exit 0
 EOF
@@ -949,6 +956,8 @@ teardown() { [ -z "${serve_pid:-}" ] || kill "$serve_pid" 2>/dev/null || true; }
 # hourly network pass would only duplicate it.
 @test "the bootstrap turns off the scheduled prefetch" {
     task_home maintenance-prefetch Linux
+    mkdir -p "$h/.config/systemd/user"
+    : >"$h/.config/systemd/user/git-fetch.timer"
     root=$BATS_TEST_TMPDIR/repos-prefetch
     git init -q "$root/github.com/me/plain"
     run run_task SMORES_REPOS_ROOT="$root"
@@ -959,17 +968,19 @@ teardown() { [ -z "${serve_pid:-}" ] || kill "$serve_pid" 2>/dev/null || true; }
     assert_output false
 }
 
-# The macOS fetch agent does not exist yet, so the Mac must keep the prefetch it
-# has instead of losing the only leg that warms objects.
-@test "a Mac bootstrap leaves the scheduled prefetch alone" {
+# Both legs now exist, so the Mac disables prefetch too.
+@test "a Mac bootstrap turns off the scheduled prefetch" {
     task_home maintenance-prefetch-mac Darwin
+    mkdir -p "$h/Library/LaunchAgents"
+    : >"$h/Library/LaunchAgents/dev.sammohr.git-fetch.plist"
     root=$BATS_TEST_TMPDIR/repos-prefetch-mac
     git init -q "$root/github.com/me/plain"
     run run_task SMORES_REPOS_ROOT="$root"
     assert_success
     run env -i HOME="$h" PATH=/usr/bin:/bin \
         git config --file "$h/.config/git/local.inc" --get maintenance.prefetch.enabled
-    assert_failure
+    assert_success
+    assert_output false
 }
 
 # A fresh host has the fetch timer linked but never enabled, so nothing refreshes
@@ -986,21 +997,110 @@ teardown() { [ -z "${serve_pid:-}" ] || kill "$serve_pid" 2>/dev/null || true; }
 
 # The unit is the whole job: one for-each-repo line over the registered list.
 # A gc started from an unattended fetch is the disruptive case, so it is off.
-@test "the fetch unit moves remote refs and the timer catches up" {
+@test "the fetch unit runs the fetch script and the timer catches up" {
     unit=$dotfiles_root/home/.config/systemd/user/git-fetch.service
     timer=$dotfiles_root/home/.config/systemd/user/git-fetch.timer
-    run grep -q 'for-each-repo --keep-going --config=maintenance.repo fetch --all --prune --no-tags' "$unit"
-    assert_success
-    run grep -q 'maintenance.auto=false' "$unit"
+    run grep -qx 'ExecStart=%h/.local/bin/git-fetch-all' "$unit"
     assert_success
     run grep -q '^OnCalendar=' "$timer"
     assert_success
     run grep -q '^Persistent=true' "$timer"
     assert_success
-    # gh's token is exported by the shell, not the manager; the unit reads it.
-    run grep -q 'config/gh/token' "$unit"
+}
+
+# The script is the whole job, shared by the Linux timer and the Mac agent.
+@test "the fetch script moves remote refs and skips dead registrations" {
+    script=$dotfiles_root/home/.local/bin/git-fetch-all
+    run grep -q -- '-c maintenance.auto=false' "$script"
     assert_success
-    run grep -q '^WorkingDirectory=/' "$unit"
+    run grep -q -- '--all --prune' "$script"
+    assert_success
+    run grep -q 'gh/token' "$script"
+    assert_success
+    # One failing remote must not skip the repos after it.
+    base=$BATS_TEST_TMPDIR/fetch-script
+    mkdir -p "$base"
+    for name in one two; do
+        git init -q "$base/src-$name"
+        git -C "$base/src-$name" -c user.email=a@b -c user.name=a \
+            commit -q --allow-empty -m init
+        git clone -q --bare "$base/src-$name" "$base/$name.git"
+        git init -q "$base/$name"
+        git -C "$base/$name" remote add origin "$base/$name.git"
+    done
+    printf '[maintenance]\n\trepo = %s\n\trepo = %s\n\trepo = %s\n' \
+        "$base/one" "$base/gone" "$base/two" >"$base/global"
+    run env -i HOME="$BATS_TEST_TMPDIR/fetch-home" PATH=/usr/bin:/bin \
+        GIT_CONFIG_GLOBAL="$base/global" "$script"
+    assert_success
+    for name in one two; do
+        run git -C "$base/$name" for-each-ref refs/remotes/origin
+        assert_success
+        assert_output --partial "origin/main"
+    done
+}
+
+# launchd is the Mac's scheduler: a loaded label is what makes it running.
+@test "a Mac bootstrap leaves a launchd scheduler that is already running alone" {
+    task_home maintenance-up-mac Darwin
+    mkdir -p "$h/Library/LaunchAgents" "$h/.local/state/dotfiles"
+    : >"$h/Library/LaunchAgents/org.git-scm.git.hourly.plist"
+    : >"$h/Library/LaunchAgents/org.git-scm.git.daily.plist"
+    : >"$h/Library/LaunchAgents/org.git-scm.git.weekly.plist"
+    git --version >"$h/.local/state/dotfiles/git-maintenance.version"
+    for freq in hourly daily weekly; do
+        printf 'gui/%s/org.git-scm.git.%s\n' "$(id -u)" "$freq"
+    done >"$h/launchd-state"
+    git_wrapper
+    root=$BATS_TEST_TMPDIR/repos-up-mac
+    git init -q "$root/github.com/me/plain"
+    run run_task SMORES_REPOS_ROOT="$root"
+    assert_success
+    run grep -q 'maintenance start' "$calls"
+    assert_failure
+    run grep -q 'maintenance register' "$calls"
+    assert_success
+}
+
+# The plist surviving is not enough: a label launchd is not running must be
+# bootstrapped again, or the Mac keeps stale refs with a scheduler on disk.
+@test "a Mac bootstrap restarts a scheduler launchd does not run" {
+    task_home maintenance-down-mac Darwin
+    mkdir -p "$h/Library/LaunchAgents" "$h/.local/state/dotfiles"
+    : >"$h/Library/LaunchAgents/org.git-scm.git.hourly.plist"
+    : >"$h/Library/LaunchAgents/org.git-scm.git.daily.plist"
+    : >"$h/Library/LaunchAgents/org.git-scm.git.weekly.plist"
+    git --version >"$h/.local/state/dotfiles/git-maintenance.version"
+    : >"$h/launchd-state"
+    git_wrapper
+    root=$BATS_TEST_TMPDIR/repos-down-mac
+    git init -q "$root/github.com/me/plain"
+    run run_task SMORES_REPOS_ROOT="$root"
+    assert_success
+    run grep -q 'maintenance start' "$calls"
+    assert_success
+}
+
+# The agent is the Mac's replacement for the prefetch's missing ref update.
+@test "the bootstrap loads the Mac fetch agent" {
+    task_home mac-agent Darwin
+    mkdir -p "$h/Library/LaunchAgents"
+    : >"$h/Library/LaunchAgents/dev.sammohr.git-fetch.plist"
+    run run_task
+    assert_success
+    run grep -q "launchctl bootstrap gui/$(id -u) $h/Library/LaunchAgents/dev.sammohr.git-fetch.plist" "$calls"
+    assert_success
+}
+
+# The plist is the whole job: an hourly calendar, the shared script, and a
+# bounded log because launchd discards stdio. Parse it, do not grep it: XML a
+# Linux gate never feeds to launchd must still fail here.
+@test "the Mac fetch agent runs hourly and logs" {
+    plist=$dotfiles_root/home/Library/LaunchAgents/dev.sammohr.git-fetch.plist
+    run python3 -c 'import plistlib,sys; d=plistlib.load(open(sys.argv[1],"rb")); a=" ".join(d["ProgramArguments"]); assert d["StartCalendarInterval"] == {"Minute": 17}, d["StartCalendarInterval"]; assert "git-fetch-all" in a, a; assert "Library/Logs/git-fetch.log" in a, a; assert "umask 077" in a, a' "$plist"
+    assert_success
+    # The base lane carries it for macOS only.
+    run grep -q 'home/Library/LaunchAgents/dev.sammohr.git-fetch.plist.*os = "macos"' "$dotfiles_root/mise.toml"
     assert_success
 }
 

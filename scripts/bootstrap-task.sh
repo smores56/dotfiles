@@ -78,16 +78,23 @@ install_tailscale_wrappers() {
     done
 }
 
+# load_launch_agent <label> <failure message>: boot out whatever the label was
+# running and bootstrap the linked plist. No plist means the lane did not apply
+# it, which is not a failure.
+load_launch_agent() {
+    label=$1
+    plist=$HOME/Library/LaunchAgents/$label.plist
+    [ -f "$plist" ] || return 0
+    launchctl bootout "gui/$(id -u)" "$plist" 2>/dev/null || true
+    launchctl bootstrap "gui/$(id -u)" "$plist" || log "$2"
+}
+
 # The work Mac runs tailscaled unprivileged, so it is a LaunchAgent rather than a
 # system daemon: no admin, and it dies with the login session.
 load_tailscaled_agent() {
     [ "$(uname -s)" = Darwin ] || return 0
-    label=dev.sammohr.tailscaled
-    plist=$HOME/Library/LaunchAgents/$label.plist
-    [ -f "$plist" ] || return 0
-    launchctl bootout "gui/$(id -u)" "$plist" 2>/dev/null || true
-    launchctl bootstrap "gui/$(id -u)" "$plist" \
-        || log "could not load $label; load it with launchctl bootstrap by hand"
+    load_launch_agent dev.sammohr.tailscaled \
+        "could not load dev.sammohr.tailscaled; load it with launchctl bootstrap by hand"
 }
 
 # launchd has no ExecStartPost, so the Mac's plist execs a script that runs the
@@ -103,12 +110,8 @@ install_ssh_agent_serve() {
 # and pam_rssh on smortress signs through it.
 load_ssh_agent() {
     [ "$(uname -s)" = Darwin ] || return 0
-    label=dev.sammohr.ssh-agent
-    plist=$HOME/Library/LaunchAgents/$label.plist
-    [ -f "$plist" ] || return 0
-    launchctl bootout "gui/$(id -u)" "$plist" 2>/dev/null || true
-    launchctl bootstrap "gui/$(id -u)" "$plist" \
-        || log "could not load $label; load it with launchctl bootstrap by hand"
+    load_launch_agent dev.sammohr.ssh-agent \
+        "could not load dev.sammohr.ssh-agent; load it with launchctl bootstrap by hand"
 }
 
 # A moved checkout root drops the ~/.dotfiles link, which every mise command needs.
@@ -190,20 +193,39 @@ load_git_fetch_linux() {
         "could not start git-fetch.timer; origin/* stays stale until git fetch runs"
 }
 
+# The Mac's half of the same leg: launchd runs it hourly from the login session.
+load_git_fetch_macos() {
+    [ "$(uname -s)" = Darwin ] || return 0
+    load_launch_agent dev.sammohr.git-fetch \
+        "could not load dev.sammohr.git-fetch; origin/* stays stale until git fetch runs"
+}
+
 # The systemd timers `start` installs run `for-each-repo` over the registered
 # list, so registration below keeps the repos current and `start` only has work
 # when the units are gone or git itself moved. SMORES_REPOS_ROOT lets the tests
 # name a throwaway root instead of the machine's.
 maintenance_scheduled() {
-    [ "$(uname -s)" = Linux ] || return 1
-    command -v systemctl >/dev/null 2>&1 || return 1
-    [ -f "${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/git-maintenance@.service" ] || return 1
     [ "$(cat "${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles/git-maintenance.version" 2>/dev/null)" = "$(git --version)" ] || return 1
-    # is-enabled passes when any of its units is enabled, so each timer is its
-    # own question: a half-installed scheduler must be repaired.
-    for timer in hourly daily weekly; do
-        systemctl --user is-enabled --quiet "git-maintenance@$timer.timer" 2>/dev/null || return 1
-    done
+    case $(uname -s) in
+        Linux)
+            command -v systemctl >/dev/null 2>&1 || return 1
+            [ -f "${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/git-maintenance@.service" ] || return 1
+            # is-enabled passes when any of its units is enabled, so each timer is
+            # its own question: a half-installed scheduler must be repaired.
+            for timer in hourly daily weekly; do
+                systemctl --user is-enabled --quiet "git-maintenance@$timer.timer" 2>/dev/null || return 1
+            done
+            ;;
+        Darwin)
+            # The plists are the schedule; the labels say whether launchd runs
+            # them. Each one is its own question, as on Linux.
+            for freq in hourly daily weekly; do
+                [ -f "$HOME/Library/LaunchAgents/org.git-scm.git.$freq.plist" ] || return 1
+                launchctl print "gui/$(id -u)/org.git-scm.git.$freq" >/dev/null 2>&1 || return 1
+            done
+            ;;
+        *) return 1 ;;
+    esac
 }
 
 # Background maintenance is per-user state: git's scheduler plus a registration
@@ -216,10 +238,11 @@ register_git_maintenance() {
     mkdir -p "${local_cfg%/*}" 2>/dev/null || return 0
     [ -e "$local_cfg" ] || : >"$local_cfg" 2>/dev/null || return 0
     # Prefetch rewrites every destination into refs/prefetch/, so it warms objects
-    # and never moves origin/*; git-fetch.timer is that leg, and a second hourly
-    # network pass would only duplicate it. The macOS agent is a later task, so
-    # the disable waits for it rather than leaving the Mac with neither leg.
-    if [ "$(uname -s)" = Linux ]; then
+    # and never moves origin/*; the linked timer or agent is that leg, and a
+    # second hourly network pass would only duplicate it. A host that did not
+    # get one keeps prefetch: losing both legs is worse than duplicating.
+    if [ -f "$HOME/.config/systemd/user/git-fetch.timer" ] \
+        || [ -f "$HOME/Library/LaunchAgents/dev.sammohr.git-fetch.plist" ]; then
         git config --file "$local_cfg" maintenance.prefetch.enabled false 2>/dev/null \
             || log "could not disable the scheduled prefetch in $local_cfg"
     fi
@@ -332,6 +355,7 @@ load_agents_mcp_linux
 # a journal cursor, so the stream must outlive any single attach.
 load_agents_events_linux
 load_git_fetch_linux
+load_git_fetch_macos
 register_git_maintenance
 install_noto_color_emoji \
     || log "terminal emoji will not render; run scripts/bootstrap-task.sh by hand to see why"

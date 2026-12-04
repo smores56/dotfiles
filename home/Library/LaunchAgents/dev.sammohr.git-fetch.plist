@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>dev.sammohr.git-fetch</string>
+  <!-- git's scheduler prunes only its shadow refs, so this agent runs the leg
+       that moves origin/*. launchd hands a job no shell and discards its stdio,
+       so the wrapper resolves $HOME and appends to a log it truncates past
+       1 MiB; umask keeps the log out of other accounts' reach. The fetch itself
+       is the same script the Linux timer runs. -->
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/sh</string>
+    <string>-c</string>
+    <string>umask 077; log="$HOME/Library/Logs/git-fetch.log"; if [ -f "$log" ] &amp;&amp; [ "$(wc -c &lt;"$log")" -gt 1048576 ]; then : &gt;"$log"; fi; exec "$HOME/.local/bin/git-fetch-all" &gt;&gt;"$log" 2&gt;&amp;1</string>
+  </array>
+  <key>StartCalendarInterval</key>
+  <dict>
+    <key>Minute</key>
+    <integer>17</integer>
+  </dict>
+</dict>
+</plist>

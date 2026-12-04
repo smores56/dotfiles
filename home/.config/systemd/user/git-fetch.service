@@ -5,17 +5,9 @@ StartLimitBurst=3
 
 [Service]
 Type=oneshot
-# git's scheduler prunes only its shadow refs, so this is the leg that moves
-# origin/*. gc is off: an unattended fetch must not start one.
-# gh's token lives in ~/.config/gh/token and only the shell exports it; a
-# service has no shell, so read it here. Public remotes need no token.
-ExecStart=/bin/sh -c 'read -r GH_TOKEN < "$HOME/.config/gh/token" 2>/dev/null || [ -n "$GH_TOKEN" ]; export GH_TOKEN; exec /usr/bin/git -c credential.interactive=false -c gc.auto=0 -c maintenance.auto=false for-each-repo --keep-going --config=maintenance.repo fetch --all --prune --no-tags'
+ExecStart=%h/.local/bin/git-fetch-all
 TimeoutStartSec=15min
 # A failed tick retries inside the hour, then waits for the next timer tick.
 Restart=on-failure
 RestartSec=60
-# for-each-repo reads local config when the cwd is a checkout; $HOME must not be one.
-WorkingDirectory=/
 NoNewPrivileges=yes
-# The credential helper is a `gh` shim; systemd does not read the shell PATH.
-Environment=PATH=%h/.local/bin:%h/.local/share/mise/shims:/usr/local/bin:/usr/bin:/bin
