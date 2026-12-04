@@ -1,4 +1,4 @@
-function fish_right_prompt --description 'whether the dotfiles apply failed and how far the checkout is behind'
+function fish_right_prompt --description 'whether the dotfiles apply failed, a bootstrap is needed and how far the checkout is behind'
     # Fish 4.1 asks for a simplified prompt for scrollback; a check does not
     # belong in the line that is already history.
     contains -- --final-rendering $argv; and return
@@ -10,6 +10,14 @@ function fish_right_prompt --description 'whether the dotfiles apply failed and 
         set failed 1
         set_color red
         echo -n "dotfiles apply failed"
+        set_color normal
+    end
+    # The pull changed something only `mise bootstrap` delivers.
+    if test -e $state/dotfiles-bootstrap.needed
+        test $failed = 1; and echo -n ' '
+        set failed 1
+        set_color red
+        echo -n "bootstrap needed"
         set_color normal
     end
     # The hourly fetch keeps the upstream ref fresh, so this needs no network.

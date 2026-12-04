@@ -95,7 +95,7 @@ works from any directory and never fetches or bootstraps, and a file deleted
 from the checkout loses its link. The hourly fetch keeps the
 checkout current and applies what it fast-forwards; `dotfiles apply failed` in
 the right prompt means it refused (see `~/.local/state/dotfiles-apply.failed`),
-and a manual `d` clears it. `git pull` there to take new commits, then `d`.
+and a manual `d` clears it. `bootstrap needed` means the pull changed what `d` cannot deliver (scripts, tools, secrets, units); run `mise bootstrap`, which clears it. `git pull` there to take new commits, then `d`.
 `mise bootstrap` is a deliberate repair, for a machine that no longer matches
 its checkout: secrets, user units, and git maintenance are repairs, not
 pulls.

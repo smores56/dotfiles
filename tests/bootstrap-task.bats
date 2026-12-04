@@ -1288,6 +1288,74 @@ apply_marker() { printf '%s' "$base/home/.local/state/dotfiles-apply.failed"; }
     assert_output --partial 'timed out'
 }
 
+bootstrap_marker() { printf '%s' "$base/home/.local/state/dotfiles-bootstrap.needed"; }
+
+# push_dotfiles_files <path>...: one commit on the upstream that touches them.
+push_dotfiles_files() {
+    for f in "$@"; do
+        mkdir -p "$(dirname "$base/other/$f")"
+        printf 'x\n' >"$base/other/$f"
+    done
+    git -C "$base/other" add -A
+    push_dotfiles_change files
+}
+
+# What only `mise bootstrap` delivers is flagged, never run: restarting a unit
+# would kill live sessions and secrets need a key.
+@test "the fetch script does not flag a pull that apply delivers whole" {
+    apply_fixture bootstrap-quiet
+    push_dotfiles_files home/.config/foo README.md tests/x.bats global/conf.d/dotfiles.toml mise.toml sdlc/registry/1.json desktop/.config/y
+    run fetch_all
+    assert_success
+    run test -e "$(bootstrap_marker)"
+    assert_failure
+}
+
+@test "the fetch script flags a pull that needs a bootstrap, with the first path" {
+    for path in scripts/bootstrap-task.sh global/mise.desktop.toml global/conf.d/bootstrap.toml \
+        secrets/dotfiles.json mise.build.lock unknown/file \
+        home/.config/systemd/user/a.service desktop/.config/containers/systemd/b.container \
+        home/Library/LaunchAgents/c.plist; do
+        apply_fixture "bootstrap-needed-${path//\//-}"
+        push_dotfiles_files home/.config/foo "$path"
+        run fetch_all
+        assert_success
+        run cat "$(bootstrap_marker)"
+        assert_output --regexp "^[0-9]{4}-[0-9]{2}-[0-9]{2}.* $path\$"
+    done
+}
+
+@test "the fetch script keeps an earlier bootstrap marker, even when the apply fails" {
+    apply_fixture bootstrap-kept 'exit 1'
+    push_dotfiles_files scripts/one.sh
+    run fetch_all
+    first=$(cat "$(bootstrap_marker)")
+    git -C "$base/other" pull -q
+    push_dotfiles_files scripts/two.sh
+    run fetch_all
+    run cat "$(bootstrap_marker)"
+    assert_output "$first"
+    run test -e "$(apply_marker)"
+    assert_success
+}
+
+# The final hook runs only at the end of a full bootstrap: dot apply never
+# clears the flag, and --only skips the hook.
+@test "only a bootstrap clears the bootstrap marker" {
+    own_checkout base
+    h=$BATS_TEST_TMPDIR/home
+    mkdir -p "$h/.local/state"
+    printf 'now scripts/x.sh\n' >"$h/.local/state/dotfiles-bootstrap.needed"
+    run run_mise "$h" "" dot apply
+    assert_success
+    run test -e "$h/.local/state/dotfiles-bootstrap.needed"
+    assert_success
+    run run_mise "$h" "" bootstrap --yes --only final-hook
+    assert_success
+    run test -e "$h/.local/state/dotfiles-bootstrap.needed"
+    assert_failure
+}
+
 # One mechanism: a manual `d` and the job clear the marker the same way.
 @test "a successful apply clears the failure marker" {
     own_checkout base

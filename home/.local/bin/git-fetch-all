@@ -91,6 +91,38 @@ apply_dotfiles() {
     rm -f "$out"
 }
 
+# Allowlist, fail closed: true for a path `mise dot apply` cannot fully deliver,
+# so an unknown path asks for a bootstrap.
+needs_bootstrap() {
+    case $1 in
+        # A changed unit or agent keeps its old definition running until reloaded
+        # and a new one is never enabled, though the file deploys.
+        */systemd/user/* | */containers/systemd/* | */LaunchAgents/*) return 0 ;;
+        # Dotfile groups: the files link or copy into place.
+        home/* | desktop/* | identity/* | work/* | sdlc/*) return 1 ;;
+        # The group declarations are read by every apply.
+        global/conf.d/dotfiles.toml) return 1 ;;
+        # Never deployed to a machine: tests, docs, CI, hooks and the repo's dev tasks.
+        tests/* | README.md | .github/* | .githooks/* | mise.toml) return 1 ;;
+    esac
+    return 0
+}
+
+# Flag, never run: a restarted unit would kill live sessions and secrets need a
+# key. Cleared by the final hook of a full `mise bootstrap`; an earlier flag keeps
+# its first path.
+flag_bootstrap() { # flag_bootstrap <repo> <before> <after>
+    marker=${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles-bootstrap.needed
+    [ -e "$marker" ] && return 0
+    path=$(git -C "$1" diff --name-only "$2" "$3" 2>/dev/null |
+        while IFS= read -r changed; do
+            needs_bootstrap "$changed" && { printf '%s\n' "$changed"; break; }
+        done)
+    [ -n "$path" ] || return 0
+    mkdir -p "$(dirname "$marker")" &&
+        printf '%s %s\n' "$(date '+%Y-%m-%dT%H:%M:%S%z')" "$path" >"$marker"
+}
+
 repos=$(git config --get-all maintenance.repo) || exit 0
 [ -n "$repos" ] || exit 0
 status=0
@@ -104,8 +136,10 @@ for repo in $repos; do
         fetch --all --prune --no-tags; then
         before=$(git -C "$repo" rev-parse -q --verify HEAD 2>/dev/null)
         ff_checkout "$repo"
-        if [ -n "$dotfiles_checkout" ] && [ "$(git -C "$repo" rev-parse -q --verify HEAD 2>/dev/null)" != "$before" ] &&
+        after=$(git -C "$repo" rev-parse -q --verify HEAD 2>/dev/null)
+        if [ -n "$dotfiles_checkout" ] && [ "$after" != "$before" ] &&
             [ "$(cd -P "$repo" && pwd -P)" = "$dotfiles_checkout" ]; then
+            flag_bootstrap "$repo" "$before" "$after"
             apply_dotfiles
         fi
     else

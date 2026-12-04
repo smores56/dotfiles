@@ -28,6 +28,12 @@ sh "$checkout/scripts/prune-dotfile-state.sh"
 description = "clear the failed unattended apply marker"
 run = 'rm -f "${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles-apply.failed"'
 
+# Runs only at the end of a full bootstrap (`--only` skips it, `--skip` of other
+# parts does not), which is what delivers what the fetch job flagged.
+[bootstrap.hooks.final]
+description = "clear the bootstrap-needed marker"
+run = 'rm -f "${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles-bootstrap.needed"'
+
 [tasks.bootstrap]
 description = "Install the pieces mise does not manage declaratively"
 depends = ["build:cbonsai", "build:yubikey-touch-detector"]
