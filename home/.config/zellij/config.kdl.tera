@@ -23,6 +23,9 @@ ui {
 // index-0 bar fill, which sessions in another terminal keep over #232136.
 terminal {
     font "Google Sans Code"
+    // Google Sans Code lacks the dingbats Claude Code's spinner and tool marks
+    // use (✢✳✶✻✽ ⏺ ⎿); without this macOS draws them from Menlo.
+    font_fallback "Iosevka Term"
     opacity 0.95
     macos_option_as_alt "both"
 {%- if vars.zellij_terminal_font_size is defined %}
