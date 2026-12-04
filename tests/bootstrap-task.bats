@@ -1040,6 +1040,61 @@ teardown() { [ -z "${serve_pid:-}" ] || kill "$serve_pid" 2>/dev/null || true; }
     done
 }
 
+# A clean checkout sitting on its upstream is what `r` should land on. Anything
+# the human is in the middle of stays untouched.
+@test "the fetch script fast-forwards a clean checkout" {
+    base=$BATS_TEST_TMPDIR/fetch-ff
+    mkdir -p "$base"
+    git init -q "$base/src"
+    git -C "$base/src" -c user.email=a@b -c user.name=a commit -q --allow-empty -m one
+    git clone -q --bare "$base/src" "$base/origin.git"
+    git clone -q "$base/origin.git" "$base/work"
+    git clone -q "$base/origin.git" "$base/other"
+    git -C "$base/other" -c user.email=a@b -c user.name=a commit -q --allow-empty -m two
+    git -C "$base/other" push -q origin HEAD
+    printf '[maintenance]\n\trepo = %s\n' "$base/work" >"$base/global"
+    run env -i HOME="$base/home" PATH=/usr/bin:/bin \
+        GIT_CONFIG_GLOBAL="$base/global" "$dotfiles_root/home/.local/bin/git-fetch-all"
+    assert_success
+    run git -C "$base/work" rev-parse HEAD
+    assert_equal "$output" "$(git -C "$base/other" rev-parse HEAD)"
+    run git -C "$base/work" status --porcelain
+    assert_output ""
+}
+
+@test "the fetch script leaves a dirty or diverged checkout alone" {
+    base=$BATS_TEST_TMPDIR/fetch-ff-safe
+    mkdir -p "$base"
+    for name in dirty diverged; do
+        git init -q "$base/src-$name"
+        printf 'one\n' >"$base/src-$name/file"
+        git -C "$base/src-$name" add file
+        git -C "$base/src-$name" -c user.email=a@b -c user.name=a commit -q -m one
+        git clone -q --bare "$base/src-$name" "$base/$name-origin.git"
+        git clone -q "$base/$name-origin.git" "$base/$name"
+        git clone -q "$base/$name-origin.git" "$base/$name-other"
+        printf 'two\n' >"$base/$name-other/file"
+        git -C "$base/$name-other" -c user.email=a@b -c user.name=a commit -q -am two
+        git -C "$base/$name-other" push -q origin HEAD
+    done
+    printf 'mine\n' >"$base/dirty/untracked"
+    printf 'mine\n' >"$base/dirty/file"
+    local_before=$(git -C "$base/dirty" rev-parse HEAD)
+    git -C "$base/diverged" -c user.email=a@b -c user.name=a commit -q --allow-empty -m mine
+    local_diverged=$(git -C "$base/diverged" rev-parse HEAD)
+    printf '[maintenance]\n\trepo = %s\n\trepo = %s\n' \
+        "$base/dirty" "$base/diverged" >"$base/global"
+    run env -i HOME="$base/home" PATH=/usr/bin:/bin \
+        GIT_CONFIG_GLOBAL="$base/global" "$dotfiles_root/home/.local/bin/git-fetch-all"
+    assert_success
+    run git -C "$base/dirty" rev-parse HEAD
+    assert_output "$local_before"
+    run cat "$base/dirty/file"
+    assert_output mine
+    run git -C "$base/diverged" rev-parse HEAD
+    assert_output "$local_diverged"
+}
+
 # launchd is the Mac's scheduler: a loaded label is what makes it running.
 @test "a Mac bootstrap leaves a launchd scheduler that is already running alone" {
     task_home maintenance-up-mac Darwin

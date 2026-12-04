@@ -17,6 +17,20 @@ export PATH
 # for-each-repo reads local config when the cwd is a checkout.
 cd / || exit 0
 
+# Fast-forward a checkout a human left on its upstream, so `r` lands on fresh
+# code. A dirty tree, a local commit or a half-finished merge/rebase is left
+# alone: this must never surprise an editor or lose work.
+ff_checkout() {
+    repo=$1
+    git -C "$repo" symbolic-ref -q HEAD >/dev/null || return 0
+    upstream=$(git -C "$repo" rev-parse --abbrev-ref --symbolic-full-name '@{u}' 2>/dev/null) || return 0
+    [ -z "$(git -C "$repo" status --porcelain --untracked-files=no 2>/dev/null)" ] || return 0
+    for marker in MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD BISECT_LOG rebase-merge rebase-apply; do
+        [ -e "$(git -C "$repo" rev-parse --git-path "$marker" 2>/dev/null)" ] && return 0
+    done
+    git -C "$repo" merge --ff-only --quiet "$upstream" >/dev/null 2>&1 || return 0
+}
+
 repos=$(git config --get-all maintenance.repo) || exit 0
 [ -n "$repos" ] || exit 0
 status=0
@@ -26,7 +40,11 @@ IFS='
 '
 for repo in $repos; do
     [ -d "$repo" ] || continue
-    git -C "$repo" -c credential.interactive=false -c gc.auto=0 -c maintenance.auto=false \
-        fetch --all --prune --no-tags || status=1
+    if git -C "$repo" -c credential.interactive=false -c gc.auto=0 -c maintenance.auto=false \
+        fetch --all --prune --no-tags; then
+        ff_checkout "$repo"
+    else
+        status=1
+    fi
 done
 exit $status
