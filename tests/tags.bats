@@ -129,3 +129,11 @@ tests/detect-envs.bats"
     run sh -c "cd '$repo' && sh tests/tags.sh --changed --base HEAD"
     assert_output "tests/detect-envs.bats"
 }
+
+# tests/statics/ always runs and is appended once; a statics suite also claims
+# itself by path, and listing that claim would pass bats the same file twice.
+@test "a statics suite change is not listed for the run" {
+    run --separate-stderr sh "$tags_sh" tests/statics/desktop-shell.bats
+    assert_success
+    assert_output ""
+}

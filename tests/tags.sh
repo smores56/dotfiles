@@ -112,6 +112,10 @@ listing() {
     fi
     for tag in $tags; do
         [ -f "$root/tests/$tag.bats" ] || continue
+        # A statics suite claims itself by path, but --run appends the whole
+        # statics glob: listing it here would hand bats the same file twice and
+        # it then fails to stage that file's .src copy.
+        case $tag in */*) continue ;; esac
         printf 'tests/%s.bats\n' "$tag"
     done
 }
