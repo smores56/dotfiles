@@ -621,6 +621,29 @@ checksum_source = "mise-versions"
 url = "https://github.com/agynio/gh-pr-review/releases/download/v1.6.2/darwin-arm64"
 url_api = "https://api.github.com/repos/agynio/gh-pr-review/releases/assets/326048371"
 
+[[tools."github:floatpane/matcha"]]
+version = "1.6.0"
+backend = "github:floatpane/matcha"
+specifiers = ["1.6.0"]
+
+[tools."github:floatpane/matcha"."platforms.linux-arm64"]
+checksum = "sha256:93bfa423ea253c921b941a8033397bdb62b71a3586c7b773b4489081b279a650"
+checksum_source = "mise-versions"
+url = "https://github.com/floatpane/matcha/releases/download/v1.6.0/matcha_1.6.0_linux_arm64.tar.gz"
+url_api = "https://api.github.com/repos/floatpane/matcha/releases/assets/807436368"
+
+[tools."github:floatpane/matcha"."platforms.linux-x64"]
+checksum = "sha256:e647e8043628ed801a26f9245109a436d5a208047f6a839706095b76a0ebc5af"
+checksum_source = "mise-versions"
+url = "https://github.com/floatpane/matcha/releases/download/v1.6.0/matcha_1.6.0_linux_amd64.tar.gz"
+url_api = "https://api.github.com/repos/floatpane/matcha/releases/assets/807436370"
+
+[tools."github:floatpane/matcha"."platforms.macos-arm64"]
+checksum = "sha256:d60d9a9385a238ac253df66549e9763391390324041f37e823ae0ddf32238b42"
+checksum_source = "mise-versions"
+url = "https://github.com/floatpane/matcha/releases/download/v1.6.0/matcha_1.6.0_darwin_arm64.tar.gz"
+url_api = "https://api.github.com/repos/floatpane/matcha/releases/assets/807436433"
+
 [[tools."github:olastor/age-plugin-fido2-hmac"]]
 version = "0.5.0"
 backend = "github:olastor/age-plugin-fido2-hmac"

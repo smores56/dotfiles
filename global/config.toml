@@ -20,6 +20,7 @@ fd = "10.5.2"
 bat = "0.26.1"
 # vfox, not aqua: aqua has no darwin asset and would need cargo on the work Mac.
 eza = "0.23.5"
+"aqua:bootandy/dust" = "1.2.8"
 uv = "0.13.8"
 shellcheck = "0.11.0"
 # The homelab-platform gate runs both; yamllint is pipx like basedpyright.
@@ -57,5 +58,8 @@ shellcheck = "0.11.0"
 "github:agynio/gh-pr-review" = { version = "1.6.2", bin = "gh-pr-review" }
 # todo.txt TUI; the list is the Syncthing file plane at /srv/files/todos.
 "github:webstonehq/tuxedo" = "2026.8.1"
+# Email TUI; config is ~/.config/matcha, cache ~/.cache/matcha. Passwords come
+# from the OS keyring, or an account's pass_cmd when it has one.
+"github:floatpane/matcha" = "1.6.0"
 "aqua:tamasfe/taplo" = "0.10.0"
 "aqua:rvben/rumdl" = "0.3.10"
