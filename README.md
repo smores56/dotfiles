@@ -255,3 +255,18 @@ Maki installs the latest release from `tontinton/maki` into `~/.local/bin`; re-r
 
 Run the gate with `mise run check` (every suite in parallel); `mise run check:changed`
 narrows it to the suites the changed paths select, and `mise run test <suite>` runs one.
+
+### Background git maintenance
+
+Every checkout under a machine's repos root joins `git maintenance` when it is
+cloned, through `~/.config/git/template/hooks/post-checkout`. A personal root is
+`/srv/git` at three levels (`<host>/<owner>/<repo>`); the work Mac's is
+`~/Blitzy` at one, and both come from the lane's `repos_root`/`repos_depth`.
+
+`git maintenance` keeps the object store current, but its prefetch task writes
+only `refs/prefetch/`, so no remote-tracking branch ever moves. That is why the
+prefetch task is off (`maintenance.prefetch.enabled=false` in
+`~/.config/git/local.inc`) and `~/.local/bin/git-fetch-all` runs hourly instead:
+`git-fetch.timer` on Linux, `dev.sammohr.git-fetch` on the Mac. It fetches every
+registered remote and prunes branches deleted upstream. A failed run is a failed
+unit or a line in `~/Library/Logs/git-fetch.log`; a dead registration is skipped.
