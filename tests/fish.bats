@@ -50,7 +50,7 @@ mise_in() { # mise_in <home> <env set> <args...>
     shift 2
     link_checkout "$home" "$checkout"
     env -i HOME="$home" PATH="$base_path" TERM=dumb MISE_ENV="$env" \
-        MISE_YES=1 "$mise_bin" -C "$checkout" "$@"
+        MISE_YES=1 "$mise_bin" -C "$home" "$@"
 }
 
 # apply_home <fixture> <env set> <args...>: applies once into

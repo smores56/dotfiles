@@ -4,7 +4,7 @@
 load ../helpers
 
 @test "the checkout root matches in repos_root, bootstrap, and the link script" {
-    var_root=$(sed -n 's|^repos_root = "\(/[^"]*\)"$|\1|p' "$dotfiles_root/mise.identity.toml" | head -1)
+    var_root=$(sed -n 's|^repos_root = "\(/[^"]*\)"$|\1|p' "$dotfiles_root/global/mise.identity.toml" | head -1)
     boot_root=$(sed -n 's|^ROOT=${BOOTSTRAP_ROOT:-\(/[^}]*\)}$|\1|p' "$dotfiles_root/scripts/bootstrap.sh" | head -1)
     link_root=$(sed -n 's|^checkout=${DOTFILES_CHECKOUT:-\(/srv/git\)/.*|\1|p' \
         "$dotfiles_root/scripts/link-dotfiles-checkout.sh" | head -1)
@@ -28,7 +28,7 @@ load ../helpers
     run grep -qF 'reposDepth = "{{ vars.repos_depth }}"' "$dotfiles_root/work/.config/git/machine.inc.tera"
     assert_success
     # The work root stays the laptop's own, never the personal /srv/git.
-    run grep -qx 'repos_root = "~/Blitzy"' "$dotfiles_root/mise.work.toml"
+    run grep -qx 'repos_root = "~/Blitzy"' "$dotfiles_root/global/mise.work.toml"
     assert_success
 }
 

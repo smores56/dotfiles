@@ -1,13 +1,14 @@
-# smoreswork only.
+# smoreswork only. A literal `source` is the Mac's checkout path: mise renders
+# no template there.
 
 # The work Mac is the one client without a system tailscaled: it runs an
 # unprivileged, userspace one, built from source because upstream's macOS asset
 # is a GUI app bundle with no tailscaled in it. The go backend builds with the
 # pinned toolchain, which mise installs first.
 [tools]
-go = "1.27.4"
-"go:tailscale.com/cmd/tailscale" = "1.104.7"
-"go:tailscale.com/cmd/tailscaled" = "1.104.7"
+go = { version = "1.27.4", os = ["macos"] }
+"go:tailscale.com/cmd/tailscale" = { version = "1.104.7", os = ["macos"] }
+"go:tailscale.com/cmd/tailscaled" = { version = "1.104.7", os = ["macos"] }
 
 [vars]
 zellij_terminal_font_size = 15
@@ -16,19 +17,30 @@ repos_root = "~/Blitzy"
 repos_depth = "1"
 
 [dotfiles]
-"~/.config/shell/env.d/30-work.sh" = { source = "work/.config/shell/env.d/30-work.sh" }
-"~/.config/fish/conf.d/90-work.fish" = { source = "work/.config/fish/conf.d/90-work.fish" }
-"~/.claude/work.md" = { source = "work/.claude/work.md" }
-"~/.config/git/config" = { source = "identity/.config/git/config" }
-"~/.config/git/template/hooks/post-checkout" = { source = "identity/.config/git/template/hooks/post-checkout" }
-"~/.ssh/config" = { source = "work/.ssh/config" }
-"~/.ssh/smortress.conf" = { source = "home/.ssh/smortress.conf" }
-"~/Library/LaunchAgents/dev.sammohr.tailscaled.plist" = { source = "work/.config/LaunchAgents/dev.sammohr.tailscaled.plist" }
-"~/Library/LaunchAgents/dev.sammohr.ssh-agent.plist" = { source = "work/.config/LaunchAgents/dev.sammohr.ssh-agent.plist" }
-"~/.config/git/machine.inc" = { source = "work/.config/git/machine.inc.tera", mode = "template" }
-"~/.cargo/config.toml" = { source = "work/.cargo/config.toml" }
-"~/.config/maki/init.lua" = { source = "work/.config/maki/init.lua" }
-"~/.config/maki/permissions.toml" = { source = "home/.config/maki/permissions.toml" }
+# The base entries whose literal source is the Linux checkout path, repeated for
+# the Mac's: an entry here replaces the base one with the same target.
+"~/.config/lazygit" = { source = "~/.local/state/dotfiles/home/.config/lazygit", mode = "symlink-each", variants = [
+  { os = "macos", target = "~/Library/Application Support/lazygit" },
+  { default = true },
+] }
+"~/.config/zellij/config.kdl" = { source = "~/.local/state/dotfiles/home/.config/zellij/config.kdl.tera", mode = "template" }
+"~/.local/bin/sdlc" = { source = "~/.local/state/dotfiles/sdlc/sdlc_issues.py" }
+"~/.agents/skills" = { source = "~/.local/state/dotfiles/sdlc/skills", mode = "symlink-each" }
+"~/.claude/skills" = { source = "~/.local/state/dotfiles/sdlc/skills", mode = "symlink-each" }
+"~/.claude/settings.json/shared" = { source = "~/.local/state/dotfiles/home/.claude-merge/settings.json", merge = true }
+"~/.config/shell/env.d/30-work.sh" = { source = "~/.local/state/dotfiles/work/.config/shell/env.d/30-work.sh" }
+"~/.config/fish/conf.d/90-work.fish" = { source = "~/.local/state/dotfiles/work/.config/fish/conf.d/90-work.fish" }
+"~/.claude/work.md" = { source = "~/.local/state/dotfiles/work/.claude/work.md" }
+"~/.config/git/config" = { source = "~/.local/state/dotfiles/identity/.config/git/config" }
+"~/.config/git/template/hooks/post-checkout" = { source = "~/.local/state/dotfiles/identity/.config/git/template/hooks/post-checkout" }
+"~/.ssh/config" = { source = "~/.local/state/dotfiles/work/.ssh/config" }
+"~/.ssh/smortress.conf" = {}
+"~/Library/LaunchAgents/dev.sammohr.tailscaled.plist" = { source = "~/.local/state/dotfiles/work/.config/LaunchAgents/dev.sammohr.tailscaled.plist" }
+"~/Library/LaunchAgents/dev.sammohr.ssh-agent.plist" = { source = "~/.local/state/dotfiles/work/.config/LaunchAgents/dev.sammohr.ssh-agent.plist" }
+"~/.config/git/machine.inc" = { source = "~/.local/state/dotfiles/work/.config/git/machine.inc.tera", mode = "template" }
+"~/.cargo/config.toml" = { source = "~/.local/state/dotfiles/work/.cargo/config.toml" }
+"~/.config/maki/init.lua" = { source = "~/.local/state/dotfiles/work/.config/maki/init.lua" }
+"~/.config/maki/permissions.toml" = {}
 
 # chsh prompts for the password: `mise bootstrap --only user`.
 [bootstrap.user]

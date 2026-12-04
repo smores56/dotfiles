@@ -10,7 +10,7 @@ log() { printf 'bootstrap: %s\n' "$*" >&2; }
 PATH=$HOME/.local/bin:${XDG_DATA_HOME:-$HOME/.local/share}/mise/shims:$PATH
 export PATH
 
-# The checkout this script lives in: the only place mise reads mise.work.toml.
+# The checkout this script lives in.
 repo_root=$(CDPATH='' cd -- "$(dirname "$0")/.." && pwd)
 
 # mise creates ~/.ssh 0755 and copies files 0644; ssh refuses both. The key
@@ -36,18 +36,15 @@ remove_zellij_copy() {
     log "removed the setup screen's zellij copy from ~/.local/bin"
 }
 
-# mise resolves a tool version from the invocation cwd upward, so a shim works
-# only inside this checkout with MISE_ENV=work set. launchd runs at `/` and ssh
-# runs a ProxyCommand outside any checkout, so neither can use one: these
-# wrappers exec the real binary mise resolves here, and never a shim.
+# A shim lives on the shell's PATH, which launchd and ssh's ProxyCommand do not
+# start with: these wrappers exec the real binary mise resolves here instead.
 write_wrapper() {  # write_wrapper <name> <absolute target>
     dest=$HOME/.local/bin/$1
     mkdir -p "$HOME/.local/bin"
     {
         printf '#!/bin/sh\n'
         printf '# scripts/bootstrap-task.sh wrote this: %s is a mise tool, and a shim\n' "$1"
-        printf '# only resolves inside the dotfiles checkout, which launchd and ssh\n'
-        printf '# never start from.\n'
+        printf '# lives on a shell PATH, which launchd and ssh never start with.\n'
         printf "exec '%s' \"\$@\"\n" "$2"
     } >"$dest.new"
     chmod 755 "$dest.new"
@@ -62,15 +59,15 @@ write_wrapper() {  # write_wrapper <name> <absolute target>
 install_tailscale_wrappers() {
     [ "$(uname -s)" = Darwin ] || return 0
     for tool in tailscale tailscaled; do
-        resolved=$(MISE_ENV=work mise -C "$repo_root" which "$tool" 2>/dev/null) || resolved=
+        resolved=$(MISE_ENV=work mise which "$tool" 2>/dev/null) || resolved=
         case $resolved in
             */mise/shims/*)
-                log "$tool resolved to the shim $resolved, which needs a cwd inside the checkout"
+                log "$tool resolved to the shim $resolved, which the work lane did not resolve"
                 return 1
                 ;;
             /*) ;;
             *)
-                log "cannot resolve $tool: MISE_ENV=work mise -C $repo_root which $tool"
+                log "cannot resolve $tool: MISE_ENV=work mise which $tool"
                 return 1
                 ;;
         esac

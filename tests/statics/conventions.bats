@@ -101,12 +101,16 @@ shell_files() {
     assert_equal "$offenders" ""
 }
 
-# Each root mise config pairs with mise.<env>.lock, the base one with mise.lock;
+# Each mise config pairs with mise.<env>.lock, the base one with mise.lock;
 # an unlocked tool cannot install. The pairing and the check are
-# tests/statics/lockfiles.py, shared with lockfiles.bats.
+# tests/statics/lockfiles.py, shared with lockfiles.bats. Tools live in global/;
+# the root holds the build environment's.
 @test "every mise.*.toml that pins tools has its lock" {
     python3 -c 'import tomllib' >/dev/null 2>&1 || skip "python3 tomllib missing"
     run python3 "$BATS_TEST_DIRNAME/lockfiles.py" unpaired "$dotfiles_root"
+    assert_success
+    assert_output ""
+    run python3 "$BATS_TEST_DIRNAME/lockfiles.py" unpaired "$dotfiles_root/global"
     assert_success
     assert_output ""
 }

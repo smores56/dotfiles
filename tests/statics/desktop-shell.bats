@@ -16,7 +16,7 @@ load ../helpers
 
 @test "the flatpak ids are well-formed" {
     run sh -c \
-        "sed -n 's/^\"flatpak-user:\([^\"]*\)\".*/\1/p' '$dotfiles_root/mise.desktop.toml' \
+        "sed -n 's/^\"flatpak-user:\([^\"]*\)\".*/\1/p' '$dotfiles_root/global/mise.desktop.toml' \
             | grep -vE '^[A-Za-z0-9_]+(\.[A-Za-z0-9_-]+)+\$'"
     assert_failure
 }
@@ -24,7 +24,7 @@ load ../helpers
 # nym is provisioned as the Flathub GUI alone: the sudo-wrapped CLI it replaced
 # is not installed any more, so an abbreviation that drove it would fail.
 @test "nym is a Flathub app and no CLI wrapper comes back" {
-    run grep -q '^"flatpak-user:net.nymtech.NymVPN" =' "$dotfiles_root/mise.desktop.toml"
+    run grep -q '^"flatpak-user:net.nymtech.NymVPN" =' "$dotfiles_root/global/mise.desktop.toml"
     assert_success
     run grep -rn 'nym-vpnc' "$dotfiles_root"/home "$dotfiles_root"/desktop
     assert_failure
@@ -35,13 +35,14 @@ load ../helpers
 # would drift. And zsh gets no interactive config at all.
 @test "no template or hook calls exec(), and the shared configs stay in one place" {
     run grep -rnE 'exec\(' "$dotfiles_root"/identity "$dotfiles_root"/desktop "$dotfiles_root"/home \
-        "$dotfiles_root"/mise.toml "$dotfiles_root"/mise.*.toml
+        "$dotfiles_root"/mise.toml "$dotfiles_root"/mise.*.toml \
+        "$dotfiles_root"/global/*.toml "$dotfiles_root"/global/conf.d
     assert_failure
     run test -e "$dotfiles_root/home/.config/mise"
     assert_failure
     run sh -c "[ -e '$dotfiles_root/home/.config/zsh' ] || grep -rnE 'zim|zsh-plugins|conda:zsh|ZDOTDIR' \
         '$dotfiles_root/mise.toml' '$dotfiles_root'/mise.*.toml \
-        '$dotfiles_root/global/config.toml' '$dotfiles_root/scripts'"
+        '$dotfiles_root'/global/*.toml '$dotfiles_root/global/conf.d' '$dotfiles_root/scripts'"
     assert_failure
 }
 
@@ -75,7 +76,7 @@ load ../helpers
 }
 
 @test "Zellij.app is refreshed from the mise binary, not a version guess" {
-    hook=$dotfiles_root/mise.desktop.toml
+    hook=$dotfiles_root/global/mise.desktop.toml
     run grep -qF 'bin=$(mise which zellij' "$hook"
     assert_success
     run grep -qF '"$bin" setup --install-desktop-entry' "$hook"

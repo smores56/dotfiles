@@ -26,9 +26,10 @@ fi
 
 links_into_repo() { [ -L "$1" ] && case $(readlink -- "$1") in "$checkout"/*) true ;; *) false ;; esac }
 
-# run_mise <home> <env> <args...>: mise with a clean environment and the
-# checkout's global/ linked at ~/.config/mise as a machine has it, so no user
-# config leaks into the case. The output is appended to $mise_log -- the fixture log inside setup_file, the
+# run_mise <home> <env> <args...>: mise with a clean environment, run from the
+# home and reaching the checkout only through ~/.config/mise as a machine does,
+# so no user config leaks into the case and no project config is needed. The
+# output is appended to $mise_log -- the fixture log inside setup_file, the
 # test's own file everywhere else -- and the subshell keeps mise's status past tee.
 run_mise() {
     local home=$1 env=$2 log=${mise_log:-$BATS_TEST_TMPDIR/mise.log}
@@ -37,7 +38,7 @@ run_mise() {
     (
         set -o pipefail
         env -i HOME="$home" PATH=/usr/bin:/bin:/usr/sbin:/sbin TERM=dumb \
-            MISE_ENV="$env" MISE_YES=1 "$mise_bin" -C "$checkout" "$@" 2>&1 | tee -a "$log"
+            MISE_ENV="$env" MISE_YES=1 "$mise_bin" -C "$home" "$@" 2>&1 | tee -a "$log"
     )
 }
 
@@ -49,7 +50,7 @@ run_mise_unsaved() {
     shift
     link_checkout "$home" "$checkout"
     env -i HOME="$home" PATH=/usr/bin:/bin:/usr/sbin:/sbin TERM=dumb \
-        DOTFILES_ENVS=identity MISE_YES=1 "$mise_bin" -C "$checkout" "$@"
+        DOTFILES_ENVS=identity MISE_YES=1 "$mise_bin" -C "$home" "$@"
 }
 
 # own_checkout: this test's own copy of the checkout. A saved machine set lands in

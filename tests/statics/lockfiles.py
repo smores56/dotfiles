@@ -65,6 +65,10 @@ def uncovered(root):
                         f"{config.name}: {name} = {pin} has no hashed uv lock at {uv_lock.relative_to(lock_path.parent)}"
                     )
                 continue
+            # A go: tool is built from source, so mise records only the version;
+            # Go's checksum database pins the module.
+            if name.startswith("go:"):
+                continue
             have = {
                 p.removeprefix("platforms.")
                 for e in entries
