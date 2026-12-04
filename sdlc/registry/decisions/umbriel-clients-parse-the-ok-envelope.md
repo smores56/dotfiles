@@ -1,7 +1,7 @@
 +++
 id = "decision:umbriel-clients-parse-the-ok-envelope"
 title = "Desktop scripts and tests parse Umbriel's JSON replies through the top-level ok envelope"
-status = "proposed"
+status = "superseded"
 scope = ["dotfiles:desktop/.local/bin/wallpapers", "dotfiles:home/.local/bin/zellij-terminal"]
 +++
 ## Context

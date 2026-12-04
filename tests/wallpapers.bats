@@ -72,7 +72,7 @@ for file do
 done
 EOF
 
-    # umbriel answers every query with an {"ok":...} envelope. logical_size is
+    # umbriel's CLI prints the bare payload of the socket reply. logical_size is
     # post-transform, so the rotated and no-logical switches change what the
     # script may bucket on.
     cat >"$bin/umbriel" <<'EOF'
@@ -96,7 +96,7 @@ else
     edp='{"name":"eDP-1","enabled":true,"powered":true,"focused":false,"logical_size":{"width":1920,"height":1080},"usable_area":{"x":0,"y":0,"width":1920,"height":1080},"modes":[{"width":1920,"height":1080,"refresh_mhz":59940,"preferred":true,"current":true}]}'
     dp='{"name":"DP-1","enabled":true,"powered":true,"focused":true,"logical_size":{"width":3440,"height":1440},"usable_area":{"x":0,"y":0,"width":3440,"height":1440},"modes":[{"width":3440,"height":1440,"refresh_mhz":100000,"preferred":true,"current":true}]}'
 fi
-printf '{"ok":[%s,%s]}\n' "$edp" "$dp"
+printf '[%s,%s]\n' "$edp" "$dp"
 EOF
 
     cat >"$bin/noctalia" <<'EOF'

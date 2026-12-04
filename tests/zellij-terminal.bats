@@ -21,8 +21,8 @@ setup() {
     export FAKE_CALLS=$BATS_TEST_TMPDIR/calls
     export FAKE_AERO_WINDOWS=$BATS_TEST_TMPDIR/aero-windows
     export FAKE_AERO_FOCUSED=$BATS_TEST_TMPDIR/aero-focused
-    printf '{"ok":[]}\n' > "$FAKE_WINDOWS"
-    printf '{"ok":[]}\n' > "$FAKE_WORKSPACES"
+    printf '[]\n' > "$FAKE_WINDOWS"
+    printf '[]\n' > "$FAKE_WORKSPACES"
     : > "$FAKE_WINDOWS_AFTER"
     : > "$FAKE_SESSIONS"
     : > "$FAKE_SWITCH_WINDOWS"
@@ -56,8 +56,8 @@ case " $* " in
 esac
 exit 0
 EOF
-    # Every query answers with the {"ok": ...} envelope and every action with
-    # {"ok":null}; the argv is logged verbatim, so an assertion pins the call.
+    # The CLI unwraps the socket reply, so a query prints its bare payload;
+    # the argv is logged verbatim, so an assertion pins the call.
     cat > "$fake/umbriel" <<'EOF'
 #!/bin/sh
 line=umbriel
@@ -127,25 +127,25 @@ window() {
 
 # windows [WINDOW...]: the listing umbriel windows --json prints.
 windows() {
-    printf '{"ok":['
+    printf '['
     sep=
     for window; do
         printf '%s%s' "$sep" "$window"
         sep=,
     done
-    printf ']}\n'
+    printf ']\n'
 }
 
 # The focused workspace: a named one is addressed by name, so its id and output
 # matter only for matching the windows that sit on it.
 umbriel_workspace() {
-    printf '{"ok":[{"id":"ws-1","name":"primary","named":true,"index":1,' > "$FAKE_WORKSPACES"
-    printf '"output":"DP-1","active":true,"focused":true,"previous":false}]}\n' >> "$FAKE_WORKSPACES"
+    printf '[{"id":"ws-1","name":"primary","named":true,"index":1,' > "$FAKE_WORKSPACES"
+    printf '"output":"DP-1","active":true,"focused":true,"previous":false}]\n' >> "$FAKE_WORKSPACES"
 }
 
 unnamed_workspace() {
-    printf '{"ok":[{"id":"ws-2","name":null,"named":false,"index":2,' > "$FAKE_WORKSPACES"
-    printf '"output":"DP-1","active":true,"focused":true,"previous":false}]}\n' >> "$FAKE_WORKSPACES"
+    printf '[{"id":"ws-2","name":null,"named":false,"index":2,' > "$FAKE_WORKSPACES"
+    printf '"output":"DP-1","active":true,"focused":true,"previous":false}]\n' >> "$FAKE_WORKSPACES"
 }
 
 assert_log() { run grep -qxF "$1" "$LOG"; assert_success; }
