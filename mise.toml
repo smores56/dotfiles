@@ -32,6 +32,7 @@ min_version = "2026.11.9"
 "~/.config/rumdl.toml" = { source = "home/.config/rumdl.toml" }
 # matcha rewrites this when its settings change, so a change is a diff here.
 "~/.config/matcha/config.json" = { source = "home/.config/matcha/config.json" }
+"~/.config/matcha/signature.txt" = { source = "home/.config/matcha/signature.txt" }
 # Rendered so an environment can size the standalone window's font.
 "~/.config/zellij" = { source = "home/.config/zellij", mode = "symlink-each", exclude = ["config.kdl.tera"] }
 "~/.config/zellij/config.kdl" = { source = "home/.config/zellij/config.kdl.tera", mode = "template" }

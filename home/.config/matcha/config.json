@@ -12,5 +12,11 @@
       "smtp_port": 465,
       "pass_cmd": "$HOME/.local/bin/matcha-pass thundermail"
     }
-  ]
+  ],
+  "enable_split_pane": true,
+  "split_pane_orientation": "horizontal",
+  "theme": "Lavender",
+  "date_format": "MM/DD/YYYY hh:MM AM",
+  "has_seen_setup_guide": true,
+  "mouse_enabled": true
 }
