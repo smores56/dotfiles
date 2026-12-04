@@ -31,6 +31,66 @@ ff_checkout() {
     git -C "$repo" merge --ff-only --quiet "$upstream" >/dev/null 2>&1 || return 0
 }
 
+# The checkout ~/.config/mise links into, the way `d` finds it; compared by
+# physical path because a registration may spell it through a link.
+dotfiles_checkout=$(cd -P "${XDG_CONFIG_HOME:-$HOME/.config}/mise/.." 2>/dev/null && pwd -P)
+
+# Run a command under a wall-clock limit, 124 when it ran out: a hung apply must
+# never hold the job, and a hung hook child dies with the group on GNU timeout.
+run_limited() {
+    limit=${DOTFILES_APPLY_TIMEOUT:-300}
+    for t in timeout gtimeout; do
+        if command -v "$t" >/dev/null 2>&1; then
+            "$t" -k 10 "$limit" "$@"
+            return
+        fi
+    done
+    hit=$(mktemp "${TMPDIR:-/tmp}/dotfiles-apply-hit.XXXXXX") || return 1
+    rm -f "$hit"
+    "$@" &
+    pid=$!
+    # Its stdio is closed so a sleeping watchdog never holds the job's log open.
+    # The && keeps a killed sleep from reading as an expired limit.
+    (sleep "$limit" && { : >"$hit"; kill -TERM "$pid" 2>/dev/null; sleep 10; kill -KILL "$pid" 2>/dev/null; }) \
+        >/dev/null 2>&1 </dev/null &
+    watchdog=$!
+    wait "$pid"
+    rc=$?
+    pkill -P "$watchdog" 2>/dev/null
+    kill "$watchdog" 2>/dev/null
+    if [ -e "$hit" ]; then
+        rm -f "$hit"
+        return 124
+    fi
+    return $rc
+}
+
+# Deploy what the fast-forward brought in, the way `d` would. mise refuses
+# rather than overwrites (a real file in the way, an edited copy, a failing
+# hook), so a hand edit survives; the one thing that must not happen is a
+# prompt nobody can answer, hence no stdin, no askpass of any kind and the
+# time limit. Success is cleared by the post-dotfiles hook; a failure leaves
+# the marker the prompt shows until a later apply, run by hand, succeeds.
+apply_dotfiles() {
+    out=$(mktemp "${TMPDIR:-/tmp}/dotfiles-apply.XXXXXX") || return 0
+    run_limited env -u DISPLAY -u WAYLAND_DISPLAY GIT_TERMINAL_PROMPT=0 \
+        GIT_ASKPASS=/usr/bin/false SSH_ASKPASS=/usr/bin/false SSH_ASKPASS_REQUIRE=never \
+        SUDO_ASKPASS=/usr/bin/false mise dot apply --prune </dev/null >"$out" 2>&1
+    rc=$?
+    cat "$out"
+    if [ "$rc" -ne 0 ]; then
+        if [ "$rc" -eq 124 ]; then
+            err="timed out"
+        else
+            err=$(grep -im1 error "$out") || err=$(grep -m1 . "$out") || err="exit $rc"
+        fi
+        marker=${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles-apply.failed
+        mkdir -p "$(dirname "$marker")" &&
+            printf '%s %s\n' "$(date '+%Y-%m-%dT%H:%M:%S%z')" "$(printf '%s' "$err" | cut -c1-200)" >"$marker"
+    fi
+    rm -f "$out"
+}
+
 repos=$(git config --get-all maintenance.repo) || exit 0
 [ -n "$repos" ] || exit 0
 status=0
@@ -42,7 +102,12 @@ for repo in $repos; do
     [ -d "$repo" ] || continue
     if git -C "$repo" -c credential.interactive=false -c gc.auto=0 -c maintenance.auto=false \
         fetch --all --prune --no-tags; then
+        before=$(git -C "$repo" rev-parse -q --verify HEAD 2>/dev/null)
         ff_checkout "$repo"
+        if [ -n "$dotfiles_checkout" ] && [ "$(git -C "$repo" rev-parse -q --verify HEAD 2>/dev/null)" != "$before" ] &&
+            [ "$(cd -P "$repo" && pwd -P)" = "$dotfiles_checkout" ]; then
+            apply_dotfiles
+        fi
     else
         status=1
     fi

@@ -1177,6 +1177,129 @@ teardown() { [ -z "${serve_pid:-}" ] || kill "$serve_pid" 2>/dev/null || true; }
     assert_output "$local_diverged"
 }
 
+# apply_fixture <name> [<body>]: a dotfiles checkout on its upstream, reached
+# through ~/.config/mise as on a machine, and a stand-in mise that records how it
+# was called and then runs <body>. $base/other pushes the commits that move it.
+apply_fixture() {
+    mkdir -p "$BATS_TEST_TMPDIR/$1/home/.config" "$BATS_TEST_TMPDIR/$1/home/.local/bin"
+    base=$(cd -P "$BATS_TEST_TMPDIR/$1" && pwd -P)
+    git init -q -b main "$base/src"
+    mkdir "$base/src/global"
+    printf 'x\n' >"$base/src/global/config.toml"
+    git -C "$base/src" add global
+    git -C "$base/src" -c user.email=a@b -c user.name=a commit -q -m one
+    git clone -q --bare "$base/src" "$base/origin.git"
+    git clone -q "$base/origin.git" "$base/work"
+    git clone -q "$base/origin.git" "$base/other"
+    ln -s "$base/work/global" "$base/home/.config/mise"
+    printf '[maintenance]\n\trepo = %s\n' "$base/work" >"$base/global"
+    cat >"$base/home/.local/bin/mise" <<EOF
+#!/bin/sh
+{
+    printf 'args=%s\n' "\$*"
+    if [ -t 0 ]; then echo tty; else echo notty; fi
+    printf 'stdin=%s\n' "\$(cat | wc -c | tr -d ' ')"
+    printf 'env git=%s git_askpass=%s ssh_askpass=%s ssh_require=%s sudo_askpass=%s display=[%s]\n' \
+        "\$GIT_TERMINAL_PROMPT" "\$GIT_ASKPASS" "\$SSH_ASKPASS" "\$SSH_ASKPASS_REQUIRE" \
+        "\$SUDO_ASKPASS" "\${DISPLAY-}"
+} >>'$base/mise.calls'
+${2-:}
+EOF
+    chmod 755 "$base/home/.local/bin/mise"
+    : >"$base/mise.calls"
+}
+
+push_dotfiles_change() {
+    git -C "$base/other" -c user.email=a@b -c user.name=a commit -q --allow-empty -m "$1"
+    git -C "$base/other" push -q origin HEAD
+}
+
+fetch_all() { # fetch_all <extra env...>: the job as a timer runs it
+    env -i HOME="$base/home" PATH=/usr/bin:/bin GIT_CONFIG_GLOBAL="$base/global" \
+        DISPLAY=:0 SSH_ASKPASS=/bin/evil "$@" "$dotfiles_root/home/.local/bin/git-fetch-all"
+}
+
+apply_marker() { printf '%s' "$base/home/.local/state/dotfiles-apply.failed"; }
+
+# The apply must never be able to ask anyone anything: stdin is /dev/null, every
+# askpass is /usr/bin/false and the job's own display is dropped.
+@test "the fetch script applies the dotfiles once, unattended, after it moves them" {
+    apply_fixture apply-once
+    push_dotfiles_change two
+    run fetch_all
+    assert_success
+    run grep -c '^args=' "$base/mise.calls"
+    assert_output 1
+    run cat "$base/mise.calls"
+    assert_line 'args=dot apply --prune'
+    assert_line notty
+    assert_line stdin=0
+    assert_line 'env git=0 git_askpass=/usr/bin/false ssh_askpass=/usr/bin/false ssh_require=never sudo_askpass=/usr/bin/false display=[]'
+    run test -e "$(apply_marker)"
+    assert_failure
+    # Nothing moved this time: the checkout is as applied.
+    run fetch_all
+    assert_success
+    run grep -c '^args=' "$base/mise.calls"
+    assert_output 1
+}
+
+@test "the fetch script never forces or confirms the apply" {
+    apply_fixture apply-no-force
+    push_dotfiles_change two
+    run fetch_all
+    run grep -E -- '--(yes|force)|-y|-f' "$base/mise.calls"
+    assert_failure
+    run grep -E -- '--(yes|force)' "$dotfiles_root/home/.local/bin/git-fetch-all"
+    assert_failure
+}
+
+@test "the fetch script leaves the apply alone when another checkout moved" {
+    apply_fixture apply-other
+    ln -sfn "$base/src/global" "$base/home/.config/mise"
+    push_dotfiles_change two
+    run fetch_all
+    assert_success
+    run git -C "$base/work" rev-parse HEAD
+    assert_output "$(git -C "$base/other" rev-parse HEAD)"
+    run cat "$base/mise.calls"
+    assert_output ""
+}
+
+@test "the fetch script leaves a marker with the first error when the apply fails" {
+    apply_fixture apply-fails "echo noise; echo 'mise ERROR boom happened' >&2; echo 'mise ERROR later' >&2; exit 1"
+    push_dotfiles_change two
+    run fetch_all
+    assert_success
+    # The job's own log keeps the whole output.
+    assert_output --partial 'mise ERROR later'
+    run cat "$(apply_marker)"
+    assert_output --regexp '^[0-9]{4}-[0-9]{2}-[0-9]{2}.* mise ERROR boom happened$'
+}
+
+@test "the fetch script kills an apply that blocks and marks it" {
+    apply_fixture apply-hangs 'exec sleep 30'
+    push_dotfiles_change two
+    SECONDS=0
+    run fetch_all DOTFILES_APPLY_TIMEOUT=1
+    assert_success
+    [ "$SECONDS" -lt 20 ]
+    run cat "$(apply_marker)"
+    assert_output --partial 'timed out'
+}
+
+# One mechanism: a manual `d` and the job clear the marker the same way.
+@test "a successful apply clears the failure marker" {
+    own_checkout base
+    h=$BATS_TEST_TMPDIR/home
+    mkdir -p "$h/.local/state"
+    printf 'yesterday boom\n' >"$h/.local/state/dotfiles-apply.failed"
+    run run_mise "$h" "" dot apply
+    assert_success
+    run test -e "$h/.local/state/dotfiles-apply.failed"
+    assert_failure
+}
+
 # launchd is the Mac's scheduler: a loaded label is what makes it running.
 @test "a Mac bootstrap leaves a launchd scheduler that is already running alone" {
     task_home maintenance-up-mac Darwin

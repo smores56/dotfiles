@@ -22,6 +22,12 @@ sh "$checkout/scripts/detect-envs.sh" --check "{{ mise_env | default(value=[]) |
 sh "$checkout/scripts/prune-dotfile-state.sh"
 '''
 
+# Any apply that gets this far succeeded, so the failure the hourly job's
+# unattended apply left for the prompt is stale. The fetch job writes it.
+[bootstrap.hooks.post-dotfiles]
+description = "clear the failed unattended apply marker"
+run = 'rm -f "${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles-apply.failed"'
+
 [tasks.bootstrap]
 description = "Install the pieces mise does not manage declaratively"
 depends = ["build:cbonsai", "build:yubikey-touch-detector"]
