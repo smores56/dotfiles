@@ -33,6 +33,13 @@ record() {
     } >"$dir/$name.toml"
 }
 
+# live_record: one record this checkout owns, so the prune has live targets and
+# does not take its early exit.
+live_record() {
+    record "$state" live "$live" "$home/.config/gh" \
+        "$live/config.yml:$home/.config/gh/config.yml"
+}
+
 # State a checkout that moved twice leaves behind: a ghq clone and a ~/.dotfiles
 # clone, one record whose links only partly collide with the live entries, and
 # records the script must not touch.
@@ -96,6 +103,47 @@ assert_silent() {
     seed_moved_checkout
     run prune "$state_home"
     assert [ -f "$state/orphaned.toml" ]
+}
+
+# A link whose source a moved checkout no longer has, and whose target is a
+# dangling symlink, can never be applied again: left in a higher-priority
+# directory it shadows whatever sits below it (a user unit over an image one,
+# before the checkout move made this stop resolving).
+@test "a dangling symlink no live record claims is removed with its record" {
+    live_record
+    mkdir -p "$home/.config/systemd/user"
+    ln -s "$home/old/home/.config/systemd/user/zellij-web.service" \
+        "$home/.config/systemd/user/zellij-web.service"
+    record "$state" moved "$home/old/home/.config/systemd/user" "$home/.config/systemd/user" \
+        "$home/old/home/.config/systemd/user/zellij-web.service:$home/.config/systemd/user/zellij-web.service"
+    run prune "$state_home"
+    refute [ -L "$home/.config/systemd/user/zellij-web.service" ]
+    refute [ -e "$state/moved.toml" ]
+}
+
+@test "a dangling symlink a live record claims is left for this checkout" {
+    live_record
+    mkdir -p "$home/.config/gh"
+    ln -s "$live/nonexistent.yml" "$home/.config/gh/nonexistent.yml"
+    record "$state" live2 "$live" "$home/.config/gh" \
+        "$live/nonexistent.yml:$home/.config/gh/nonexistent.yml"
+    record "$state" moved "$home/old/home/.config/systemd/user" "$home/.config/systemd/user" \
+        "$home/old/home/.config/systemd/user/zellij-web.service:$home/.config/systemd/user/zellij-web.service"
+    run prune "$state_home"
+    assert [ -L "$home/.config/gh/nonexistent.yml" ]
+}
+
+# A real file is what prune is for: the record is its handle, so a gone source
+# must not take it away.
+@test "a real file a gone entry left behind keeps its record" {
+    live_record
+    mkdir -p "$home/.config/removed"
+    printf 'x\n' >"$home/.config/removed/x"
+    record "$state" orphaned "$home/dotfiles/home/.config/removed" "$home/.config/removed" \
+        "$home/dotfiles/home/.config/removed/x:$home/.config/removed/x"
+    run prune "$state_home"
+    assert [ -f "$state/orphaned.toml" ]
+    assert [ -f "$home/.config/removed/x" ]
 }
 
 @test "state without a source is left alone" {

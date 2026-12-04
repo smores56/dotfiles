@@ -58,12 +58,33 @@ for file in "$state"/*.toml; do
 done
 [ -s "$work/live" ] || exit 0
 
+# A foreign record's target that is a symlink nothing resolves can never be
+# applied again, and it is not a handle either: prune removes files and
+# directories, and a dangling link is neither. Left in a higher-priority
+# directory it shadows whatever sits below it -- a user unit over the image's
+# copy, before the checkout move made it stop resolving.
+for file in "$state"/*.toml; do
+    [ -f "$file" ] || continue
+    source=$(field source "$file")
+    case $source in
+        ''|"$root"/*) continue ;;
+    esac
+    sed -n 's/^target = "\(.*\)"$/\1/p' "$file" | while IFS= read -r target; do
+        if [ -L "$target" ] && [ ! -e "$target" ]; then
+            printf '%s\n' "$target"
+        fi
+    done >>"$work/dangling"
+done
+
 # drop_twins <file>: print the record without the link blocks whose target a
-# live record claims. Exit 2 when it holds no such link, 1 when nothing is left
-# of it.
+# live record claims or a moved checkout left dangling. Exit 2 when it holds no
+# such link, 1 when nothing is left of it.
 drop_twins() {  # shellcheck disable=SC2016 # awk program, not shell
-    awk -v live="$work/live" '
-        BEGIN { while ((getline t < live) > 0) twin[t] = 1 }
+    awk -v live="$work/live" -v dangling="$work/dangling" '
+        BEGIN {
+            while ((getline t < live) > 0) dead[t] = 1
+            while ((getline t < dangling) > 0) dead[t] = 1
+        }
         function flush() {
             if (!block) return
             if (dropped) any = 1
@@ -77,7 +98,7 @@ drop_twins() {  # shellcheck disable=SC2016 # awk program, not shell
                 t = $0
                 sub(/^target = "/, "", t)
                 sub(/"$/, "", t)
-                if (t in twin) dropped = 1
+                if (t in dead) dropped = 1
             }
             next
         }
@@ -105,5 +126,15 @@ for file in "$state"/*.toml; do
         1) rm -f -- "$file"; changed=$((changed + 1)) ;;
     esac
 done
+
+# The dangling targets are dropped from their records above; the links
+# themselves are nobody's to recreate now. A live record claiming the same
+# target owns it, so it stays for this checkout to fix.
+if [ -s "$work/dangling" ]; then
+    while IFS= read -r target; do
+        grep -Fxq -- "$target" "$work/live" && continue
+        rm -f -- "$target"
+    done <"$work/dangling"
+fi
 
 [ "$changed" -eq 0 ] || log "updated $changed state file(s) from another checkout path"
