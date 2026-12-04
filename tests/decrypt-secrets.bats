@@ -56,7 +56,7 @@ EOF
     fake_key=ssh-key-test
     fake_zellij=
 
-    secrets_env=$home/.config/maki/secrets.env
+    secrets_env=$home/.config/maki/.env
     token=$home/.config/gh/token
     ssh_key=$home/.ssh/id_smortress
     zellij_token=$home/.config/zellij/web-token

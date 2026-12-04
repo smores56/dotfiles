@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Install the latest Maki release into ~/.local/libexec, off PATH, behind the
-# ~/.local/bin/maki key wrapper. The release's sha256sums.txt must name the
-# asset, and the tarball must match it, or nothing is installed.
+# Install the latest Maki release into ~/.local/bin. Maki reads its provider
+# keys from ~/.config/maki/.env itself, so it is the only `maki` on PATH. The
+# release's sha256sums.txt must name the asset, and the tarball must match it,
+# or nothing is installed.
 set -euo pipefail
 
 prefix=${HOME:+$HOME/.local}
@@ -13,7 +14,7 @@ usage() {
     cat <<'EOF'
 usage: install-maki.sh [--prefix DIR] [--dry-run]
 
-  --prefix DIR  install into DIR/libexec (default: ~/.local)
+  --prefix DIR  install into DIR/bin (default: ~/.local)
   --dry-run     print the target and destination; write nothing
 EOF
 }
@@ -46,7 +47,7 @@ detect_target() {
 
 target=$(detect_target)
 base=https://github.com/tontinton/maki/releases/latest/download
-dest=$prefix/libexec/maki
+dest=$prefix/bin/maki
 
 if $dry_run; then
     printf 'would install the latest maki for %s at %s\n' "$target" "$dest"
@@ -74,7 +75,7 @@ tar -xzf "$work/$asset" -C "$work" || fail "could not extract $asset"
 binary=$(find "$work" -type f -name maki -perm -u+x | head -n 1)
 [ -n "$binary" ] || fail "$asset contains no maki executable"
 
-mkdir -p "$prefix/libexec"
+mkdir -p "$prefix/bin"
 install -m 0755 "$binary" "$dest.tmp"
 mv -- "$dest.tmp" "$dest"
 version=${asset#maki-}

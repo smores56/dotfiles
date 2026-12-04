@@ -322,9 +322,9 @@ setup_file() {
     # the path the repo root var feeds has to have interpolated.
     run grep -qF 'for d in /srv/git/*/*/*/' "$h/.config/fish/conf.d/85-identity.fish"
     assert_success
-    # maki is a personal-machine tool: the profile gate deploys it here, and
-    # AGENTS.md with it, while the shared base and the work Mac get neither.
-    run links_into_repo "$h/.local/bin/maki"
+    # maki is a personal-machine tool: the profile gate deploys its config here,
+    # and AGENTS.md with it, while the shared base and the work Mac get neither.
+    run links_into_repo "$h/.config/maki/init.lua"
     assert_success
     run links_into_repo "$h/.config/maki/AGENTS.md"
     assert_success
@@ -377,8 +377,8 @@ setup_file() {
 @test "the desktop and work applies exit 0, and desktop stays out of identity" {
     assert_equal "$(apply_status desktop-home)" 0
     use_home desktop-home
-    # maki is gated to the identity profile: a work Mac must not get the wrapper.
-    run links_into_repo "$h/.local/bin/maki"
+    # maki is gated to the identity profile: the desktop env gets no config.
+    run test -e "$h/.config/maki/init.lua"
     assert_failure
     run test -e "$h/.config/git/config"
     assert_failure

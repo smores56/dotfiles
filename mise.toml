@@ -33,13 +33,12 @@ min_version = "2026.11.9"
 # Rendered so an environment can size the standalone window's font.
 "~/.config/zellij" = { source = "home/.config/zellij", mode = "symlink-each", exclude = ["config.kdl.tera"] }
 "~/.config/zellij/config.kdl" = { source = "home/.config/zellij/config.kdl.tera", mode = "template" }
-"~/.local/bin" = { source = "home/.local/bin", mode = "symlink-each", exclude = ["maki"] }
+"~/.local/bin" = { source = "home/.local/bin", mode = "symlink-each" }
 "~/.local/bin/sdlc" = { source = "sdlc/sdlc_issues.py" }
 # maki is built for personal machines: the identity profile, not an OS, decides.
 # Its AGENTS.md is the exception, because Claude imports it on every machine.
 "~/.config/maki" = { source = "home/.config/maki", mode = "symlink-each", exclude = ["AGENTS.md"], variants = [{ profile = "identity" }] }
 "~/.config/maki/AGENTS.md" = { source = "home/.config/maki/AGENTS.md" }
-"~/.local/bin/maki" = { source = "home/.local/bin/maki", variants = [{ profile = "identity" }] }
 "~/.agents/skills" = { source = "sdlc/skills", mode = "symlink-each" }
 # Claude Code rewrites settings.json, so only the keys this repo owns merge in.
 "~/.claude/CLAUDE.md" = { source = "home/.claude/CLAUDE.md" }

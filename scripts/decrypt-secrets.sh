@@ -8,7 +8,7 @@ set -eu
 root=$(cd -- "$(dirname -- "$0")/.." && pwd)
 cipher=${DOTFILES_SECRETS:-$root/secrets/dotfiles.json}
 config=${XDG_CONFIG_HOME:-$HOME/.config}
-secrets=$config/maki/secrets.env
+secrets=$config/maki/.env
 token=$config/gh/token
 ssh_key=$HOME/.ssh/id_smortress
 # One decrypt at bootstrap rather than one YubiKey touch per attach: the token

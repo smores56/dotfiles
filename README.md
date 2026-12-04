@@ -121,7 +121,7 @@ them into mode-600 files that only their one consumer reads.
 
 | Key | What it is | Lands in |
 | --- | --- | --- |
-| `NEURALWATT_API_KEY`, `TINYFISH_API_KEY` | from Bitwarden | `~/.config/maki/secrets.env`, for Maki only |
+| `NEURALWATT_API_KEY`, `TINYFISH_API_KEY` | from Bitwarden | `~/.config/maki/.env`, read by Maki itself |
 | `GITHUB_PERSONAL_PAT` | fine-grained: Contents read/write on my repos, Issues read/write on `smores56/sdlc` | `~/.config/gh/token` on personal machines |
 | `SMORTRESS_SSH_KEY` | one ed25519 private key for `ssh smortress`; revoking a laptop is a tailnet change, rotating the key one sops edit | `~/.ssh/id_smortress`, mode 600 |
 | `ZELLIJ_WEB_TOKEN` | the smortress web terminal's login token (`zellij web --create-token`); it never expires, so this file is the one credential a machine keeps | `~/.config/zellij/web-token`, mode 600, read by `zellij-remote` |
@@ -250,8 +250,8 @@ MISE_ENV=work mise lock --platform macos-arm64
 The `go:` backend builds from source, so its lock entries carry the version and
 no checksum; the toolchain it builds with is the tool that does.
 
-Maki installs the latest release from `tontinton/maki`; re-run `scripts/install-maki.sh`
-to update it.
+Maki installs the latest release from `tontinton/maki` into `~/.local/bin`; re-run
+`scripts/install-maki.sh` to update it.
 
 Run the gate with `mise run check` (every suite in parallel); `mise run check:changed`
 narrows it to the suites the changed paths select, and `mise run test <suite>` runs one.
