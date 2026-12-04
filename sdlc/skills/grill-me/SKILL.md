@@ -37,9 +37,9 @@ Unresolved / deferred: [list, or "none"]
 ```
 
 Grilling writes nothing, so offer to persist the decisions before the session
-ends: in an sdlc feature, fold them into the Design write-up as design prose
-plus one `proposed` `decision:` record per load-bearing choice (never a
-decision log); otherwise a repository document.
+ends: in an sdlc feature, fold them into the Design write-up in the feature
+issue (the sdlc repo) as prose with alternatives — never separate decision
+records; otherwise a repository document.
 
 ## When not to use
 

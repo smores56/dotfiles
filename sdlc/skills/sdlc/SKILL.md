@@ -29,17 +29,15 @@ only the design/plan/gate layer.
 2. **Brainstorm** — always run `design-brainstorm`: at least six distinct
    approaches before any ranking, however obvious the first one looks.
 3. **Grill** — run `grill-me` by default, top-down and detailed: it is the step
-   that turns a direction into a decision record. Give every load-bearing choice
-   its own `proposed` record (`sdlc decision new <slug> --title ...`), not just
-   prose. Skip only when the brainstorm left a single viable direction and no
-   real trade-off, and say out loud that you are skipping and why.
+   that turns a direction into design prose. Record every load-bearing choice
+   and its alternatives in `## Design`; there are no separate decision records.
+   Skip only when the brainstorm left a single viable direction and no real
+   trade-off, and say out loud that you are skipping and why.
 4. **Plan** — from the code repo, `sdlc new <slug> --repo <owner/repo>`.
    Write `## Design` and `## Plan` into the body (`gh issue edit <n>
    --body-file`), then add task sub-issues with `sdlc task add <feature>
    "<title>" --needs T1`. Give every task a `Verify: <command>` line in its
-   body (`gh issue edit <n> --body`). On each decision record, set `feature`,
-   `scope`, and the planned `evidence` paths; only status changes go through
-   `sdlc decision`. `blocked-by` edges are the dependency
+   body (`gh issue edit <n> --body`). `blocked-by` edges are the dependency
    graph; re-plan them with `sdlc task edit <n> --needs <T1,T2|10,12>`, which
    replaces the task's edges (an empty `--needs` clears them) and refuses
    a cycle. The first task is the thinnest end-to-end slice; one task is one
@@ -75,30 +73,20 @@ only the design/plan/gate layer.
 8. **Open questions**.
 
 Lead with the conclusion and define terms before use. State decisions as the
-design: a load-bearing choice gets one `decision:` record (cite it from the
-prose), never a decision log. Fold grill-me output in. Evidence and spike
-results go in issue comments or a trailing `Evidence` appendix of links.
+design: a load-bearing choice is prose in `## Design`, with its alternatives and
+consequences; there is no separate decision record or decision log. Fold
+grill-me output in. Evidence and spike results go in issue comments or a
+trailing `Evidence` appendix of links.
 `## Plan` is the separate task list.
 
 ## Decisions
 
-Load-bearing choices live in `sdlc/registry/decisions/` and are read back with
-`sdlc why <repo:path|path>`, which names the accepted decisions that govern a
-path and the chain behind a superseded one. Two gates: `sdlc check` is
-hermetic, `sdlc drift --repos-root /srv/git` resolves code evidence and runs
-pre-push.
-
-| phase | write | gate |
-|---|---|---|
-| grill | one `proposed` record per load-bearing choice | `bad-decision-status` |
-| plan | `feature`, `scope`, planned `evidence` paths | `dangling-ref` |
-| approve | `sdlc decision accept <id>` (human gate) | `unevidenced-decision` warning |
-| build | add evidence pins as code lands | `evidence-*` in `drift` |
-| review | re-pin after the diff, run `sdlc drift` | `evidence-drift` |
-| complete | human runs `sdlc decision supersede` | `supersede-undeclared` |
-
-Before planning or editing a path, run `sdlc why` and ask, in review, whether
-the diff still satisfies the decisions it named.
+A load-bearing choice is design prose in the feature issue (this repository),
+stated with its alternatives and consequences. There are no separate decision
+records: the `sdlc/registry/decisions/` file registry in a code repository and
+the `sdlc decision` / `sdlc why` tooling are retired for new work, and existing
+records stay as history. Because the choice lives in the body, changing it
+changes the design hash and needs a human `sdlc approve <feature> --yes`.
 
 ## Ledger
 
@@ -120,8 +108,7 @@ the diff still satisfies the decisions it named.
 sha256:<hash>` over the whole `## Design` section.
 
 - Never run `approve` or add `status:approved` without explicit human
-  approval in this session. The same gate accepts the design's decision
-  records: `sdlc decision accept <id>` per record, never automatically.
+  approval in this session.
 - Any design edit changes the hash; `next` then refuses until the human
   re-approves. Never edit the approval comment to match. Post-approval notes
   go in comments or the Plan.
