@@ -420,6 +420,18 @@ push_change() { # push_change <path> <content>: a new commit on the fixture's or
     assert_output ""
 }
 
+@test "the right prompt flags a failed unattended apply until the marker is gone" {
+    use_home personal-home
+    dotfiles_repo
+    mkdir -p "$h/.local/state"
+    printf 'now mise ERROR boom\n' >"$h/.local/state/dotfiles-apply.failed"
+    run --separate-stderr fi_ 'fish_right_prompt'
+    assert_output --partial 'dotfiles apply failed'
+    rm "$h/.local/state/dotfiles-apply.failed"
+    run --separate-stderr fi_ 'fish_right_prompt'
+    assert_output ""
+}
+
 @test "config.fish asks async-prompt for the right prompt" {
     use_home personal-home
     run --separate-stderr fi_ 'contains fish_right_prompt $async_prompt_functions; and echo yes'

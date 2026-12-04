@@ -10,6 +10,10 @@ configuration is `homelab-platform`, it never depends on a checkout here, and
 [its conventions page](https://github.com/smores56/homelab-platform/blob/main/docs/conventions.md)
 is the boundary between the two.
 
+One exception: the hourly fetch job may run `mise dot apply --prune`
+unattended after it fast-forwards the checkout. It cannot answer a prompt, so
+it refuses rather than overwrites, and a failure shows in the prompt.
+
 | Machine | What it is | Environments |
 | --- | --- | --- |
 | `smortress` | Fedora CoreOS server | `identity` |
@@ -89,7 +93,9 @@ gc owner/repo        # clone a repository under /srv/git
 `d` is `mise dot apply --prune`: the dotfiles are global mise config, so it
 works from any directory and never fetches or bootstraps, and a file deleted
 from the checkout loses its link. The hourly fetch keeps the
-checkout current; `git pull` there to take new commits, then `d`.
+checkout current and applies what it fast-forwards; `dotfiles apply failed` in
+the right prompt means it refused (see `~/.local/state/dotfiles-apply.failed`),
+and a manual `d` clears it. `git pull` there to take new commits, then `d`.
 `mise bootstrap` is a deliberate repair, for a machine that no longer matches
 its checkout: secrets, user units, and git maintenance are repairs, not
 pulls.
@@ -284,5 +290,8 @@ prefetch task is off (`maintenance.prefetch.enabled=false` in
 `git-fetch.timer` on Linux, `dev.sammohr.git-fetch` on the Mac. It fetches every
 registered remote and prunes branches deleted upstream, then fast-forwards a
 clean checkout sitting on its upstream — a dirty tree, a local commit or a merge
-in progress is left alone. A failed run is a failed unit or a line in
+in progress is left alone. When it moved the dotfiles checkout it runs
+`mise dot apply --prune` with no stdin, every askpass pointed at `false` and a
+five-minute limit; a refusal or a timeout writes the marker the prompt shows.
+A failed run is a failed unit or a line in
 `~/Library/Logs/git-fetch.log`; a dead registration is skipped.
