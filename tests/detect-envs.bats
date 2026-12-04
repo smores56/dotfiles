@@ -110,6 +110,7 @@ save_envs() {
     local home=$BATS_TEST_TMPDIR/save-home
     mkdir -p "$home/.config/mise"
     printf 'env = ["desktop", "work"]\n' >"$home/.config/mise/miserc.local.toml"
+    printf '[bootstrap]\ndotfile_groups = ["home", "desktop", "work"]\n' >"$home/.config/mise/config.local.toml"
     run save_envs "$home" Linux '' FAKE_DM=1
     assert_success
     assert_output ''
@@ -152,4 +153,101 @@ save_envs() {
     run cat "$home/.config/mise/miserc.local.toml"
     assert_output '[env]
 FOO = "1"'
+}
+
+# The group list is what makes a machine deploy only its own trees: with none
+# selected, mise applies every declared group.
+@test "--save selects the home group and the group of each environment" {
+    local home=$BATS_TEST_TMPDIR/save-home
+    mkdir -p "$home"
+    run save_envs "$home" Linux '' FAKE_DM=1
+    assert_equal "$status" 3
+    run cat "$home/.config/mise/config.local.toml"
+    assert_output '[bootstrap]
+dotfile_groups = ["home", "desktop", "identity"]'
+}
+
+@test "--save leaves out an environment that has no group" {
+    local home=$BATS_TEST_TMPDIR/save-home
+    mkdir -p "$home"
+    run save_envs "$home" Linux desktop,build,work
+    assert_equal "$status" 3
+    run cat "$home/.config/mise/config.local.toml"
+    assert_output '[bootstrap]
+dotfile_groups = ["home", "desktop", "work"]'
+}
+
+@test "--save keeps the other keys of config.local.toml and replaces a stale list" {
+    local home=$BATS_TEST_TMPDIR/save-home
+    mkdir -p "$home/.config/mise"
+    printf '[settings]\nfoo = 1\n\n[bootstrap]\ndotfile_groups = ["home", "work"]\nother = 2\n' \
+        >"$home/.config/mise/config.local.toml"
+    run save_envs "$home" Linux identity
+    assert_equal "$status" 3
+    run cat "$home/.config/mise/config.local.toml"
+    assert_output '[settings]
+foo = 1
+
+[bootstrap]
+dotfile_groups = ["home", "identity"]
+other = 2'
+}
+
+@test "--save is idempotent once both files match" {
+    local home=$BATS_TEST_TMPDIR/save-home
+    mkdir -p "$home"
+    run save_envs "$home" Linux identity
+    assert_equal "$status" 3
+    cp "$home/.config/mise/config.local.toml" "$BATS_TEST_TMPDIR/first"
+    run save_envs "$home" Linux identity
+    assert_success
+    run cmp "$home/.config/mise/config.local.toml" "$BATS_TEST_TMPDIR/first"
+    assert_success
+}
+
+# A machine that saved its set before groups existed has the selection and no
+# list; the next save must still write it, from the saved set.
+@test "--save writes the group list for a machine that already has a selection" {
+    local home=$BATS_TEST_TMPDIR/save-home
+    mkdir -p "$home/.config/mise"
+    printf 'env = ["desktop", "work"]\n' >"$home/.config/mise/miserc.local.toml"
+    run save_envs "$home" Linux '' FAKE_DM=1
+    assert_equal "$status" 3
+    run cat "$home/.config/mise/config.local.toml"
+    assert_output '[bootstrap]
+dotfile_groups = ["home", "desktop", "work"]'
+}
+
+# check_groups <home> <envs>: what the pre-dotfiles hook runs, fail-closed.
+check_groups() {
+    local home=$1 envs=$2 sh_bin
+    sh_bin=$(command -v sh)
+    env -i HOME="$home" PATH="$bin:/usr/bin:/bin" "$sh_bin" "$dotfiles_root/scripts/detect-envs.sh" --check "$envs"
+}
+
+@test "--check passes when the list matches the environments" {
+    local home=$BATS_TEST_TMPDIR/save-home
+    mkdir -p "$home/.config/mise"
+    printf '[bootstrap]\ndotfile_groups = ["home", "desktop", "identity"]\n' >"$home/.config/mise/config.local.toml"
+    run check_groups "$home" desktop,identity
+    assert_success
+}
+
+@test "--check fails when no list was saved" {
+    local home=$BATS_TEST_TMPDIR/save-home
+    mkdir -p "$home/.config/mise"
+    run check_groups "$home" desktop,identity
+    assert_failure
+    assert_output --partial 'no dotfile_groups'
+    assert_output --partial 'detect-envs.sh --save'
+}
+
+@test "--check fails when the list is stale" {
+    local home=$BATS_TEST_TMPDIR/save-home
+    mkdir -p "$home/.config/mise"
+    printf '[bootstrap]\ndotfile_groups = ["home", "identity"]\n' >"$home/.config/mise/config.local.toml"
+    run check_groups "$home" desktop,identity
+    assert_failure
+    assert_output --partial 'home, identity'
+    assert_output --partial 'home, desktop, identity'
 }

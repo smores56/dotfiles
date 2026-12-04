@@ -3,8 +3,10 @@ __pycache__/
 .worktrees/
 local.env
 # `--adopt` can make this repository the global config directory; the machine's
-# own selection then lands at its root and must not dirty the tree.
+# own selection then lands at its root and must not dirty the tree: the
+# environments in miserc.local.toml, the dotfile groups in config.local.toml.
 miserc.local.toml
+config.local.toml
 # The work Mac keeps this checkout in its state directory, where the scripts keep
 # their own stamps.
 /secrets.sha256
