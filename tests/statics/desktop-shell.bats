@@ -85,3 +85,17 @@ load ../helpers
     run grep -qF 'CFBundleShortVersionString' "$hook"
     assert_failure
 }
+
+# A mail link from a browser opens the TUI in a terminal; the entry names the
+# tool, not its versioned install path, so a matcha bump keeps working.
+@test "mailto opens matcha" {
+    run grep -qx 'x-scheme-handler/mailto=matcha.desktop' \
+        "$dotfiles_root/desktop/.config/mimeapps.list"
+    assert_success
+    entry=$dotfiles_root/desktop/.local/share/applications/matcha.desktop
+    for line in 'Exec=matcha %u' 'TryExec=matcha' 'Terminal=true' \
+        'MimeType=x-scheme-handler/mailto;'; do
+        run grep -qxF "$line" "$entry" || break
+    done
+    assert_success
+}
