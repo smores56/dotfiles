@@ -499,16 +499,6 @@ maki.api.create_autocmd("TaskFocusChanged", {
   end,
 })
 
-if maki.defer_fn then
-  maki.defer_fn(function()
-    local session = maki.session.current()
-    if session then
-      focused_session = session
-      safe_sync(session)
-    end
-  end, 0)
-end
-
 maki.api.create_autocmd("SessionEnd", {
   callback = function(ev)
     local session = ev.data and ev.data.session_id
