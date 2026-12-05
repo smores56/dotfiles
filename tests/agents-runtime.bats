@@ -16,9 +16,19 @@ load helpers
 }
 
 @test "the bootstrap no longer starts the second session" {
-    run grep -q -e 'agents-session' -e 'agents-events@' \
+    run grep -q -e 'ensure_user_unit agents-session' \
+        -e 'ensure_user_unit agents-events' \
         "$dotfiles_root/scripts/bootstrap-task.sh"
     assert_failure
+}
+
+@test "the bootstrap stops a retired second session" {
+    run grep -q 'remove_old_agents_units_linux' \
+        "$dotfiles_root/scripts/bootstrap-task.sh"
+    assert_success
+    run grep -q 'systemctl --user stop' \
+        "$dotfiles_root/scripts/bootstrap-task.sh"
+    assert_success
 }
 
 @test "the orchestrator keeps its stable conversation" {

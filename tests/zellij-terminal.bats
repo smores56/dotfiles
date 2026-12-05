@@ -310,3 +310,24 @@ refute_log() { run grep -qF "$1" "$LOG"; assert_failure; }
     assert_failure 2
     assert_output --partial "usage: zellij-terminal [main]"
 }
+
+@test "a zellij: <session> title is recognised" {
+    windows "$(window win-3 ws-1 'zellij: testhost')" > "$FAKE_WINDOWS"
+    umbriel_workspace
+    run "$helper" main
+    assert_success
+    assert_log 'umbriel msg window-focus win-3'
+    refute_log 'zellij terminal'
+}
+
+@test "a spawn keeps one window" {
+    windows > "$FAKE_WINDOWS"
+    windows "$(window win-9 ws-1 'testhost | zsh')" \
+        "$(window win-3 ws-1 'testhost | zsh')" > "$FAKE_WINDOWS_AFTER"
+    umbriel_workspace
+    run "$helper" main
+    assert_success
+    assert_log 'zellij terminal -c testhost'
+    assert_log 'umbriel msg window-focus win-9'
+    assert_log 'umbriel msg window-close win-3'
+}
