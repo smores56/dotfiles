@@ -3,8 +3,8 @@
 # records the run the panel collects.
 load helpers
 
-assert_log() { run grep -qF "$1" "$LOG"; assert_success; }
-refute_log() { run grep -qF "$1" "$LOG"; assert_failure; }
+assert_log() { run grep -qF -- "$1" "$LOG"; assert_success; }
+refute_log() { run grep -qF -- "$1" "$LOG"; assert_failure; }
 
 setup() {
     dispatch=$dotfiles_root/home/.local/bin/agents-dispatch
@@ -91,8 +91,11 @@ FAKE
     assert_success
     id=$(printf '%s\n' "$output" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
     assert_log "git -C $repo worktree add $repo/.worktrees/fix-the-flaky-test -b smores/fix-the-flaky-test HEAD"
-    assert_log "agents-run start --run fix-the-flaky-test --task fix-the-flaky-test --repo $repo --worktree $repo/.worktrees/fix-the-flaky-test --gate mise run check --goal fix the flaky test"
-    assert_log "zellij --session $(hostname -s) action set-resurrect-command --pane-id 7 --cwd $repo/.worktrees/fix-the-flaky-test -- $FAKE_DIR/agents-run exec --task-dir $FAKE_DIR/task --child agents-worker"
+    assert_log "agents-run start --run fix-the-flaky-test --task "
+    assert_log "--repo $repo --worktree $repo/.worktrees/fix-the-flaky-test --gate mise run check --goal fix the flaky test"
+    assert_log "zellij --session $(hostname -s) action new-tab --name fix-the-flaky-test"
+    assert_log "--child agents-worker"
+    assert_log "action set-resurrect-command --pane-id 7 --cwd $repo/.worktrees/fix-the-flaky-test -- agents-worker"
     run python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["run"]=="fix-the-flaky-test"' \
         "$XDG_STATE_HOME/agents/workers/$id.json"
     assert_success
