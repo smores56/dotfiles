@@ -138,6 +138,17 @@ load_agents_mcp_linux() {
         "could not start agents-mcp.service; maki's agents MCP will be unavailable"
 }
 
+# The collector turns a finished worker's pane exit into that run's verdict. A
+# fresh host has the unit linked but not enabled, and a task whose pane exits
+# before it runs stays unread.
+load_agents_collect_linux() {
+    [ "$(uname -s)" = Linux ] || return 0
+    command -v systemctl >/dev/null 2>&1 || return 0
+    systemctl --user daemon-reload >/dev/null 2>&1 || true
+    ensure_user_unit agents-collect.service \
+        "could not start agents-collect.service; finished runs stay uncollected"
+}
+
 # git's scheduler prunes only its shadow refs, so origin/* stays at whatever the
 # last real fetch saw. This timer is that fetch, and a fresh host has it linked
 # but never enabled.
@@ -321,6 +332,8 @@ load_yubikey_touch_detector_linux
 load_wallpapers_linux
 remove_old_agents_units_linux
 load_agents_mcp_linux
+# After the server: a collect is what the orchestrator's MCP tool reads.
+load_agents_collect_linux
 load_git_fetch_linux
 load_git_fetch_macos
 register_git_maintenance

@@ -1,0 +1,253 @@
+#!/usr/bin/env python3
+"""Collect every finished worker's run from the host session's pane exits.
+
+`agents-dispatch` records `{run,task,tab,name,pane}` per worker; this daemon
+watches `zellij events --type pane_exited` on the machine's host session and runs
+`agents-run collect --task-dir ...` for the worker whose pane the event names. A
+task that already has a verdict is never collected again, so a reconnect or a
+replayed event cannot re-run a gate.
+
+The stream only reports exits that happen while it is listening, so every cycle
+also sweeps the worker mappings against `list-panes`: that is the fallback
+liveness test, and it is what recovers an exit that happened while the stream was
+down — or on a zellij whose `events` subcommand cannot start at all.
+
+One user unit runs it (`agents-collect.service`), so a closed pane is collected
+even after the session it belonged to is gone.
+"""
+
+import argparse
+import json
+import os
+import re
+import signal
+import socket
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+ZELLIJ = os.environ.get("ZELLIJ_BIN") or "zellij"
+AGENTS_RUN = os.environ.get("AGENTS_RUN_BIN") or "agents-run"
+STATE = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state") / "agents"
+WORKERS = STATE / "workers"
+RUNS = STATE / "runs"
+
+# The shape agents-run accepts: a component that does not match it, or one that
+# is only dots, would escape the runs directory this path is built from.
+ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+# What agents-run records in `status` once the parent has read the task. A
+# `pending`/`running`/`exited` task is still owed a collect.
+VERDICTS = ("green", "red", "blocked", "killed", "unverified")
+
+BACKOFF_FIRST_S = 1
+BACKOFF_MAX_S = 30
+
+# Set by the signal handler; the loop and its sleeps read it.
+running = [True]
+# The live `zellij events` child, so a stop does not wait for an EOF.
+stream = [None]
+
+
+def log(message):
+    sys.stderr.write("agents-collect: %s\n" % message)
+    sys.stderr.flush()
+
+
+def env():
+    # A stale pane context would send every call to the wrong session.
+    return {name: value for name, value in os.environ.items() if not name.startswith("ZELLIJ_")}
+
+
+def host_session():
+    """The machine's one Zellij session, named by its hostname."""
+    if sys.platform == "darwin":
+        for argv in (["scutil", "--get", "LocalHostName"], ["/usr/sbin/scutil", "--get", "LocalHostName"]):
+            try:
+                result = subprocess.run(argv, capture_output=True, text=True)
+            except OSError:
+                continue
+            name = result.stdout.strip()
+            if result.returncode == 0 and name:
+                return name
+    return socket.gethostname().split(".")[0]
+
+
+def safe_id(value):
+    return isinstance(value, str) and bool(ID.match(value)) and value not in (".", "..")
+
+
+def workers():
+    """Every dispatch mapping that names a run there is a verdict to collect for."""
+    for path in sorted(WORKERS.glob("*.json")):
+        try:
+            record = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if not isinstance(record, dict):
+            continue
+        run, task = record.get("run"), record.get("task")
+        if run is None and task is None:
+            # A read-only investigation has no run, so nothing to collect.
+            continue
+        if not (safe_id(run) and safe_id(task)):
+            log("%s names no usable run/task; skipping it" % path.name)
+            continue
+        yield record
+
+
+def collected(task_dir):
+    """Whether the parent's verdict for this task is already on disk."""
+    if (task_dir / "verdict.json").exists():
+        return True
+    try:
+        status = (task_dir / "status").read_text(encoding="utf-8").strip()
+    except OSError:
+        return False
+    return status in VERDICTS
+
+
+def collect(record, done):
+    """Collect one task at most once per daemon lifetime; report whether it ran."""
+    key = (record["run"], record["task"])
+    if key in done:
+        return False
+    task_dir = RUNS / record["run"] / "tasks" / record["task"]
+    # Marked before the run, not after: a collect that died before writing a
+    # verdict must not be retried by the next replayed event.
+    done.add(key)
+    if collected(task_dir):
+        return False
+    try:
+        result = subprocess.run([AGENTS_RUN, "collect", "--task-dir", str(task_dir)],
+                                capture_output=True, text=True, env=env())
+    except OSError as error:
+        log("cannot run %s for %s/%s: %s" % (AGENTS_RUN, record["run"], record["task"], error))
+        return True
+    if result.returncode != 0:
+        detail = (result.stdout + result.stderr).strip() or "no output"
+        log("collect %s/%s exited %d: %s" % (record["run"], record["task"],
+                                             result.returncode, detail))
+    return True
+
+
+def live_panes(session):
+    """The panes that can still report, or None when list-panes cannot answer.
+
+    An unknown answer is not an empty one: sweeping against a failed probe would
+    collect every worker the machine ever dispatched.
+    """
+    try:
+        result = subprocess.run([ZELLIJ, "--session", session, "action", "list-panes", "-j", "-a"],
+                                capture_output=True, text=True, env=env())
+    except OSError:
+        return None
+    if result.returncode != 0:
+        return None
+    try:
+        panes = json.loads(result.stdout or "[]")
+    except ValueError:
+        return None
+    return {"terminal_%s" % pane.get("id")
+            for pane in panes
+            if not pane.get("is_plugin") and not pane.get("exited") and not pane.get("is_held")}
+
+
+def sweep(session, done):
+    """Collect every worker whose pane is gone."""
+    live = live_panes(session)
+    if live is None:
+        return
+    for record in workers():
+        pane = record.get("pane")
+        if isinstance(pane, str) and pane and pane not in live:
+            collect(record, done)
+
+
+def on_exit(line, done):
+    """Collect the worker a `pane_exited` event names."""
+    try:
+        event = json.loads(line)
+    except ValueError:
+        return
+    if not isinstance(event, dict) or event.get("event") != "pane_exited":
+        return
+    pane = event.get("pane_id")
+    if not isinstance(pane, str):
+        return
+    for record in workers():
+        if record.get("pane") == pane:
+            collect(record, done)
+
+
+def stream_events(session, done):
+    """Read pane exits until the stream ends; report whether it delivered any."""
+    try:
+        child = subprocess.Popen(
+            [ZELLIJ, "--session", session, "events", "--type", "pane_exited", "--no-initial-state"],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env(),
+        )
+    except OSError as error:
+        return False, str(error)
+    stream[0] = child
+    delivered = False
+    try:
+        for line in child.stdout:
+            delivered = True
+            on_exit(line, done)
+    finally:
+        stream[0] = None
+        child.wait()
+    complaint = (child.stderr.read() or "").strip().splitlines()
+    return delivered, complaint[0] if complaint else ""
+
+
+def pause(seconds):
+    """Sleep, but wake for a stop."""
+    deadline = time.monotonic() + seconds
+    while running[0]:
+        left = deadline - time.monotonic()
+        if left <= 0:
+            return
+        time.sleep(min(0.2, left))
+
+
+def stop(signum, frame):
+    running[0] = False
+    child = stream[0]
+    if child is not None:
+        child.terminate()
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(
+        prog="agents-collect",
+        description="collect finished agents runs from Zellij pane exits",
+    )
+    parser.add_argument("--session", help="Zellij session to watch (default: this machine's host session)")
+    args = parser.parse_args(argv)
+    session = args.session or host_session()
+
+    signal.signal(signal.SIGTERM, stop)
+    signal.signal(signal.SIGINT, stop)
+
+    done = set()
+    backoff = BACKOFF_FIRST_S
+    while running[0]:
+        sweep(session, done)
+        if not running[0]:
+            break
+        delivered, failure = stream_events(session, done)
+        # A stop ends the stream too; that is not an event worth reporting.
+        if not delivered and running[0]:
+            log("events on %s stopped%s; retrying in %ds"
+                % (session, ": " + failure if failure else "", backoff))
+        # A stream that ended, delivered or not, reconnects on a timer: a hot
+        # reconnect loop would spin on a session that is not there yet.
+        pause(backoff)
+        backoff = BACKOFF_FIRST_S if delivered else min(backoff * 2, BACKOFF_MAX_S)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
