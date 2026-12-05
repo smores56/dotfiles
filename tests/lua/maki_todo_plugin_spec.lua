@@ -13,6 +13,9 @@ local registered = {}
 local warnings = {}
 local data_dir_sessions = {}
 local segments = {}
+local renames = {}
+local mode = {}
+local autocmds = {}
 
 maki = {
   api = {
@@ -22,7 +25,9 @@ maki = {
     register_prompt_hint = function(spec)
       registered.hint = spec
     end,
-    create_autocmd = function() end,
+    create_autocmd = function(name, spec)
+      autocmds[name] = spec.callback
+    end,
   },
   async = {
     semaphore = function()
@@ -72,8 +77,14 @@ maki = {
       return a .. "/" .. b
     end,
     read = function(path)
+      if mode.read_error then
+        return nil, mode.read_error
+      end
       if path:find("plan%-sub1%-") then
         return "seeded", nil
+      end
+      if mode.read_text then
+        return mode.read_text, nil
       end
       local file = io.open(path, "r")
       if not file then
@@ -92,8 +103,9 @@ maki = {
       return {}, nil
     end,
     rename = function(from, to)
-      local ok, err = os.rename(from, to)
-      return ok, err
+      renames[#renames + 1] = { from = from, to = to }
+      os.remove(from)
+      return true, nil
     end,
     atomic_write = function(path, content)
       local file = io.open(path, "w")
@@ -113,6 +125,9 @@ maki = {
           next_id = 2,
           items = { { id = "t1", content = "loaded step", status = "pending" } },
         }
+      end
+      if text == "bad json" then
+        error("bad json")
       end
       error("unexpected decode: " .. tostring(text))
     end,
@@ -219,6 +234,61 @@ end)
 
 check("no warnings were logged", function()
   eq(#warnings, 0, "warnings: " .. table.concat(warnings, "; "))
+end)
+
+check("a corrupt plan is quarantined and the turn succeeds", function()
+  mode.read_text = "bad json"
+  local result = registered.tool.handler({
+    ops = { { op = "add", content = "after corruption" } },
+  }, ctx_for("bad1"))
+  mode.read_text = nil
+  truthy(not result.is_error, result.llm_output)
+  truthy(renames[#renames].to:find("%.corrupt%-"), "corrupt backup")
+end)
+
+check("an unreadable plan is quarantined and the turn succeeds", function()
+  mode.read_error = "permission denied"
+  local result = registered.tool.handler({
+    ops = { { op = "add", content = "after unreadable" } },
+  }, ctx_for("bad2"))
+  mode.read_error = nil
+  truthy(not result.is_error, result.llm_output)
+  truthy(renames[#renames].to:find("%.unreadable%-"), "unreadable backup")
+end)
+
+check("restore renders the stored diff", function()
+  local body = registered.tool.restore({}, nil, false, {
+    state = function()
+      return { diff = { "+ t1 added" } }
+    end,
+  })
+  truthy(body, "body")
+end)
+
+check("TurnStart rehydrates the pointer", function()
+  segments = {}
+  truthy(autocmds.TurnStart, "TurnStart callback")
+  autocmds.TurnStart({ data = { session_id = "S1" } })
+  local found = false
+  for _, segment in ipairs(segments) do
+    if segment.text and segment.text:find("/2", 1, true) then
+      found = true
+    end
+  end
+  truthy(found, "status segment after TurnStart")
+end)
+
+check("SessionFocusChanged reads the current session", function()
+  segments = {}
+  truthy(autocmds.SessionFocusChanged, "SessionFocusChanged callback")
+  autocmds.SessionFocusChanged({ data = { previous_session_id = "S0" } })
+  local found = false
+  for _, segment in ipairs(segments) do
+    if segment.text and segment.text:find("/2", 1, true) then
+      found = true
+    end
+  end
+  truthy(found, "status segment after focus")
 end)
 
 os.execute("rm -rf '" .. root .. "'")

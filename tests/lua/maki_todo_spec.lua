@@ -151,6 +151,14 @@ check("encode writes valid JSON and escapes strings", function()
   truthy(json:find('"items":[', 1, true), "items array")
 end)
 
+check("load treats a nil decoder result as a corrupt file", function()
+  local state, err = M.load("x", function()
+    return nil, "bad json"
+  end)
+  eq(#state.items, 0, "empty plan")
+  truthy(err, "error")
+end)
+
 check("load treats a decoder failure as a corrupt file", function()
   local state, err = M.load("{not json", function()
     error("bad json")
