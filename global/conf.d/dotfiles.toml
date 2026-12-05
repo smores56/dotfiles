@@ -83,6 +83,14 @@ exclude = ["/*"]
 # setup-mailto rewrites it with a versioned install path.
 "~/.local/share/applications/matcha.desktop" = { mode = "copy", variants = [{ os = "linux" }] }
 "~/.config/noctalia" = { mode = "symlink-each", variants = [{ os = "linux" }] }
+# Dolphin's Quick Look: Sushi on the selected file, from inside the sandbox.
+"~/.local/share/kio/servicemenus/sushi-preview.desktop" = { variants = [{ os = "linux" }] }
+# Rosé Pine Moon, rendered from the desktop lane's palette vars. libadwaita and
+# GTK3 take user CSS; KDE takes the scheme file and kdeglobals.
+"~/.config/gtk-4.0/gtk.css" = { mode = "template", variants = [{ os = "linux" }] }
+"~/.config/gtk-3.0/gtk.css" = { mode = "template", variants = [{ os = "linux" }] }
+"~/.config/kdeglobals" = { mode = "template", variants = [{ os = "linux" }] }
+"~/.local/share/color-schemes/RosePineMoon.colors" = { mode = "template", variants = [{ os = "linux" }] }
 # Google Sans Code v7.001 (googlefonts/googlesans-code, GoogleSansCode-v7.001.zip
 # sha256 eebba2a438882396e8530cad6d6cb80182b0afb6e9e0ad07b7340359a53ba2e9),
 # renamed because mise reads "[MONO,wght]" as a glob. macOS does not reliably

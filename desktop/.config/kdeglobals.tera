@@ -1,0 +1,9 @@
+# Rendered: the Rosé Pine Moon scheme and its icon theme. The flatpak Dolphin
+# reads this through the xdg-config/kdeglobals mount. The KDE platform theme
+# resolves ColorScheme from color-schemes/ before its look-and-feel defaults,
+# and the runtime ships no look-and-feel colors to shadow it.
+[General]
+ColorScheme=RosePineMoon
+
+[Icons]
+Theme=rose-pine-moon-icons
