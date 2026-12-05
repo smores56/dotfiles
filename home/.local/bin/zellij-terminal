@@ -15,6 +15,18 @@ main | agents) ;;
     ;;
 esac
 
+# "main" is the machine's one constant session, named by its hostname so the
+# tab bar says which box the window belongs to.
+host_session=$(hostname -s)
+
+# The name zellij knows each target by: main is the host session, agents its own.
+actual_session() {
+    case $1 in
+    main) printf %s "$host_session" ;;
+    agents) printf agents ;;
+    esac
+}
+
 # Actions route to the client that owns the caller's pane, so a stale pane
 # context would send an action back to the session the helper happened to run
 # in. A keybind has none; an alias invoked inside a pane does.
@@ -31,14 +43,14 @@ zellij=${ZELLIJ_BIN:-$(command -v zellij || true)}
 # the `zellij terminal -e` contract instead of summoning the one window.
 if [ "$#" -gt 1 ]; then
     shift
-    exec "$zellij" terminal -c "$target" "$@"
+    exec "$zellij" terminal -c "$(actual_session "$target")" "$@"
 fi
 
 session_of() {
     case $1 in
-    'zellij: main' | 'zellij: main '*) printf main ;;
+    "zellij: $host_session" | "zellij: $host_session "*) printf main ;;
     'zellij: agents' | 'zellij: agents '*) printf agents ;;
-    main | 'main |'*) printf main ;;
+    "$host_session" | "$host_session |"*) printf main ;;
     agents | 'agents |'*) printf agents ;;
     *) printf '' ;;
     esac
@@ -159,7 +171,7 @@ switch_window_session() {
     switch_current=$(session_of "$switch_title")
     case $switch_current in main | agents) ;; *) return 1 ;; esac
     [ "$switch_current" = "$switch_target" ] && return 0
-    "$zellij" --session "$switch_current" action switch-session "$switch_target" \
+    "$zellij" --session "$(actual_session "$switch_current")" action switch-session "$switch_target" \
         >/dev/null 2>&1 || return 1
     switch_i=0
     while [ "$switch_i" -lt 8 ]; do
@@ -227,14 +239,14 @@ positioned=
 rows_fresh=
 if [ -z "$target_id" ]; then
     spawned=1
-    if has_session "$target"; then
+    if has_session "$(actual_session "$target")"; then
         case $target in
-        main) "$zellij" terminal main >/dev/null 2>&1 & ;;
+        main) "$zellij" terminal "$host_session" >/dev/null 2>&1 & ;;
         agents) "$zellij" terminal agents >/dev/null 2>&1 & ;;
         esac
     else
         case $target in
-        main) "$zellij" terminal -c main >/dev/null 2>&1 & ;;
+        main) "$zellij" terminal -c "$host_session" >/dev/null 2>&1 & ;;
         agents)
             "$zellij" terminal -c agents -- "$HOME/.local/bin/agents-orchestrator" >/dev/null 2>&1 &
             ;;

@@ -19,7 +19,7 @@
 # that takes it from a file, so the file stays 600 and nothing here logs it.
 set -eu
 
-url=${ZELLIJ_REMOTE_URL:-https://terminal.sammohr.dev/main}
+url=${ZELLIJ_REMOTE_URL:-https://terminal.sammohr.dev/smortress}
 token_file=${XDG_CONFIG_HOME:-$HOME/.config}/zellij/web-token
 
 mode=auto

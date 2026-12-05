@@ -32,7 +32,7 @@ token_file() { printf '%s/.config/zellij/web-token' "$home"; }
     assert_success
     run cat "$CALLS"
     assert_line --index 0 "attach"
-    assert_line --index 1 "https://terminal.sammohr.dev/main"
+    assert_line --index 1 "https://terminal.sammohr.dev/smortress"
     assert_line --index 2 "--token"
     assert_line --index 3 "tok-abc"
     assert_line --index 4 "--remember"

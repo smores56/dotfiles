@@ -66,7 +66,7 @@ load ../helpers
 # The terminal URL is a personal-machine route; the work Mac has no remote
 # terminal at all.
 @test "the terminal URL is the tailnet on personal machines" {
-    run grep -qxF 'export ZELLIJ_REMOTE_URL=https://terminal.stonecat-jazz.ts.net/main' \
+    run grep -qxF 'export ZELLIJ_REMOTE_URL=https://terminal.stonecat-jazz.ts.net/smortress' \
         "$dotfiles_root/identity/.config/shell/env.d/20-identity.sh"
     assert_success
     run grep -q ZELLIJ_REMOTE_URL "$dotfiles_root/work/.config/shell/env.d/30-work.sh"
