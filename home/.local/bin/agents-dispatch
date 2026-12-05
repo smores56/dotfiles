@@ -177,6 +177,7 @@ def main():
     # again, while the launcher resumes the id that already exists.
     pinned = call([ZELLIJ, "--session", session, "action", "set-resurrect-command",
                    "--pane-id", pane, "--cwd", cwd, "--", "agents-worker", worker])
+    mapping.write_text(json.dumps({"run": run, "task": task, "tab": tab, "pane": pane}) + "\n")
     if pinned.returncode != 0:
         sys.stderr.write("agents-dispatch: warning: could not pin the resurrect command: %s\n"
                          % pinned.stderr.strip())

@@ -18,8 +18,8 @@ local function eq(got, want)
     end
 end
 
-local function pane(tab, status, extra)
-    local p = { id = 7, is_plugin = false, tab_name = tab, pane_cwd = "/srv/git/github.com/smores56/dotfiles/.worktrees/" .. tab,
+local function pane(tab, status, extra, id)
+    local p = { id = id or 7, is_plugin = false, tab_name = tab, pane_cwd = "/srv/git/github.com/smores56/dotfiles/.worktrees/" .. tab,
         attention = { status = status, text = "" } }
     for k, v in pairs(extra or {}) do p[k] = v end
     return p
@@ -28,16 +28,16 @@ end
 test("rows sort by attention, then tab", function()
     local rows = panel.rows({
         workers = {
-            { id = "a", tab = "done-one" },
-            { id = "b", tab = "blocked" },
-            { id = "c", tab = "working" },
-            { id = "d", tab = "failed" },
+            { id = "a", tab = "done-one", pane = "1" },
+            { id = "b", tab = "blocked", pane = "2" },
+            { id = "c", tab = "working", pane = "3" },
+            { id = "d", tab = "failed", pane = "4" },
         },
         panes = {
-            pane("done-one", "Done"),
-            pane("blocked", "NeedsYou"),
-            pane("working", "Working"),
-            pane("failed", "Failed"),
+            pane("done-one", "Done", nil, 1),
+            pane("blocked", "NeedsYou", nil, 2),
+            pane("working", "Working", nil, 3),
+            pane("failed", "Failed", nil, 4),
         },
     })
     local order = {}
@@ -57,7 +57,7 @@ end)
 
 test("the repo comes from pane_cwd, not the worktree name", function()
     local rows = panel.rows({
-        workers = { { id = "a", tab = "fix-it" } },
+        workers = { { id = "a", tab = "fix-it", pane = "7" } },
         panes = { pane("fix-it", "Working") },
     })
     eq(rows[1].repo, "dotfiles")
@@ -65,7 +65,7 @@ end)
 
 test("unread messages and a verdict show on the label", function()
     local rows = panel.rows({
-        workers = { { id = "a", tab = "fix-it" } },
+        workers = { { id = "a", tab = "fix-it", pane = "7" } },
         panes = { pane("fix-it", "Done") },
         unread = { a = 2 },
         verdict = { a = "green" },

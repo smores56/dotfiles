@@ -58,6 +58,9 @@ end
 function M.setup(opts)
   local session = assert(opts.session, "panel_view.setup needs a session")
   if not (maki.ui and maki.ui.buf and maki.ui.open_win) then return end
+  -- The maki session id owns the window; Zellij is addressed by its own name.
+  local zsession = maki.uv.os_getenv("ZELLIJ_SESSION_NAME")
+  if not zsession or zsession == "" then return end
   local root = state_root()
   local buf = maki.ui.buf({ scratch = true })
   local win = maki.ui.open_win(buf, {
@@ -73,18 +76,24 @@ function M.setup(opts)
 
   local selected = 1
   local rows = {}
-  local seen = {}
   local collected = {}
 
-  local function collect(worker)
-    if not (worker.run and worker.task) or collected[worker.id] then return end
-    collected[worker.id] = true
-    local dir = root .. "/runs/" .. worker.run .. "/tasks/" .. worker.task
-    maki.fn.jobstart({ "agents-run", "collect", "--task-dir", dir }, { scope = "plugin" })
+  local function collect(row)
+    if not (row.run and row.task) or collected[row.id] then return end
+    local dir = root .. "/runs/" .. row.run .. "/tasks/" .. row.task
+    local id = maki.fn.jobstart({ "agents-run", "collect", "--task-dir", dir }, { scope = "plugin" })
+    if id then collected[row.id] = true end
   end
 
   local function draw()
-    local panes = maki.json.decode(zellij(session, { "list-panes", "-j" }) or "[]") or {}
+    local raw = zellij(zsession, { "list-panes", "-j" })
+    local panes = raw and maki.json.decode(raw)
+    if not panes then
+      -- A failed listing must not read as "every worker died".
+      buf:set_lines({ { { " zellij unavailable", "comment" } } })
+      win:show()
+      return
+    end
     local workers = registry(root)
     local unread = {}
     local verdict = {}
@@ -95,12 +104,11 @@ function M.setup(opts)
     rows = panel.rows({ workers = workers, panes = panes, unread = unread, verdict = verdict })
 
     for _, row in ipairs(rows) do
-      local was = seen[row.id]
-      if was and not row.pane then collect(row) end
-      seen[row.id] = row.pane
+      if not row.pane then collect(row) end
     end
 
-    if selected > #rows then selected = math.max(1, #rows) end
+    if #rows == 0 then selected = 1 end
+    selected = math.max(1, math.min(#rows, selected))
     local spans = {}
     if #rows == 0 then
       spans[1] = { { " no workers", "comment" } }
@@ -120,9 +128,9 @@ function M.setup(opts)
     local row = rows[selected]
     if not row then return end
     if row.pane then
-      zellij(session, { "focus-pane-id", "terminal_" .. row.pane })
+      zellij(zsession, { "focus-pane-id", "terminal_" .. row.pane })
     else
-      maki.fn.jobstart({ "zellij", "--session", session, "action", "new-tab",
+      maki.fn.jobstart({ "zellij", "--session", zsession, "action", "new-tab",
         "--name", row.tab, "--", "agents-worker", row.id }, { scope = "plugin" })
     end
   end

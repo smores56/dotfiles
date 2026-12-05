@@ -111,8 +111,11 @@ if orchestrator_session and orchestrator_session ~= "" then
     if not pok then
       maki.log.warn("panel: load: " .. tostring(panel_view))
     else
-      local vok, verr = pcall(panel_view.setup, { session = orchestrator_session })
-      if not vok then maki.log.warn("panel: setup: " .. tostring(verr)) end
+      -- ui.buf cannot be created while the config loads.
+      maki.defer_fn(function()
+        local vok, verr = pcall(panel_view.setup, { session = orchestrator_session })
+        if not vok then maki.log.warn("panel: setup: " .. tostring(verr)) end
+      end, 0)
     end
   end
 end

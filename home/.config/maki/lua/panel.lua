@@ -8,16 +8,18 @@ local RANK = {
   NeedsYou = 0,
   Failed = 1,
   Stopped = 2,
-  NewOutput = 3,
-  Working = 4,
-  Done = 5,
-  Quiet = 6,
+  Idle = 3,
+  NewOutput = 4,
+  Working = 5,
+  Done = 6,
+  Quiet = 7,
 }
 
 local ICON = {
   NeedsYou = "!",
   Failed = "x",
   Stopped = "o",
+  Idle = ".",
   NewOutput = "*",
   Working = ">",
   Done = "v",
@@ -36,16 +38,20 @@ end
 -- {workers} = {{id, run, task, tab}}, {panes} = zellij list-panes entries,
 -- {unread} = {[id] = n}, {verdict} = {[id] = "green"|"red"}.
 function M.rows(opts)
-  local by_tab = {}
+  -- Join on the pane id the dispatch recorded: Zellij rewrites a tab's name to
+  -- its pane's title, so the name is a label, never an identity.
+  local by_id = {}
   for _, pane in ipairs(opts.panes or {}) do
-    if not pane.is_plugin and pane.tab_name then
-      by_tab[pane.tab_name] = pane
+    if not pane.is_plugin then
+      by_id[tostring(pane.id)] = pane
     end
   end
 
   local rows = {}
   for _, worker in ipairs(opts.workers or {}) do
-    local pane = worker.tab and by_tab[worker.tab] or nil
+    local run = type(worker.run) == "string" and worker.run or nil
+    local task = type(worker.task) == "string" and worker.task or nil
+    local pane = worker.pane and by_id[tostring(worker.pane)] or nil
     local attention = pane and pane.attention or nil
     local state = "Stopped"
     if pane then
@@ -53,9 +59,9 @@ function M.rows(opts)
     end
     rows[#rows + 1] = {
       id = worker.id,
-      tab = worker.tab or worker.id,
-      run = worker.run,
-      task = worker.task,
+      tab = worker.tab or (pane and pane.tab_name) or worker.id,
+      run = run,
+      task = task,
       pane = pane and tostring(pane.id) or nil,
       state = state,
       text = (attention and attention.text) or "",

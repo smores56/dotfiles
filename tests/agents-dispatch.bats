@@ -96,7 +96,7 @@ FAKE
     assert_log "zellij --session $(hostname -s) action new-tab --name fix-the-flaky-test"
     assert_log "--child agents-worker"
     assert_log "action set-resurrect-command --pane-id 7 --cwd $repo/.worktrees/fix-the-flaky-test -- agents-worker"
-    run python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["run"]=="fix-the-flaky-test"' \
+    run python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["run"]=="fix-the-flaky-test" and d["pane"]=="7"' \
         "$XDG_STATE_HOME/agents/workers/$id.json"
     assert_success
 }
