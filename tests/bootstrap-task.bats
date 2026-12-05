@@ -205,8 +205,7 @@ setup_file() {
     use_home work-home
     run grep -qx '@~/.claude/work.md' "$h/.claude/CLAUDE.md"
     assert_success
-    for target in .claude/CLAUDE.md .claude/agents/Explore.md \
-        .config/ccstatusline/settings.json; do
+    for target in .claude/CLAUDE.md .config/ccstatusline/settings.json; do
         run links_into_repo "$h/$target"
         assert_success
     done
@@ -646,7 +645,7 @@ EOF
         "$h/.config/maki/lua/model_choice.lua"
     assert_success
     # The personal smortress, tailscale and agent wiring stays off this Mac.
-    for target in .ssh/config .ssh/smortress.conf .config/sops/sops.yaml \
+    for target in .ssh/config .ssh/smortress.conf \
         Library/LaunchAgents/dev.sammohr.tailscaled.plist \
         Library/LaunchAgents/dev.sammohr.ssh-agent.plist; do
         run test -e "$h/$target"
