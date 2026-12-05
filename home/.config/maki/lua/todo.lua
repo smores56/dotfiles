@@ -35,7 +35,9 @@ local function plan_path(session, task)
     return nil, err
   end
   -- A require()d module shares init.lua's plugin namespace, so keep our own
-  -- subdirectory rather than assuming data_dir is already ours.
+  -- subdirectory rather than assuming data_dir is already ours. Archived
+  -- sessions keep sessions/data/<id>/ until the session is deleted; the plan
+  -- is part of that history and is not pruned separately.
   local dir = maki.fs.joinpath(base, "todo")
   local ok, mkdir_err = maki.fs.mkdir(dir, { parents = true })
   if not ok then
@@ -48,6 +50,18 @@ local function lock_for(session, task)
   local key = session .. "\0" .. task
   locks[key] = locks[key] or maki.async.semaphore(1)
   return locks[key]
+end
+
+local quarantine_seq = 0
+local function quarantine(path, kind)
+  quarantine_seq = quarantine_seq + 1
+  local backup = string.format("%s.%s-%d-%d", path, kind, os.time(), quarantine_seq)
+  local moved, move_err = maki.fs.rename(path, backup)
+  if not moved then
+    return nil, move_err
+  end
+  maki.log.warn("todo: " .. kind .. " plan moved to " .. backup)
+  return true, nil
 end
 
 local function state_for(session, task)
@@ -66,20 +80,23 @@ local function state_for(session, task)
     local missing = read_err:match("[Nn]o such file")
       or read_err:match("[Nn]ot found")
       or read_err:match("ENOENT")
-    if not missing then
-      return nil, "could not read the plan: " .. tostring(read_err)
+    if missing then
+      text = nil
+    else
+      local quarantined, quarantine_err = quarantine(path, "unreadable")
+      if not quarantined then
+        return nil, "could not read or quarantine the plan: " .. tostring(quarantine_err)
+      end
+      text = nil
     end
-    text = nil
   end
 
   local loaded, corrupt = Planner.load(text, maki.json.decode)
   if corrupt then
-    local backup = path .. ".corrupt-" .. os.time()
-    local moved, move_err = maki.fs.rename(path, backup)
-    if not moved then
-      return nil, "corrupt plan and could not back it up: " .. tostring(move_err)
+    local quarantined, quarantine_err = quarantine(path, "corrupt")
+    if not quarantined then
+      return nil, "corrupt plan and could not quarantine it: " .. tostring(quarantine_err)
     end
-    maki.log.warn("todo: corrupt plan moved to " .. backup)
     loaded = Planner.new()
   end
 
