@@ -200,6 +200,12 @@ sops -d secrets/dotfiles.json >/dev/null && echo admin-ok
 sops -d secrets/dotfiles.json >/dev/null && echo yubikey-ok   # touch the one key
 ```
 
+The token's OTP application is off, so a stray touch types nothing: `sudo`, sops
+and passkeys all use FIDO2, and the OTP interface is only a USB keyboard. That
+state lives in the token, so `scripts/check-yubikey-interfaces.sh` is what makes
+drift loud; its header carries the container recipe the host needs, since there
+is no ykman or pcscd.
+
 A few things are set once per host, outside the repository:
 
 - every Linux host: `sudo tailscale up`, with MagicDNS and HTTPS certificates on
