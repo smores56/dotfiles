@@ -54,6 +54,9 @@ root = "work"
 
 [dotfile_groups.work.entries]
 "~/.config/git/machine.inc" = { mode = "template" }
+# The work connectors' allowlist and the Slack send deny; Claude's own approvals
+# in these arrays are replaced on every apply.
+"~/.claude/settings.json/work" = { source = ".claude-merge/settings.json", merge = true }
 
 # Machines with a display. Every file is for one OS, so the tree is deployed entry
 # by entry instead of walked.

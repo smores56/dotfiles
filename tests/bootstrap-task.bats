@@ -566,6 +566,32 @@ EOF
     assert_output --partial ":$h/.docker/bin"
 }
 
+@test "Claude's settings merge the shared keys everywhere and the connector rules only at work" {
+    settings_key() {
+        python3 -c 'import json,sys
+d=json.load(open(sys.argv[1]))
+for k in sys.argv[2].split("."): d=d[k]
+print(json.dumps(d))' "$h/.claude/settings.json" "$1"
+    }
+    use_home work-home
+    run settings_key permissions.deny
+    assert_output --partial '"mcp__claude_ai_Slack__slack_send_message"'
+    run settings_key attribution.commit
+    assert_output '""'
+    run settings_key env.CLAUDE_CODE_SUBAGENT_MODEL
+    assert_output '"sonnet"'
+    run test -e "$h/.claude-merge"
+    assert_failure
+    rm -rf "$h"
+    use_home base-home
+    run settings_key attribution.commit
+    assert_output '""'
+    run settings_key permissions
+    assert_failure
+    run settings_key theme
+    assert_output '"dark"'
+}
+
 # launchd starts at `/` and ssh starts the ProxyCommand outside any checkout, so
 # neither can run a mise shim: the bootstrap writes wrappers next to them.
 @test "the tailscaled agent launches the bootstrap's wrapper" {
