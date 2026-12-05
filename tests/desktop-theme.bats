@@ -239,6 +239,9 @@ EOF
     run grep -qx '            hour-format: 24h' "$cfg"
     assert_success
     [ -f "$home/.config/glance/glance.yml" ]
+    # The container mounts this directory; a symlink into the checkout would
+    # dangle inside it.
+    [ ! -L "$home/.config/glance/glance.yml" ]
     [ -f "$home/.config/containers/systemd/glance.container" ]
 }
 
