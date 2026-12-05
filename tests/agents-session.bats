@@ -100,6 +100,15 @@ PY
     refute_log 'maki'
 }
 
+@test "a bare pane id in the presence record still focuses" {
+    presence D8ji69XbVZJDpber7Mt5G1 25 smorespro
+    panes 25
+    run "$launcher" D8ji69XbVZJDpber7Mt5G1
+    assert_success
+    assert_log 'zellij --session smorespro action focus-pane-id terminal_25'
+    refute_log 'maki'
+}
+
 @test "a presence record whose pane is gone resumes the stored id" {
     presence D8ji69XbVZJDpber7Mt5G1 terminal_25 smorespro
     stored D8ji69XbVZJDpber7Mt5G1 "$BATS_TEST_TMPDIR/repo"

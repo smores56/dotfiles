@@ -56,6 +56,12 @@ def listed(session, what):
         return []
 
 
+def terminal_pane(value):
+    """`terminal_<n>` for either spelling: presence stores the bare id."""
+    value = str(value)
+    return value if value.startswith("terminal_") else "terminal_" + value
+
+
 def pane_id(pane):
     return ("plugin_" if pane.get("is_plugin") else "terminal_") + str(pane["id"])
 
@@ -93,8 +99,9 @@ def main():
 
     session = args.session or host_session()
     recorded = recorded_pane()
-    if recorded and any(live(pane) and pane_id(pane) == recorded for pane in listed(session, "panes")):
-        return 0 if action(session, "focus-pane-id", recorded).returncode == 0 else 1
+    want = terminal_pane(recorded) if recorded else None
+    if want and any(live(pane) and pane_id(pane) == want for pane in listed(session, "panes")):
+        return 0 if action(session, "focus-pane-id", want).returncode == 0 else 1
 
     opened = action(session, "new-tab", "--name", TAB, "--", str(ORCHESTRATOR))
     if opened.returncode != 0:

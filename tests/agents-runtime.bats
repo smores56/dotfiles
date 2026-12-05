@@ -162,7 +162,7 @@ JSON
 
 @test "the tab helper prefers the presence record over the recorded pane file" {
     fake_zellij
-    orchestrator_records smorespro terminal_25
+    orchestrator_records smorespro 25
     mkdir -p "$XDG_STATE_HOME/agents-mcp"
     printf 'terminal_99\n' >"$XDG_STATE_HOME/agents-mcp/orchestrator.pane"
     cat >"$FAKE_DIR/panes.json" <<'JSON'

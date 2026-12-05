@@ -115,10 +115,10 @@ end
 -- queues. Only the process that owns a session's event loop can deliver into
 -- it, so a session that is not watched here is unreachable from anywhere else.
 maki.defer_fn(function()
-  -- current() is nil while the config loads: no session is owned yet, so there
-  -- is nothing to advertise or drain. /reload lands here again, and the load it
-  -- replaced took its own autocmds and tasks with it.
-  if not maki.session.current() then return end
+  -- Never call current()/live() here: both are UI round-trips and block while
+  -- the TUI is still starting, which froze every maki at launch. The modules
+  -- sleep before their first read, so they can start immediately; /reload lands
+  -- here again and the load it replaced took its own tasks with it.
   local pok, presence = pcall(require, "presence")
   if not pok then
     maki.log.warn("presence: load: " .. tostring(presence))

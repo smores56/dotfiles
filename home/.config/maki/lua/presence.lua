@@ -195,9 +195,11 @@ function M.setup(opts)
     end,
   })
 
-  -- The first write is not waited for: the panel should be able to see this
-  -- session without the heartbeat's 30s lag.
+  -- live() is a UI round-trip, so the first read waits for the TUI to start:
+  -- reading it from a deferred 0 froze the whole launch. After that the
+  -- heartbeat keeps the record fresh.
   maki.async.spawn(function()
+    maki.async.sleep(1000)
     while true do
       refresh()
       maki.async.sleep(HEARTBEAT_MS)
