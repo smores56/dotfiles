@@ -8,6 +8,49 @@ set -eu
 [ "$(uname -s)" = Linux ] || exit 0
 command -v flatpak >/dev/null 2>&1 || exit 0
 
+# Thunderbird is Gecko: the GTK files below never reach its chrome, and its
+# Dark theme is Mozilla grey. The palette is the dotfiles' userChrome.css plus a
+# local start page; each profile gets a symlink so an edit is one `d` away, and
+# user.js carries the start page because its URL needs the absolute home path.
+# The mount lets the sandbox follow the link into ~/.config. Thunderbird only
+# creates its profile on first launch, so the post-dotfiles hook reruns this
+# mode: a bootstrap before that launch adds the mount and stops.
+wire_thunderbird() {
+    tb_dir=$HOME/.var/app/org.mozilla.thunderbird_esr/.thunderbird
+    flatpak override --user --filesystem=xdg-config/thunderbird:ro \
+        org.mozilla.thunderbird_esr
+    [ -f "$tb_dir/profiles.ini" ] || return 0
+    sed -n 's/^Path=//p' "$tb_dir/profiles.ini" | while IFS= read -r profile; do
+        [ -n "$profile" ] || continue
+        mkdir -p "$tb_dir/$profile/chrome"
+        link=$tb_dir/$profile/chrome/userChrome.css
+        if [ -L "$link" ] || [ ! -e "$link" ]; then
+            ln -sfn "$HOME/.config/thunderbird/userChrome.css" "$link"
+        else
+            printf 'thunderbird: leaving %s alone; it is not a dotfiles symlink\n' \
+                "$link" >&2
+        fi
+        # Append once instead of rewriting: user.js is where hand-written prefs
+        # live, and Thunderbird reads it on every start.
+        user_js=$tb_dir/$profile/user.js
+        if ! grep -qF '// dotfiles: Thunderbird theme' "$user_js" 2>/dev/null; then
+            {
+                printf '\n// dotfiles: Thunderbird theme; leave this block in place.\n'
+                printf '%s\n' 'user_pref("toolkit.legacyUserProfileCustomizations.stylesheets", true);'
+                printf '%s\n' 'user_pref("mailnews.start_page.enabled", true);'
+                printf 'user_pref("mailnews.start_page.url", "file://%s/.config/thunderbird/home.html");\n' \
+                    "$HOME"
+            } >>"$user_js"
+        fi
+    done
+}
+
+case ${1:-} in
+    --thunderbird) wire_thunderbird; exit 0 ;;
+    '') ;;
+    *) printf 'usage: %s [--thunderbird]\n' "$0" >&2; exit 2 ;;
+esac
+
 # Every flatpak reads the GTK CSS and the icon pack at its own XDG paths, so
 # mount the host directories there instead of copying them in.
 flatpak override --user --filesystem=xdg-config/gtk-3.0:ro
@@ -93,6 +136,7 @@ fi
 
 # GTK3 ignores color-scheme. adw-gtk3-dark is its dark base and the extension
 # that provides it is a declared package, so sandboxed GTK3 apps find it too.
+wire_thunderbird
 if command -v gsettings >/dev/null 2>&1; then
     gsettings set org.gnome.desktop.interface gtk-theme adw-gtk3-dark || true
     if [ -f "$icon_dir/rose-pine-moon-icons/index.theme" ]; then

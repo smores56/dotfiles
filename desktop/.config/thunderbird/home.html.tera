@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="color-scheme" content="dark">
+<title>Thunderbird</title>
+<style>
+  /* Rosé Pine Moon, rendered from the palette in global/mise.desktop.toml.
+     This replaces the remote start page so the reading pane is calm, offline
+     and in the same colours as the rest of the desktop. */
+  :root {
+    color-scheme: dark;
+    --base: rgb({{ vars.rp_base }});
+    --surface: rgb({{ vars.rp_surface }});
+    --overlay: rgb({{ vars.rp_overlay }});
+    --muted: rgb({{ vars.rp_muted }});
+    --subtle: rgb({{ vars.rp_subtle }});
+    --text: rgb({{ vars.rp_text }});
+    --iris: rgb({{ vars.rp_iris }});
+  }
+
+  html,
+  body {
+    block-size: 100%;
+    margin: 0;
+  }
+
+  body {
+    display: grid;
+    place-items: center;
+    background:
+      radial-gradient(58rem 26rem at 50% -12%, rgba({{ vars.rp_iris }}, 0.14), transparent 70%),
+      var(--base);
+    color: var(--text);
+    font: 15px/1.55 "Adwaita Sans", Cantarell, system-ui, sans-serif;
+  }
+
+  main {
+    inline-size: min(30rem, 82vw);
+    padding: 2.25rem 2rem 2rem;
+    text-align: center;
+    background: color-mix(in srgb, var(--surface) 88%, transparent);
+    border: 1px solid var(--overlay);
+    border-radius: 16px;
+    box-shadow: 0 18px 50px -30px rgba(0, 0, 0, 0.9);
+  }
+
+  .eyebrow {
+    margin: 0;
+    color: var(--muted);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+  }
+
+  h1 {
+    margin: 0.6rem 0 0.15rem;
+    font-size: 26px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+  }
+
+  #today {
+    margin: 0;
+    color: var(--subtle);
+    font-size: 14px;
+  }
+
+  .hint {
+    margin: 1.6rem 0 0;
+    color: var(--subtle);
+    font-size: 14px;
+  }
+
+  .button {
+    display: inline-block;
+    margin-block-start: 1.4rem;
+    padding: 0.6rem 1.15rem;
+    border-radius: 9px;
+    background: var(--iris);
+    color: var(--base);
+    font-size: 14px;
+    font-weight: 600;
+    text-decoration: none;
+  }
+
+  .button:hover {
+    background: color-mix(in srgb, var(--iris) 85%, white);
+  }
+
+  .button:active {
+    background: color-mix(in srgb, var(--iris) 80%, var(--base));
+  }
+</style>
+</head>
+<body>
+<main>
+  <p class="eyebrow">Thunderbird</p>
+  <h1 id="greeting">Hello</h1>
+  <p id="today"></p>
+  <p class="hint">Pick a message from the list, or start a new one.</p>
+  <a class="button" href="mailto:">Write a message</a>
+</main>
+<script>
+  const now = new Date();
+  const hour = now.getHours();
+  document.querySelector("#greeting").textContent =
+    hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
+  document.querySelector("#today").textContent = now.toLocaleDateString(undefined, {
+    weekday: "long",
+    month: "long",
+    day: "numeric",
+  });
+</script>
+</body>
+</html>

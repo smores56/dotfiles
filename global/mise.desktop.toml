@@ -58,11 +58,16 @@ run = '''if [ "$(uname -s)" = Linux ] && command -v flatpak >/dev/null 2>&1; the
 fi'''
 
 [bootstrap.hooks.post-dotfiles]
-description = "refresh the font cache"
+description = "refresh the font cache and wire Thunderbird's profile"
 run = '''if [ "$(uname -s)" = Linux ] && [ -d "$HOME/.local/share/fonts" ] \
         && command -v fc-cache >/dev/null 2>&1; then
     fc-cache -f >/dev/null 2>&1 || true
-fi'''
+fi
+# Thunderbird creates its flatpak profile on first launch, which a bootstrap can
+# precede. The post-packages run above already added the sandbox mount, so a `d`
+# afterwards only has to link the profile it just created.
+checkout="{{ mise_config_dir | canonicalize | dirname }}"
+sh "$checkout/scripts/install-desktop-theme.sh" --thunderbird'''
 
 # Two host hand-offs after packages: the desktop's flatpak wiring (theme mounts
 # and gsettings, in scripts/install-desktop-theme.sh) and the Waterfox speech

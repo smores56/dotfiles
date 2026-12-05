@@ -55,6 +55,20 @@ setup_file() {
     assert_success
 }
 
+@test "Thunderbird chrome is rendered from the palette" {
+    css=$home/.config/thunderbird/userChrome.css
+    [ -f "$css" ]
+    run grep -qx -- '  --rp-base: rgb(35,33,54);' "$css"
+    assert_success
+    run grep -qx -- '  --layout-background-0: var(--rp-base);' "$css"
+    assert_success
+    run grep -q 'rgba(196,167,231, 0.14)' "$home/.config/thunderbird/home.html"
+    assert_success
+    # An unrendered template would still be a readable stylesheet.
+    run grep -q '{{' "$css"
+    assert_failure
+}
+
 @test "kdeglobals selects the Moon scheme and icons" {
     [ -f "$home/.config/kdeglobals" ]
     run grep -q '^ColorScheme=RosePineMoon$' "$home/.config/kdeglobals"
@@ -107,6 +121,76 @@ run_theme() {
     run grep -qx 'flatpak override --user --filesystem=xdg-config/gtk-4.0:ro' "$FAKE_LOG"
     assert_success
     run grep -qx 'flatpak override --user --filesystem=xdg-data/icons:ro' "$FAKE_LOG"
+    assert_success
+}
+
+@test "the script links the theme into every Thunderbird profile" {
+    fakes
+    tb=$BATS_TEST_TMPDIR/home/.var/app/org.mozilla.thunderbird_esr/.thunderbird
+    mkdir -p "$tb"
+    printf '[Profile0]\nPath=abc.default-esr\n\n[Profile1]\nPath=def.default\n' >"$tb/profiles.ini"
+    run_theme
+    assert_success
+    run grep -qx 'flatpak override --user --filesystem=xdg-config/thunderbird:ro org.mozilla.thunderbird_esr' "$FAKE_LOG"
+    assert_success
+    for profile in abc.default-esr def.default; do
+        [ -L "$tb/$profile/chrome/userChrome.css" ]
+        assert_equal "$(readlink "$tb/$profile/chrome/userChrome.css")" \
+            "$home/.config/thunderbird/userChrome.css"
+        run grep -qx 'user_pref("toolkit.legacyUserProfileCustomizations.stylesheets", true);' "$tb/$profile/user.js"
+        assert_success
+        run grep -qx 'user_pref("mailnews.start_page.enabled", true);' "$tb/$profile/user.js"
+        assert_success
+        run grep -qx "user_pref(\"mailnews.start_page.url\", \"file://$home/.config/thunderbird/home.html\");" "$tb/$profile/user.js"
+        assert_success
+    done
+}
+
+@test "the mount lands before Thunderbird has created a profile" {
+    fakes
+    run_theme
+    assert_success
+    run grep -qx 'flatpak override --user --filesystem=xdg-config/thunderbird:ro org.mozilla.thunderbird_esr' "$FAKE_LOG"
+    assert_success
+    [ ! -e "$home/.var/app/org.mozilla.thunderbird_esr/.thunderbird" ]
+}
+
+@test "the Thunderbird wiring leaves a hand-written user.js and chrome alone" {
+    fakes
+    tb=$BATS_TEST_TMPDIR/home/.var/app/org.mozilla.thunderbird_esr/.thunderbird
+    mkdir -p "$tb/abc.default-esr/chrome"
+    printf '[Profile0]\nPath=abc.default-esr\n' >"$tb/profiles.ini"
+    printf 'user_pref("mail.server.server1.hostname", "mail.example");\n' \
+        >"$tb/abc.default-esr/user.js"
+    printf '/* mine */\n' >"$tb/abc.default-esr/chrome/userChrome.css"
+    run_theme
+    assert_success
+    run grep -qx 'user_pref("mail.server.server1.hostname", "mail.example");' "$tb/abc.default-esr/user.js"
+    assert_success
+    run grep -qx 'user_pref("mailnews.start_page.enabled", true);' "$tb/abc.default-esr/user.js"
+    assert_success
+    run grep -qx '/\* mine \*/' "$tb/abc.default-esr/chrome/userChrome.css"
+    assert_success
+    [ ! -L "$tb/abc.default-esr/chrome/userChrome.css" ]
+}
+
+@test "a second run does not duplicate the Thunderbird user.js block" {
+    fakes
+    tb=$BATS_TEST_TMPDIR/home/.var/app/org.mozilla.thunderbird_esr/.thunderbird
+    mkdir -p "$tb"
+    printf '[Profile0]\nPath=abc.default-esr\n' >"$tb/profiles.ini"
+    run_theme
+    assert_success
+    run_theme
+    assert_success
+    run grep -cx 'user_pref("mailnews.start_page.enabled", true);' "$tb/abc.default-esr/user.js"
+    assert_output 1
+    [ -L "$tb/abc.default-esr/chrome/userChrome.css" ]
+}
+
+@test "the post-dotfiles hook reruns the Thunderbird wiring" {
+    run grep -q 'sh "$checkout/scripts/install-desktop-theme.sh" --thunderbird' \
+        "$dotfiles_root/global/mise.desktop.toml"
     assert_success
 }
 
