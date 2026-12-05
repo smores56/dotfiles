@@ -557,6 +557,15 @@ EOF
     assert_failure
 }
 
+# Docker Desktop otherwise appends this to config.fish, which dirties the
+# checkout so the hourly fetch stops fast-forwarding it.
+@test "work shells find Docker Desktop's user-mode CLI" {
+    use_home work-home
+    mkdir -p "$h/.docker/bin"
+    run in_h sh -c '. "$HOME/.config/shell/env.sh"; printf %s "$PATH"'
+    assert_output --partial ":$h/.docker/bin"
+}
+
 # launchd starts at `/` and ssh starts the ProxyCommand outside any checkout, so
 # neither can run a mise shim: the bootstrap writes wrappers next to them.
 @test "the tailscaled agent launches the bootstrap's wrapper" {

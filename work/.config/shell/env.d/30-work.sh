@@ -24,4 +24,10 @@ case ":$PATH:" in
     *:/opt/homebrew/bin:*) ;;
     *) [ -d /opt/homebrew/bin ] && PATH=$PATH:/opt/homebrew/bin:/opt/homebrew/sbin ;;
 esac
+# Docker Desktop's user-mode CLI links, which it would otherwise append to
+# config.fish inside the checkout.
+case ":$PATH:" in
+    *:"$HOME/.docker/bin":*) ;;
+    *) [ -d "$HOME/.docker/bin" ] && PATH=$PATH:$HOME/.docker/bin ;;
+esac
 export PATH
