@@ -22,9 +22,11 @@ load ../helpers
 }
 
 # A more local file's list replaces the others, so an environment that set one
-# would silently take over the machine's own.
+# would silently take over the machine's own. That own file is the gitignored
+# config.local.toml detect-envs writes into the checkout, which the ~/.config/mise
+# link exposes; git grep keeps it out and still covers every tracked file.
 @test "only the machine's own file selects dotfile groups" {
-    run grep -nE '^[[:space:]]*dotfile_groups[[:space:]]*=' "$dotfiles_root"/global/*.toml "$dotfiles_root"/global/conf.d/*.toml
+    run git -C "$dotfiles_root" grep -nE '^[[:space:]]*dotfile_groups[[:space:]]*=' -- global
     assert_failure
 }
 
