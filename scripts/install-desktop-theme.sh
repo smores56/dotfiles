@@ -1,8 +1,8 @@
 #!/bin/sh
 # The non-dotfile half of the Rosé Pine Moon desktop. A sandbox cannot read the
 # host's theme files, so flatpak needs overrides for the rendered CSS, the KDE
-# scheme and the icon pack; GTK3 has no color-scheme, so gsettings picks its
-# dark base. Runs after packages from mise.desktop.toml and is idempotent.
+# scheme and the icons; GTK3 has no color-scheme, so gsettings picks its dark
+# base. Runs after packages from mise.desktop.toml and is idempotent.
 set -eu
 
 [ "$(uname -s)" = Linux ] || exit 0
@@ -53,8 +53,34 @@ if flatpak info org.gnome.NautilusPreviewer >/dev/null 2>&1; then
         org.gnome.NautilusPreviewer
 fi
 
+# The icon pack is a 33 MB release tarball (189 MB extracted) and its sha256 is
+# pinned; a stamp in the state dir keeps a bootstrap from refetching it. The
+# macOS packaging leaves AppleDouble files, which are junk to an icon theme.
+icon_url=https://github.com/rose-pine/gtk/releases/download/v2.2.0/rose-pine-moon-icons.tar.gz
+icon_sha=2953cecf761814cb429921f09832f32f38d80f5ee40acfd7bca5422979b44d40
+icon_dir=$HOME/.local/share/icons
+icon_stamp=${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles/icons.sha256
+if [ "$(cat "$icon_stamp" 2>/dev/null)" != "$icon_sha" ] \
+        || [ ! -f "$icon_dir/rose-pine-moon-icons/index.theme" ]; then
+    tmp=$(mktemp -d)
+    if command -v curl >/dev/null 2>&1 \
+            && curl -fsSL "$icon_url" -o "$tmp/icons.tar.gz" 2>/dev/null \
+            && printf '%s  %s\n' "$icon_sha" "$tmp/icons.tar.gz" | sha256sum -c - >/dev/null 2>&1; then
+        mkdir -p "$icon_dir"
+        rm -rf "$icon_dir/rose-pine-moon-icons"
+        tar --warning=no-unknown-keyword -xzf "$tmp/icons.tar.gz" \
+            -C "$icon_dir" --strip-components=1 --exclude='*/._*' --exclude='._*'
+        mkdir -p "${icon_stamp%/*}"
+        printf '%s\n' "$icon_sha" >"$icon_stamp"
+    else
+        printf '%s\n' "the Rosé Pine icon pack is unavailable; GTK icons stay Adwaita" >&2
+    fi
+    rm -rf "$tmp"
+fi
+
 # GTK3 ignores color-scheme. adw-gtk3-dark is its dark base, and flatpak pulls
 # the matching org.gtk.Gtk3theme extension for sandboxed apps.
 if command -v gsettings >/dev/null 2>&1; then
     gsettings set org.gnome.desktop.interface gtk-theme adw-gtk3-dark
+    gsettings set org.gnome.desktop.interface icon-theme rose-pine-moon-icons
 fi

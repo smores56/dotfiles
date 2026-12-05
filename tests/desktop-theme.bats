@@ -206,3 +206,48 @@ run_theme() {
     run grep -c '=Space$' "$rc"
     assert_output 0
 }
+
+icon_fixture() {
+    src=$BATS_TEST_TMPDIR/icons-src
+    mkdir -p "$src/icons/rose-pine-moon-icons"
+    printf '[Icon Theme]\nName=rose-pine-moon-icons\n' >"$src/icons/rose-pine-moon-icons/index.theme"
+    printf 'junk\n' >"$src/icons/rose-pine-moon-icons/._junk"
+    printf 'junk\n' >"$src/icons/._topjunk"
+    tar -czf "$BATS_TEST_TMPDIR/icons.tar.gz" -C "$src" icons
+    FAKE_ICONS=$BATS_TEST_TMPDIR/icons.tar.gz
+    export FAKE_ICONS
+    printf '#!/bin/sh\nprintf "curl\\n" >>"$FAKE_LOG"\nout=\nwhile [ $# -gt 0 ]; do case $1 in -o) out=$2; shift 2 ;; *) shift ;; esac; done\ncp "$FAKE_ICONS" "$out"\n' >"$fake/curl"
+    printf '#!/bin/sh\nprintf "sha256sum\\n" >>"$FAKE_LOG"\ncat >/dev/null\nexit 0\n' >"$fake/sha256sum"
+    chmod +x "$fake/curl" "$fake/sha256sum"
+}
+
+@test "the script installs the pinned icon pack once" {
+    fakes
+    icon_fixture
+    run_theme
+    assert_success
+    [ -f "$home/.local/share/icons/rose-pine-moon-icons/index.theme" ]
+    [ ! -e "$home/.local/share/icons/rose-pine-moon-icons/._junk" ]
+    [ ! -e "$home/.local/share/icons/._topjunk" ]
+    run grep -qx 'gsettings set org.gnome.desktop.interface icon-theme rose-pine-moon-icons' "$FAKE_LOG"
+    assert_success
+    run grep -c '^curl$' "$FAKE_LOG"
+    assert_output 1
+
+    run_theme
+    assert_success
+    run grep -c '^curl$' "$FAKE_LOG"
+    assert_output 1
+}
+
+@test "a failed download warns and leaves no icon directory" {
+    fakes
+    icon_fixture
+    printf '#!/bin/sh\nexit 22\n' >"$fake/curl"
+    chmod +x "$fake/curl"
+    run_theme
+    assert_success
+    [ ! -e "$home/.local/share/icons/rose-pine-moon-icons" ]
+    run grep -qx 'gsettings set org.gnome.desktop.interface icon-theme rose-pine-moon-icons' "$FAKE_LOG"
+    assert_success
+}
