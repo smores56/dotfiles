@@ -18,10 +18,14 @@ local function eq(got, want)
     end
 end
 
+-- The message documents the spec writes and reads back: one flat object.
 local function decode(raw)
-    local text = raw:match('^{"text":"(.*)"}$')
+    local op = raw:match('^{"op":"([a-z]+)"')
+    if not op then error("bad json") end
+    if op == "focus" then return { op = "focus" } end
+    local text = raw:match('^{"op":"prompt","text":"(.*)"}$')
     if not text then error("bad json") end
-    return { text = text }
+    return { op = "prompt", text = text }
 end
 
 local function memory(files)
@@ -36,6 +40,7 @@ local function memory(files)
         return true
     end
     function fs.dir(path)
+        if not fs.dirs[path] then return nil, "dir: path does not exist: " .. path end
         local out = {}
         local prefix = path:gsub("/+$", "") .. "/"
         for name in pairs(fs.files) do
@@ -54,60 +59,146 @@ test("messages are ordered numerically", function()
     eq(table.concat(names, ","), "1.json,2.json,10.json")
 end)
 
-test("drain delivers oldest first and acknowledges by rename", function()
+test("a session's queue sits under the state root", function()
+    eq(inbox.dir("/state/agents", "abc"), "/state/agents/queue/abc/inbox")
+end)
+
+test("drain delivers oldest first as decoded messages", function()
     local fs = memory()
-    fs.files["/w/inbox/2.json"] = '{"text":"second"}'
-    fs.files["/w/inbox/1.json"] = '{"text":"first"}'
+    fs.dirs["/q/abc/inbox"] = true
+    fs.files["/q/abc/inbox/2.json"] = '{"op":"prompt","text":"second"}'
+    fs.files["/q/abc/inbox/1.json"] = '{"op":"prompt","text":"first"}'
     local got = {}
     local n, err = inbox.drain({
-        dir = "/w/inbox",
+        dir = "/q/abc/inbox",
         io = fs,
         decode = decode,
-        deliver = function(text) got[#got + 1] = text; return "started" end,
+        deliver = function(msg)
+            got[#got + 1] = msg.op .. ":" .. msg.text
+            return "started"
+        end,
     })
     eq(err, nil)
     eq(n, 2)
-    eq(table.concat(got, ","), "first,second")
-    eq(fs.files["/w/inbox/1.json"], nil)
-    eq(fs.files["/w/delivered/1.json"], '{"text":"first"}')
-    eq(fs.files["/w/delivered/2.json"], '{"text":"second"}')
+    eq(table.concat(got, ","), "prompt:first,prompt:second")
+    eq(fs.files["/q/abc/inbox/1.json"], nil)
+    eq(fs.files["/q/abc/delivered/1.json"], '{"op":"prompt","text":"first"}')
+    eq(fs.files["/q/abc/delivered/2.json"], '{"op":"prompt","text":"second"}')
 end)
 
-test("a failed delivery leaves the message for the next tick", function()
+test("a bare text is a prompt", function()
     local fs = memory()
-    fs.files["/w/inbox/1.json"] = '{"text":"hello"}'
+    fs.dirs["/q/abc/inbox"] = true
+    fs.files["/q/abc/inbox/1.json"] = '{"text":"hello"}'
+    local got
     local n, err = inbox.drain({
-        dir = "/w/inbox",
+        dir = "/q/abc/inbox",
+        io = fs,
+        decode = function() return { text = "hello" } end,
+        deliver = function(msg) got = msg; return true end,
+    })
+    eq(err, nil)
+    eq(n, 1)
+    eq(got.op, "prompt")
+    eq(got.text, "hello")
+end)
+
+test("a focus message carries no text", function()
+    local fs = memory()
+    fs.dirs["/q/abc/inbox"] = true
+    fs.files["/q/abc/inbox/1.json"] = '{"op":"focus"}'
+    local got
+    local n = inbox.drain({
+        dir = "/q/abc/inbox",
         io = fs,
         decode = decode,
-        deliver = function() return nil, "not live" end,
+        deliver = function(msg) got = msg; return true end,
     })
-    eq(n, 0)
-    eq(err, "not live")
-    eq(fs.files["/w/inbox/1.json"], '{"text":"hello"}')
-    eq(fs.files["/w/delivered/1.json"], nil)
+    eq(n, 1)
+    eq(got.op, "focus")
+    eq(got.text, nil)
+    eq(fs.files["/q/abc/delivered/1.json"], '{"op":"focus"}')
 end)
 
-test("an unreadable message is moved aside, not retried forever", function()
+test("a missing queue is empty, not an error", function()
     local fs = memory()
-    fs.files["/w/inbox/1.json"] = "not json"
     local n, err = inbox.drain({
-        dir = "/w/inbox",
+        dir = "/q/abc/inbox",
+        io = fs,
+        decode = decode,
+        deliver = function() error("nothing to deliver") end,
+    })
+    eq(n, 0)
+    eq(err, nil)
+end)
+
+test("an unknown op is moved aside, not retried forever", function()
+    local fs = memory()
+    fs.dirs["/q/abc/inbox"] = true
+    fs.files["/q/abc/inbox/1.json"] = '{"op":"reboot"}'
+    local n, err = inbox.drain({
+        dir = "/q/abc/inbox",
         io = fs,
         decode = decode,
         deliver = function() return "started" end,
     })
     eq(n, 0)
     eq(err, "unreadable message 1.json")
-    eq(fs.files["/w/inbox/1.json"], nil)
-    eq(fs.files["/w/bad/1.json"], "not json")
+    eq(fs.files["/q/abc/bad/1.json"], '{"op":"reboot"}')
+end)
+
+test("a prompt with no text is moved aside", function()
+    local fs = memory()
+    fs.dirs["/q/abc/inbox"] = true
+    fs.files["/q/abc/inbox/1.json"] = '{"op":"prompt"}'
+    local n, err = inbox.drain({
+        dir = "/q/abc/inbox",
+        io = fs,
+        decode = decode,
+        deliver = function() return "started" end,
+    })
+    eq(n, 0)
+    eq(err, "unreadable message 1.json")
+    eq(fs.files["/q/abc/bad/1.json"], '{"op":"prompt"}')
+end)
+
+test("a failed delivery leaves the message for the next tick", function()
+    local fs = memory()
+    fs.dirs["/q/abc/inbox"] = true
+    fs.files["/q/abc/inbox/1.json"] = '{"op":"prompt","text":"hello"}'
+    local n, err = inbox.drain({
+        dir = "/q/abc/inbox",
+        io = fs,
+        decode = decode,
+        deliver = function() return nil, "not live" end,
+    })
+    eq(n, 0)
+    eq(err, "not live")
+    eq(fs.files["/q/abc/inbox/1.json"], '{"op":"prompt","text":"hello"}')
+    eq(fs.files["/q/abc/delivered/1.json"], nil)
+end)
+
+test("an unreadable message is moved aside, not retried forever", function()
+    local fs = memory()
+    fs.dirs["/q/abc/inbox"] = true
+    fs.files["/q/abc/inbox/1.json"] = "not json"
+    local n, err = inbox.drain({
+        dir = "/q/abc/inbox",
+        io = fs,
+        decode = decode,
+        deliver = function() return "started" end,
+    })
+    eq(n, 0)
+    eq(err, "unreadable message 1.json")
+    eq(fs.files["/q/abc/inbox/1.json"], nil)
+    eq(fs.files["/q/abc/bad/1.json"], "not json")
 end)
 
 test("every control character is escaped", function()
     eq(inbox.escape("a\b\1z\"q"), "a\\b\\u0001z\\\"q")
 end)
 
-test("enqueue writes atomically and escapes the text", function()
+test("enqueue writes a prompt atomically and escapes the text", function()
     local fs = memory()
     local path = inbox.enqueue({
         id = "abc",
@@ -116,9 +207,30 @@ test("enqueue writes atomically and escapes the text", function()
         root = "/root",
         io = fs,
     })
-    eq(path, "/root/abc/inbox/7.json")
-    eq(fs.files["/root/abc/inbox/7.json"], '{"text":"say \\"hi\\"\\nnow"}')
-    eq(fs.files["/root/abc/inbox/7.json.tmp"], nil)
+    eq(path, "/root/queue/abc/inbox/7.json")
+    eq(fs.dirs["/root/queue/abc/inbox"], true)
+    eq(fs.files["/root/queue/abc/inbox/7.json"], '{"op":"prompt","text":"say \\"hi\\"\\nnow"}')
+end)
+
+test("enqueue writes a focus op with no text", function()
+    local fs = memory()
+    local path = inbox.enqueue({ id = "abc", op = "focus", now = 8, root = "/root", io = fs })
+    eq(path, "/root/queue/abc/inbox/8.json")
+    eq(fs.files["/root/queue/abc/inbox/8.json"], '{"op":"focus"}')
+end)
+
+test("enqueue refuses a prompt with no text", function()
+    local fs = memory()
+    local path, err = inbox.enqueue({ id = "abc", root = "/root", io = fs })
+    eq(path, nil)
+    eq(err, "a prompt needs text")
+end)
+
+test("enqueue refuses an op the drainer would call poison", function()
+    local fs = memory()
+    local path, err = inbox.enqueue({ id = "abc", op = "reboot", root = "/root", io = fs })
+    eq(path, nil)
+    eq(err, "unknown inbox op: reboot")
 end)
 
 print(string.format("%d passed, %d failed", passed, failed))

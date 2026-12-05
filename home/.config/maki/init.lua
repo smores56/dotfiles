@@ -120,24 +120,29 @@ if orchestrator_session and orchestrator_session ~= "" then
   end
 end
 
--- A worker session drains the messages its dispatcher queues. Only the process
--- that owns the session's event loop can deliver into it.
-local worker_session = maki.uv.os_getenv("MAKI_WORKER_SESSION")
-if worker_session and worker_session ~= "" and worker_session ~= orchestrator_session then
-  -- current() is nil while the config loads, so claim the inbox only once this
-  -- process is known to own the session it names. A nested maki inherits the
-  -- variable and must not start a second drainer on the same inbox.
-  maki.defer_fn(function()
-    if maki.session.current() ~= worker_session then return end
-    local ok, inbox = pcall(require, "inbox")
-    if not ok then
-      maki.log.warn("inbox: load: " .. tostring(inbox))
-    else
-      local sok, serr = pcall(inbox.setup, { id = worker_session })
-      if not sok then maki.log.warn("inbox: setup: " .. tostring(serr)) end
-    end
-  end, 0)
-end
+-- Every interactive maki advertises the sessions it runs and drains their
+-- queues. Only the process that owns a session's event loop can deliver into
+-- it, so a session that is not watched here is unreachable from anywhere else.
+maki.defer_fn(function()
+  -- current() is nil while the config loads: no session is owned yet, so there
+  -- is nothing to advertise or drain. /reload lands here again, and the load it
+  -- replaced took its own autocmds and tasks with it.
+  if not maki.session.current() then return end
+  local pok, presence = pcall(require, "presence")
+  if not pok then
+    maki.log.warn("presence: load: " .. tostring(presence))
+  else
+    local ok, err = pcall(presence.setup, {})
+    if not ok then maki.log.warn("presence: setup: " .. tostring(err)) end
+  end
+  local iok, inbox = pcall(require, "inbox")
+  if not iok then
+    maki.log.warn("inbox: load: " .. tostring(inbox))
+  else
+    local ok, err = pcall(inbox.watch, {})
+    if not ok then maki.log.warn("inbox: watch: " .. tostring(err)) end
+  end
+end, 0)
 
 -- Reset this session's history once it passes half the context window instead
 -- of waiting for agent.compaction_buffer's default backstop at 80%.

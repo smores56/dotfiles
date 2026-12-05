@@ -1,15 +1,20 @@
--- Delivery for a worker session. The orchestrator's send_message tool writes
--- one JSON file per message; the worker drains them into its own conversation
--- and renames each into delivered/, which is the acknowledgement. The rename
--- is the only record: there is no receipt document to disagree with it.
+-- Delivery into a live session, from the process that does not own it.
+-- maki.session.prompt round-trips to the event loop that owns the session, so
+-- it cannot cross processes: a message waits on disk under the session id and
+-- the process running that session drains it.
 --
--- maki.session.prompt round-trips to the event loop that owns the live session,
--- so it cannot cross processes. That is why this file exists at all.
+-- The queue belongs to the id: <state>/agents/queue/<id>/inbox, one JSON
+-- message per file. The rename into delivered/ is the acknowledgement, so a
+-- crash between delivering and renaming replays the message (at-least-once)
+-- rather than losing it.
 
 local M = {}
 
 local SLEEP_MS = 2000
 local seq = 0
+
+-- A message is one of these; anything else would be retried forever.
+local OPS = { prompt = true, focus = true }
 
 -- Millisecond-ish ordering without a clock API; the counter keeps two messages
 -- in the same second distinct.
@@ -18,17 +23,23 @@ local function stamp()
   return os.time() * 1000 + (seq % 1000)
 end
 
-local function state_root()
+function M.root()
   local state = maki.uv.os_getenv("XDG_STATE_HOME")
     or (maki.uv.os_homedir() .. "/.local/state")
-  return state .. "/agents/workers"
+  return state .. "/agents"
+end
+
+function M.dir(root, id)
+  return root .. "/queue/" .. id .. "/inbox"
 end
 
 function M.io()
   return {
     dir = function(path) return maki.fs.dir(path) end,
     read = function(path) return maki.fs.read(path) end,
-    write = function(path, text) return maki.fs.write(path, text) end,
+    -- atomic_write is owner-only and never half-written, which is what a
+    -- message file has to be: a reader must not see it before it is whole.
+    write = function(path, text) return maki.fs.atomic_write(path, text) end,
     rename = function(from, to) return maki.fs.rename(from, to) end,
     mkdir = function(path) return maki.fs.mkdir(path, { parents = true }) end,
   }
@@ -43,25 +54,6 @@ function M.order(names)
     return a < b
   end)
   return names
-end
-
--- Queue one message. {id}, {text}, {now} (optional), {root} (optional), {io}.
-function M.enqueue(opts)
-  local text = assert(opts.text, "inbox.enqueue needs text")
-  assert(opts.id and opts.id ~= "", "inbox.enqueue needs an id")
-  local io = opts.io or M.io()
-  local base = opts.root or state_root()
-  local dir = base .. "/" .. opts.id .. "/inbox"
-  local ok, err = io.mkdir(dir)
-  if not ok then return nil, err end
-  local ts = opts.now or stamp()
-  local path = string.format("%s/%d.json", dir, ts)
-  local tmp = path .. ".tmp"
-  local wrote, werr = io.write(tmp, "{\"text\":\"" .. M.escape(text) .. "\"}")
-  if not wrote then return nil, werr end
-  local moved, merr = io.rename(tmp, path)
-  if not moved then return nil, merr end
-  return path
 end
 
 -- JSON string escaping for the one field we write. Every C0 control needs an
@@ -82,6 +74,45 @@ function M.escape(text)
   end))
 end
 
+-- Queue one message for {id}. {op} is "prompt" by default and needs {text};
+-- "focus" carries none. {now} (optional) and {root} (optional) pin the name
+-- and the tree, which is how the spec reads the file back.
+function M.enqueue(opts)
+  assert(opts.id and opts.id ~= "", "inbox.enqueue needs an id")
+  local op = opts.op or "prompt"
+  if not OPS[op] then return nil, "unknown inbox op: " .. tostring(op) end
+  local body
+  if op == "prompt" then
+    local text = opts.text
+    if type(text) ~= "string" or text == "" then
+      return nil, "a prompt needs text"
+    end
+    body = '{"op":"prompt","text":"' .. M.escape(text) .. '"}'
+  else
+    body = '{"op":"focus"}'
+  end
+  local io = opts.io or M.io()
+  local dir = M.dir(opts.root or M.root(), opts.id)
+  local ok, err = io.mkdir(dir)
+  if not ok then return nil, err end
+  local path = string.format("%s/%d.json", dir, opts.now or stamp())
+  local wrote, werr = io.write(path, body)
+  if not wrote then return nil, werr end
+  return path
+end
+
+-- A bare {text} means prompt: that is what the queue wrote before ops existed.
+-- Everything else is poison, and retrying it would wedge every later message.
+local function normalize(decoded)
+  if type(decoded) ~= "table" then return nil end
+  local op = decoded.op or "prompt"
+  if not OPS[op] then return nil end
+  if op == "focus" then return { op = "focus" } end
+  local text = decoded.text
+  if type(text) ~= "string" or text == "" then return nil end
+  return { op = "prompt", text = text }
+end
+
 -- Deliver everything currently queued, oldest first. Stops at the first
 -- failure so the next tick retries the same message rather than skipping it.
 function M.drain(opts)
@@ -91,7 +122,12 @@ function M.drain(opts)
   local decode = opts.decode or function(raw) return maki.json.decode(raw) end
 
   local entries, err = io.dir(dir)
-  if not entries then return 0, err end
+  if not entries then
+    -- Nothing has queued for this session, which is the normal case and not
+    -- worth a warning on every idle tick.
+    if not err or err:find("does not exist", 1, true) then return 0 end
+    return 0, err
+  end
   local names = {}
   for _, entry in ipairs(entries) do
     if entry[2] == "file" and entry[1]:match("%.json$") then
@@ -112,14 +148,14 @@ function M.drain(opts)
       io.rename(dir .. "/" .. name, bad .. "/" .. name)
       return done, "unreadable message " .. name
     end
-    local okd, msg = pcall(decode, raw)
-    local text = okd and type(msg) == "table" and msg.text or nil
-    if type(text) ~= "string" or text == "" then
+    local okd, decoded = pcall(decode, raw)
+    local msg = okd and normalize(decoded) or nil
+    if not msg then
       io.mkdir(bad)
       io.rename(dir .. "/" .. name, bad .. "/" .. name)
       return done, "unreadable message " .. name
     end
-    local ok, derr = deliver(text)
+    local ok, derr = deliver(msg)
     if not ok then return done, derr end
     io.mkdir(delivered)
     local moved, merr = io.rename(dir .. "/" .. name, delivered .. "/" .. name)
@@ -129,28 +165,37 @@ function M.drain(opts)
   return done
 end
 
--- Drain on every turn end and while idle, so a message reaches a sleeping
--- worker without one being woken to poll.
-function M.setup(opts)
-  local id = assert(opts.id, "inbox.setup needs an id")
-  local root = opts.root or state_root()
-  local dir = root .. "/" .. id .. "/inbox"
-  local io = opts.io or M.io()
+-- Every session this process runs: the host's own answer, because only the
+-- event loop that owns a session can deliver into it.
+local function live_ids()
+  local rows = maki.session.live()
+  local ids = {}
+  for _, row in ipairs(rows or {}) do ids[#ids + 1] = row.id end
+  return ids
+end
+
+-- Drain every owned session's queue on each turn end and while idle, so a
+-- message reaches a sleeping session without one being woken to poll.
+-- {ids} replaces the live() supplier; {root} pins the state tree.
+function M.watch(opts)
+  opts = opts or {}
+  local root = opts.root or M.root()
+  local ids = opts.ids or live_ids
   -- One drain at a time: prompt can yield, and the other tick must not read a
-  -- message this one has already delivered but not yet renamed.
+  -- message this one has delivered but not yet renamed.
   local draining = false
   local function tick()
     if draining then return end
     draining = true
     local ok, err = pcall(function()
-      local _, derr = M.drain({
-        dir = dir,
-        io = io,
-        deliver = function(text)
-          return maki.session.prompt(text, { session = id })
-        end,
-      })
-      if derr then maki.log.warn("inbox: " .. derr) end
+      for _, id in ipairs(ids() or {}) do
+        local function deliver(msg)
+          if msg.op == "focus" then return maki.session.focus(id) end
+          return maki.session.prompt(msg.text, { session = id })
+        end
+        local _, derr = M.drain({ dir = M.dir(root, id), deliver = deliver })
+        if derr then maki.log.warn("inbox: " .. id .. ": " .. derr) end
+      end
     end)
     draining = false
     if not ok then maki.log.warn("inbox: " .. tostring(err)) end
@@ -162,6 +207,15 @@ function M.setup(opts)
       tick()
     end
   end)
+end
+
+-- The single-id form, kept for callers that own exactly one session.
+function M.setup(opts)
+  local id = assert(opts.id, "inbox.setup needs an id")
+  return M.watch({
+    root = opts.root,
+    ids = function() return { id } end,
+  })
 end
 
 return M
