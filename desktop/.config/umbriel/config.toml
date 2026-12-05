@@ -141,7 +141,6 @@ lid_open = "umbriel msg output-enable eDP-1"
 
 # Applications. Same letters as macOS; Act is Mod.
 "Mod+T" = { action = "spawn zellij-terminal main", repeat = false }
-"Mod+A" = { action = "spawn zellij-terminal agents", repeat = false }
 "Mod+B" = "spawn flatpak run net.waterfox.waterfox"
 "Mod+O" = "spawn flatpak run org.kde.dolphin"
 

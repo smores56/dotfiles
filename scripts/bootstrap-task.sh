@@ -115,15 +115,6 @@ load_agents_mcp_linux() {
     systemctl --user daemon-reload >/dev/null 2>&1 || true
     ensure_user_unit agents-mcp.service \
         "could not start agents-mcp.service; maki's agents MCP will be unavailable"
-    ensure_user_unit agents-session.service \
-        "could not start agents-session.service; the agents session is not running"
-}
-
-load_agents_events_linux() {
-    [ "$(uname -s)" = Linux ] || return 0
-    command -v systemctl >/dev/null 2>&1 || return 0
-    ensure_user_unit agents-events@agents.service \
-        "could not start agents-events@agents.service; the event record is missing"
 }
 
 # git's scheduler prunes only its shadow refs, so origin/* stays at whatever the
@@ -308,9 +299,6 @@ remove_old_work_route
 load_yubikey_touch_detector_linux
 load_wallpapers_linux
 load_agents_mcp_linux
-# After the session: the event stream follows it, and agents-watch resumes from
-# a journal cursor, so the stream must outlive any single attach.
-load_agents_events_linux
 load_git_fetch_linux
 load_git_fetch_macos
 register_git_maintenance

@@ -51,9 +51,8 @@ maki.api.set_slot("tool.*.input", function(prev, input, ctx)
   return prev(input, ctx)
 end)
 
--- The orchestrator session's housekeeping: the watched event streams and the
--- sushi tab title. agents-orchestrator exports its id, so every other maki
--- keeps neither.
+-- The orchestrator session's housekeeping: the sushi tab title.
+-- agents-orchestrator exports its id, so every other maki keeps none.
 local orchestrator_session = maki.uv.os_getenv("MAKI_ORCHESTRATOR_SESSION")
 if not orchestrator_session then
   -- A process that started before agents-orchestrator exported that still knows
@@ -70,7 +69,7 @@ if not orchestrator_session then
   end
 end
 if orchestrator_session and orchestrator_session ~= "" then
-  -- Wrapped so a broken module warns instead of silently leaving the session
+  -- Wrapped so a broken module warns instead of silently leaving the tab
   -- unwatched; this failure mode already cost one afternoon.
   local ok, orchestrator = pcall(require, "orchestrator")
   if not ok then
@@ -80,14 +79,6 @@ if orchestrator_session and orchestrator_session ~= "" then
     if not sok then
       maki.log.warn("orchestrator: setup: " .. tostring(serr))
     else
-      -- The agents Zellij session's changes: a worker dying, a tab opened or closed.
-      -- Renames stay out of the watch entirely: an app echoing its OSC title
-      -- (yazi, editors) looks identical to a deliberate rename.
-      local wok, werr = pcall(orchestrator.watch, {
-        cmd = { "agents-watch", "--stream" },
-        prefix = "agents: ",
-      })
-      if not wok then maki.log.warn("orchestrator: watch: " .. tostring(werr)) end
     end
   end
 end

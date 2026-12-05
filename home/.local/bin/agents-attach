@@ -1,3 +1,0 @@
-#!/bin/sh
-# Legacy entry point: the terminal helper owns the one Zellij window.
-exec "$HOME/.local/bin/zellij-terminal" agents

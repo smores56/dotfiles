@@ -1,16 +1,16 @@
 #!/bin/sh
-# Summon the one Zellij window for a session. Every terminal shortcut goes
-# through here: focus the target session's window when it is already on the
-# current workspace, move it there from another workspace, or spawn it when it
-# is absent; then close the other main/agents window. Sessions keep running
-# without a window, so switching back restores the same panes.
+# Summon the one Zellij window for the machine's session. Every terminal shortcut
+# goes through here: focus the window when it is already on the current
+# workspace, move it there from another workspace, or spawn it when it is
+# absent. The session keeps running without a window, so closing the window and
+# summoning it again restores the same panes.
 set -eu
 
 target=${1:-main}
 case $target in
-main | agents) ;;
+main) ;;
 *)
-    printf 'usage: zellij-terminal [main|agents] [-e command...]\n' >&2
+    printf 'usage: zellij-terminal [main] [-e command...]\n' >&2
     exit 2
     ;;
 esac
@@ -33,14 +33,6 @@ esac
     exit 1
 }
 
-# The name zellij knows each target by: main is the host session, agents its own.
-actual_session() {
-    case $1 in
-    main) printf %s "$host_session" ;;
-    agents) printf agents ;;
-    esac
-}
-
 # Actions route to the client that owns the caller's pane, so a stale pane
 # context would send an action back to the session the helper happened to run
 # in. A keybind has none; an alias invoked inside a pane does.
@@ -57,15 +49,13 @@ zellij=${ZELLIJ_BIN:-$(command -v zellij || true)}
 # the `zellij terminal -e` contract instead of summoning the one window.
 if [ "$#" -gt 1 ]; then
     shift
-    exec "$zellij" terminal -c "$(actual_session "$target")" "$@"
+    exec "$zellij" terminal -c "$host_session" "$@"
 fi
 
 session_of() {
     case $1 in
     "zellij: $host_session" | "zellij: $host_session "*) printf main ;;
-    'zellij: agents' | 'zellij: agents '*) printf agents ;;
     "$host_session" | "$host_session |"*) printf main ;;
-    agents | 'agents |'*) printf agents ;;
     *) printf '' ;;
     esac
 }
@@ -161,51 +151,12 @@ has_session() {
             END { exit !found }'
 }
 
-focus_agents_pane() {
-    state=${XDG_STATE_HOME:-$HOME/.local/state}/agents-mcp
-    [ -r "$state/orchestrator.pane" ] || return 0
-    pane=$(cat "$state/orchestrator.pane")
-    [ -n "$pane" ] || return 0
-    case $pane in
-    '' | *[!0-9]*) ;;
-    *) pane=terminal_$pane ;;
-    esac
-    "$zellij" --session agents action focus-pane-id "$pane" >/dev/null 2>&1 || true
-}
-
-# The server fans a CLI switch with no last_active_client out to the session's
-# attached clients (zellij-793aa61-p1), so this process can switch the window
-# itself; no keystroke in that window is needed first. The switch is still
-# asynchronous, so the title is what confirms it.
-switch_window_session() {
-    switch_target=$1
-    switch_id=$2
-    switch_rows=$(list_windows) || return 1
-    printf '%s\n' "$switch_rows" > "$tmp"
-    switch_title=$(awk -F '\t' -v id="$switch_id" '$1 == id { print $3; exit }' "$tmp")
-    switch_current=$(session_of "$switch_title")
-    case $switch_current in main | agents) ;; *) return 1 ;; esac
-    [ "$switch_current" = "$switch_target" ] && return 0
-    "$zellij" --session "$(actual_session "$switch_current")" \
-        action switch-session "$(actual_session "$switch_target")" >/dev/null 2>&1 || return 1
-    switch_i=0
-    while [ "$switch_i" -lt 8 ]; do
-        switch_rows=$(list_windows) || break
-        printf '%s\n' "$switch_rows" > "$tmp"
-        switch_title=$(awk -F '\t' -v id="$switch_id" '$1 == id { print $3; exit }' "$tmp")
-        [ "$(session_of "$switch_title")" = "$switch_target" ] && return 0
-        switch_i=$((switch_i + 1))
-        sleep 0.015
-    done
-    return 1
-}
-
-# Keep one target window, preferring one already on the current workspace.
+# Keep the target window, preferring one already on the current workspace.
 target_id=
 target_ws=
 while IFS=$(printf '\t') read -r id ws title; do
     [ -n "$id" ] || continue
-    [ "$(session_of "$title")" = "$target" ] || continue
+    [ "$(session_of "$title")" = main ] || continue
     if [ -z "$target_id" ]; then
         target_id=$id
         target_ws=$ws
@@ -215,54 +166,11 @@ while IFS=$(printf '\t') read -r id ws title; do
     fi
 done < "$tmp"
 
-# The target has no window here. If the other main/agents window is on this
-# workspace, switch that window in place instead of closing it and spawning
-# another.
 if [ -z "$target_id" ]; then
-    other_id=
-    other_ws=
-    while IFS=$(printf '\t') read -r id ws title; do
-        [ -n "$id" ] || continue
-        session=$(session_of "$title")
-        case $session in main | agents) ;; *) continue ;; esac
-        [ "$session" = "$target" ] && continue
-        if [ -z "$other_id" ] || { [ "$other_ws" != "$ws_id" ] && [ "$ws" = "$ws_id" ]; }; then
-            other_id=$id
-            other_ws=$ws
-        fi
-    done < "$tmp"
-
-    if [ -n "$other_id" ]; then
-        if [ "$other_ws" = "$ws_id" ]; then
-            focus_window "$other_id" >/dev/null 2>&1 || true
-        else
-            move_window "$other_id" "$ws_ref" "$ws_out" >/dev/null 2>&1 || true
-            focus_window "$other_id" >/dev/null 2>&1 || true
-        fi
-        if switch_window_session "$target" "$other_id"; then
-            target_id=$other_id
-            target_ws=$ws_id
-            positioned=1
-            rows_fresh=1
-            rows=$(cat "$tmp")
-        fi
-    fi
-fi
-
-spawned=0
-positioned=
-rows_fresh=
-if [ -z "$target_id" ]; then
-    spawned=1
-    if has_session "$(actual_session "$target")"; then
-        "$zellij" terminal "$(actual_session "$target")" >/dev/null 2>&1 &
+    if has_session "$host_session"; then
+        "$zellij" terminal "$host_session" >/dev/null 2>&1 &
     else
-        case $target in
-        main) "$zellij" terminal -c "$(actual_session "$target")" >/dev/null 2>&1 & ;;
-        agents)
-            "$zellij" terminal -c agents -- "$HOME/.local/bin/agents-orchestrator" >/dev/null 2>&1 &
-            ;;
-        esac
+        "$zellij" terminal -c "$host_session" >/dev/null 2>&1 &
     fi
 
     i=0
@@ -271,69 +179,45 @@ if [ -z "$target_id" ]; then
         printf '%s\n' "$rows" > "$tmp"
         while IFS=$(printf '\t') read -r id ws title; do
             [ -n "$id" ] || continue
-            if [ "$(session_of "$title")" = "$target" ]; then
+            if [ "$(session_of "$title")" = main ]; then
                 target_id=$id
                 target_ws=$ws
                 break
             fi
         done < "$tmp"
-        [ -n "$target_id" ] && rows_fresh=1 && break
+        [ -n "$target_id" ] && break
         i=$((i + 1))
         sleep 0.025
     done
     [ -n "$target_id" ] || {
-        printf 'zellij-terminal: the %s window did not appear\n' "$target" >&2
+        printf 'zellij-terminal: the window did not appear\n' >&2
         exit 1
     }
 fi
 
-if [ -z "$positioned" ]; then
-    if [ "$target_ws" = "$ws_id" ]; then
-        focus_window "$target_id" || {
-            printf 'zellij-terminal: cannot focus window %s\n' "$target_id" >&2
-            exit 1
-        }
-    else
-        move_window "$target_id" "$ws_ref" "$ws_out" || {
-            printf 'zellij-terminal: cannot move window %s\n' "$target_id" >&2
-            exit 1
-        }
-        focus_window "$target_id" || {
-            printf 'zellij-terminal: cannot focus window %s\n' "$target_id" >&2
-            exit 1
-        }
-    fi
+if [ "$target_ws" = "$ws_id" ]; then
+    focus_window "$target_id" || {
+        printf 'zellij-terminal: cannot focus window %s\n' "$target_id" >&2
+        exit 1
+    }
+else
+    move_window "$target_id" "$ws_ref" "$ws_out" || {
+        printf 'zellij-terminal: cannot move window %s\n' "$target_id" >&2
+        exit 1
+    }
+    focus_window "$target_id" || {
+        printf 'zellij-terminal: cannot focus window %s\n' "$target_id" >&2
+        exit 1
+    }
 fi
 
-# Close the other main/agents window. A remote or unknown session window is a
-# different feature and stays.
-if [ -z "$rows_fresh" ]; then
-    rows=$(list_windows) || rows=
-    printf '%s\n' "$rows" > "$tmp"
-fi
-printf '%s\n' "$rows" | cut -f1 | grep -qx "$target_id" || {
-    printf 'zellij-terminal: window %s disappeared\n' "$target_id" >&2
-    exit 1
-}
+# Keep one window: a second window on the same session is closed once the
+# target is focused. A window on another session (zellij-remote) is not ours.
+rows=$(list_windows) || rows=
 printf '%s\n' "$rows" > "$tmp"
 while IFS=$(printf '\t') read -r id ws title; do
     [ -n "$id" ] || continue
     [ "$id" = "$target_id" ] && continue
-    case $(session_of "$title") in
-    main | agents) close_window "$id" || true ;;
-    esac
+    [ "$(session_of "$title")" = main ] || continue
+    close_window "$id" || true
 done < "$tmp"
-
-if [ "$target" = agents ]; then
-    if [ "$spawned" -eq 1 ]; then
-        # The pane focus is an action to the session's clients; wait for the
-        # fresh window's client to attach rather than sleeping a fixed 0.6s.
-        i=0
-        while [ "$i" -lt 20 ] &&
-            [ -z "$("$zellij" --session agents action list-clients 2>/dev/null | tail -n +2)" ]; do
-            i=$((i + 1))
-            sleep 0.03
-        done
-    fi
-    focus_agents_pane
-fi

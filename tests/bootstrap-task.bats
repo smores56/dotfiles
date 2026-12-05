@@ -950,7 +950,7 @@ mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
     task_home units Linux
     run run_task
     assert_success
-    for unit in ssh-agent.service yubikey-touch-detector.service wallpapers.timer agents-mcp.service agents-session.service agents-events@agents.service git-fetch.timer; do
+    for unit in ssh-agent.service yubikey-touch-detector.service wallpapers.timer agents-mcp.service git-fetch.timer; do
         run grep -qx "systemctl --user enable --quiet $unit" "$calls"
         assert_success
         run grep -qx "systemctl --user start $unit" "$calls"
@@ -962,12 +962,12 @@ mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
 # on an already-running unit must not repeat either.
 @test "the bootstrap leaves already-running user units alone" {
     task_home units-up Linux
-    printf '%s\n' ssh-agent.service yubikey-touch-detector.service wallpapers.timer agents-mcp.service agents-session.service agents-events@agents.service git-fetch.timer >"$h/systemd-state"
+    printf '%s\n' ssh-agent.service yubikey-touch-detector.service wallpapers.timer agents-mcp.service git-fetch.timer >"$h/systemd-state"
     run run_task
     assert_success
     run grep -E '^systemctl --user (enable|start)' "$calls"
     assert_failure
-    for unit in ssh-agent.service yubikey-touch-detector.service wallpapers.timer agents-mcp.service agents-session.service agents-events@agents.service git-fetch.timer; do
+    for unit in ssh-agent.service yubikey-touch-detector.service wallpapers.timer agents-mcp.service git-fetch.timer; do
         run grep -qx "systemctl --user is-enabled --quiet $unit" "$calls"
         assert_success
         run grep -qx "systemctl --user is-active --quiet $unit" "$calls"

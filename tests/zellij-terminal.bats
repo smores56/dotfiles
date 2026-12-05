@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
-# zellij-terminal summons the one window for a session: focus it on the
-# current workspace, move it there, or spawn it; close the other Zellij window.
+# zellij-terminal summons the machine's session window: focus it on the current
+# workspace, move it there, or spawn it, and keep exactly one window.
 load helpers
 
 setup() {
@@ -227,17 +227,6 @@ refute_log() { run grep -qF "$1" "$LOG"; assert_failure; }
     assert_log 'umbriel msg window-focus win-3'
 }
 
-@test "the other session's window is closed after the target is focused" {
-    windows "$(window win-3 ws-1 'testhost | maki')" \
-        "$(window win-7 ws-1 'agents | zsh')" > "$FAKE_WINDOWS"
-    umbriel_workspace
-    run "$helper" main
-    assert_success
-    assert_log 'umbriel msg window-focus win-3'
-    assert_log 'umbriel msg window-close win-7'
-    refute_log 'window-close win-3'
-}
-
 @test "an unknown Zellij session window is left alone" {
     windows "$(window win-3 ws-1 'testhost | maki')" \
         "$(window win-9 ws-1 'remote | ssh')" > "$FAKE_WINDOWS"
@@ -245,38 +234,6 @@ refute_log() { run grep -qF "$1" "$LOG"; assert_failure; }
     run "$helper" main
     assert_success
     refute_log 'window-close win-9'
-}
-
-@test "agents focuses the orchestrator pane" {
-    windows "$(window win-7 ws-1 'agents | zsh')" > "$FAKE_WINDOWS"
-    umbriel_workspace
-    mkdir -p "$XDG_STATE_HOME/agents-mcp"
-    printf '0\n' > "$XDG_STATE_HOME/agents-mcp/orchestrator.pane"
-    run "$helper" agents
-    assert_success
-    assert_log 'zellij --session agents action focus-pane-id terminal_0'
-}
-
-@test "a prefixed orchestrator pane id is used as-is" {
-    windows "$(window win-7 ws-1 'agents | zsh')" > "$FAKE_WINDOWS"
-    umbriel_workspace
-    mkdir -p "$XDG_STATE_HOME/agents-mcp"
-    printf 'terminal_0\n' > "$XDG_STATE_HOME/agents-mcp/orchestrator.pane"
-    run "$helper" agents
-    assert_success
-    assert_log 'zellij --session agents action focus-pane-id terminal_0'
-}
-
-@test "agents with no session spawns the orchestrator and closes main" {
-    windows "$(window win-3 ws-1 'testhost | maki')" > "$FAKE_WINDOWS"
-    windows "$(window win-3 ws-1 'testhost | maki')" \
-        "$(window win-7 ws-1 'agents | zsh')" > "$FAKE_WINDOWS_AFTER"
-    umbriel_workspace
-    run "$helper" agents
-    assert_success
-    assert_log "zellij terminal -c agents -- $HOME/.local/bin/agents-orchestrator"
-    assert_log 'umbriel msg window-focus win-7'
-    assert_log 'umbriel msg window-close win-3'
 }
 
 @test "macOS focuses a window on the current workspace" {
@@ -337,97 +294,19 @@ refute_log() { run grep -qF "$1" "$LOG"; assert_failure; }
     refute_log 'window-move-to-workspace-silent'
 }
 
-@test "the current zellij: <session> window title is recognised" {
-    windows "$(window win-3 ws-1 'zellij: testhost')" \
-        "$(window win-7 ws-1 'zellij: agents')" > "$FAKE_WINDOWS"
-    umbriel_workspace
-    run "$helper" main
-    assert_success
-    assert_log 'umbriel msg window-focus win-3'
-    assert_log 'umbriel msg window-close win-7'
-}
-
-@test "a wrong-session window is switched in place by one direct CLI call" {
-    windows "$(window win-3 ws-1 'testhost | maki')" > "$FAKE_WINDOWS"
-    windows "$(window win-3 ws-1 'agents | zsh')" > "$FAKE_SWITCH_WINDOWS"
-    umbriel_workspace
-    run "$helper" agents
-    assert_success
-    # The switch is the helper's own exec now: no helper pane, no floating pane,
-    # and no tab for a session's tab watcher to see.
-    assert_log 'zellij --session testhost action switch-session agents'
-    refute_log 'new-pane'
-    refute_log '--floating'
-    refute_log 'new-tab'
-    refute_log 'close-tab-by-id'
-    refute_log 'zellij terminal'
-    assert_log 'umbriel msg window-focus win-3'
-}
-
-@test "main switches an agents window in place by one direct CLI call" {
-    windows "$(window win-7 ws-1 'agents | zsh')" > "$FAKE_WINDOWS"
-    windows "$(window win-7 ws-1 'testhost | maki')" > "$FAKE_SWITCH_WINDOWS"
-    umbriel_workspace
-    run "$helper" main
-    assert_success
-    assert_log 'zellij --session agents action switch-session testhost'
-    refute_log 'zellij terminal'
-    assert_log 'umbriel msg window-focus win-7'
-}
-
-@test "a freshly attached client is switched without a keystroke" {
-    # The patched server fans a clientless CLI switch out to the session's
-    # attached clients, and the window moves a moment later: the helper confirms
-    # it from the title instead of falling back to close+spawn. The title only
-    # moves on the fourth window listing, so a poll has to find it late.
-    windows "$(window win-3 ws-1 'testhost | maki')" > "$FAKE_WINDOWS"
-    windows "$(window win-3 ws-1 'agents | zsh')" > "$FAKE_SWITCH_WINDOWS"
-    umbriel_workspace
-    export FAKE_SWITCH_LATE=4
-    run "$helper" agents
-    assert_success
-    assert_log 'zellij --session testhost action switch-session agents'
-    assert_log 'umbriel msg window-focus win-3'
-    refute_log 'zellij terminal'
-    refute_log 'window-close win-3'
-}
-
-@test "a switch that never lands falls back to close and spawn" {
-    windows "$(window win-3 ws-1 'testhost | maki')" > "$FAKE_WINDOWS"
-    windows "$(window win-3 ws-1 'agents | zsh')" > "$FAKE_SWITCH_WINDOWS"
-    windows "$(window win-3 ws-1 'testhost | maki')" \
-        "$(window win-7 ws-1 'agents | zsh')" > "$FAKE_WINDOWS_AFTER"
-    umbriel_workspace
-    export FAKE_SWITCH_LATE=99
-    run "$helper" agents
-    assert_success
-    assert_log 'zellij --session testhost action switch-session agents'
-    assert_log "zellij terminal -c agents -- $HOME/.local/bin/agents-orchestrator"
-    assert_log 'umbriel msg window-focus win-7'
-    assert_log 'umbriel msg window-close win-3'
-}
-
-@test "no switch runs when the window already sits in the desired session" {
-    windows "$(window win-3 ws-1 'testhost | maki')" > "$FAKE_WINDOWS"
-    windows "$(window win-3 ws-1 'agents | zsh')" > "$FAKE_RACE_WINDOWS"
-    umbriel_workspace
-    run "$helper" agents
-    assert_success
-    refute_log 'switch-session'
-    refute_log 'new-pane'
-    refute_log 'zellij terminal'
-}
-
-@test "a stale pane context does not steal the switch" {
-    windows "$(window win-3 ws-1 'testhost | maki')" > "$FAKE_WINDOWS"
-    windows "$(window win-3 ws-1 'agents | zsh')" > "$FAKE_SWITCH_WINDOWS"
+@test "a stale pane context does not leak into the spawn" {
+    windows > "$FAKE_WINDOWS"
+    windows "$(window win-9 ws-1 'testhost | zsh')" > "$FAKE_WINDOWS_AFTER"
     umbriel_workspace
     export ZELLIJ_SESSION_NAME=testhost ZELLIJ_PANE_ID=terminal_9
-    run "$helper" agents
+    run "$helper" main
     assert_success
-    # An inherited pane context would route the action back to its own session,
-    # so the switch must carry the window's session explicitly.
     assert_log 'zellij env unset unset'
-    assert_log 'zellij --session testhost action switch-session agents'
-    refute_log 'switch-session main'
+    assert_log 'zellij terminal -c testhost'
+}
+
+@test "a second target is refused" {
+    run "$helper" agents
+    assert_failure 2
+    assert_output --partial "usage: zellij-terminal [main]"
 }

@@ -79,19 +79,15 @@ browser it installs.
 
 ## Terminal window
 
-`Mod+T`, `Mod+A` and the app-menu Zellij entry all run
-`zellij-terminal main|agents`. It focuses the target session's window when it
-is already on the current workspace, moves it there from another workspace, or
-spawns it when absent, then closes the other `main`/`agents` window. A window on
-the wrong session is switched in place by one CLI `switch-session`, which the
-pinned server routes to that session's attached client even when nothing has
-typed yet, so no tab or pane appears; otherwise the helper closes it and spawns
-the target.
-No switch runs when the window already shows the target. Closed windows detach
-only: both sessions keep running, so switching back restores the same panes. A
-remote `zellij-remote` window is a separate session and is left alone. The
-app-menu entry forwards explicit `-e` commands to `zellij terminal`, so "open in
-terminal" keeps working; only the bare shortcut summons the one window.
+`Mod+T` and the app-menu Zellij entry both run `zellij-terminal main`. It
+focuses the machine's session window when it is already on the current
+workspace, moves it there from another workspace, or spawns it when absent. The
+session is named after the host, so the tab bar says which box the window
+belongs to. Closing a window only detaches: the session keeps running, so
+summoning it again restores the same panes. A remote `zellij-remote` window is a
+separate session and is left alone. The app-menu entry forwards explicit `-e`
+commands to `zellij terminal`, so "open in terminal" keeps working; only the
+bare shortcut summons the one window.
 
 ## Linux-only
 
