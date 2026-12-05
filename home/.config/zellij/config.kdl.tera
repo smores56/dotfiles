@@ -75,6 +75,15 @@ keybinds {
         bind "Ctrl Alt Down"  { MoveFocus "Down"; }
         bind "Ctrl Alt Up"    { MoveFocus "Up"; }
 
+        // The orchestrator is one pane of the agents tab, and every agent pane
+        // is stacked in it, so this returns to the orchestrator from anywhere.
+        // Run is exact argv, not a shell: agents-tab resolves through PATH.
+        bind "Ctrl Alt a" {
+            Run "agents-tab" {
+                background true
+            }
+        }
+
         // The desktop app owns the inbox panel, including starting it; a
         // background run keeps the toggle from drawing a UI in this pane.
         bind "Ctrl Alt i" {

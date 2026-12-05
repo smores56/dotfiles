@@ -1,79 +1,231 @@
-#!/bin/sh
-# Focus the orchestrator tab in the machine's host session, creating it when it
-# is absent. One window, one session: the orchestrator is a tab, not a session.
-#
-# Tab actions need a client: a client-less session applies a new tab against an
-# empty layout and closes it again, while `new-pane` still lands. So a session
-# with no client gets an orchestrator pane in its current tab instead.
-set -eu
+#!/usr/bin/env python3
+"""Ensure the `agents` tab holds the orchestrator, and focus it.
 
-target=${1:-}
-[ -z "$target" ] || {
-    printf 'usage: agents-tab\n' >&2
-    exit 2
-}
+One tab holds every agent pane: the orchestrator first, the spawned panes below
+it. A keybind runs this with no arguments and no client context, so the tab
+table decides where things are, never the active tab.
+"""
 
-# "main" is the machine's one constant session, named by its hostname. This
-# mirrors zellij-terminal's host_session, macOS's LocalHostName included.
-case $(uname -s) in
-Darwin)
-    host_session=$(scutil --get LocalHostName 2>/dev/null) ||
-        host_session=$(/usr/sbin/scutil --get LocalHostName 2>/dev/null) ||
-        host_session=
-    [ -n "$host_session" ] || host_session=$(hostname -s 2>/dev/null) || host_session=$(uname -n)
-    ;;
-*) host_session=$(hostname -s 2>/dev/null) || host_session=$(uname -n) ;;
-esac
-[ -n "$host_session" ] || {
-    printf 'agents-tab: cannot determine the host name\n' >&2
-    exit 1
-}
+import argparse
+import json
+import os
+import socket
+import subprocess
+import sys
+import time
+from pathlib import Path
 
-# Actions route to the client that owns the caller's pane, so a stale pane
-# context would send the action to the wrong session. A keybind has none.
-unset ZELLIJ_SESSION_NAME ZELLIJ_SESSION_ID ZELLIJ_PANE_ID
+TAB = "agents"
+ZELLIJ = os.environ.get("ZELLIJ_BIN") or "zellij"
+ORCHESTRATOR = Path.home() / ".local" / "bin" / "agents-orchestrator"
+STATE = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state")
+# How long a created tab or pane may take to show up in the tables.
+SETTLE = 2.0
+POLL = 0.05
 
-zellij=${ZELLIJ_BIN:-$(command -v zellij || true)}
-[ -n "$zellij" ] || {
-    printf 'agents-tab: zellij not found\n' >&2
-    exit 127
-}
 
-# `go-to-tab-name` exits 0 for a tab that does not exist, so the tab table is
-# the only way to tell. The name is the last column and may contain spaces.
-tab=$(
-    "$zellij" --session "$host_session" action list-tabs |
-        awk 'NR > 1 { name = $0; sub(/^[^ ]+ +[^ ]+ +/, "", name) }
-            name == "agents" { print $1; exit }'
-)
-if [ -n "$tab" ]; then
-    "$zellij" --session "$host_session" action go-to-tab-by-id "$tab" >/dev/null 2>&1 || true
-    exit 0
-fi
+def host_session():
+    """The machine's one Zellij session, named by its hostname."""
+    if sys.platform == "darwin":
+        for argv in (["scutil", "--get", "LocalHostName"], ["/usr/sbin/scutil", "--get", "LocalHostName"]):
+            try:
+                result = subprocess.run(argv, capture_output=True, text=True)
+            except OSError:
+                continue
+            name = result.stdout.strip()
+            if result.returncode == 0 and name:
+                return name
+    return socket.gethostname().split(".")[0]
 
-# The pane fallback is not idempotent: a second run would stack another
-# orchestrator, maki would refuse the duplicate claim, and the pane it opened
-# would stay behind as an exited command. Focus the live one instead.
-state=${XDG_STATE_HOME:-$HOME/.local/state}/agents-mcp
-id=
-[ ! -r "$state/orchestrator.session" ] || id=$(cat "$state/orchestrator.session")
-if [ -n "$id" ]; then
-    pane=$(
-        "$zellij" --session "$host_session" action list-panes -a 2>/dev/null |
-            awk -v id="$id" 'index($0, id) && $(NF - 4) == "false" {
-                for (i = 1; i <= NF; i++)
-                    if ($i ~ /^terminal_[0-9]+$/) { print $i; exit } }'
-    )
-    if [ -n "$pane" ]; then
-        "$zellij" --session "$host_session" action focus-pane-id "$pane" >/dev/null 2>&1 || true
-        exit 0
-    fi
-fi
 
-clients=$("$zellij" --session "$host_session" action list-clients 2>/dev/null) || clients=
-if printf '%s\n' "$clients" | awk 'NR > 1 && NF { found = 1 } END { exit !found }'; then
-    exec "$zellij" --session "$host_session" action new-tab --name agents -- \
-        "$HOME/.local/bin/agents-orchestrator"
-fi
-exec "$zellij" --session "$host_session" action new-pane -- \
-    "$HOME/.local/bin/agents-orchestrator"
+def client_env():
+    # Actions route to the client that owns the caller's pane, so a stale pane
+    # context would send the action to the wrong session. A keybind has none.
+    return {name: value for name, value in os.environ.items() if not name.startswith("ZELLIJ_")}
+
+
+def action(session, *argv):
+    return subprocess.run([ZELLIJ, "--session", session, "action", *argv],
+                          capture_output=True, text=True, env=client_env())
+
+
+def listed(session, what):
+    result = action(session, "list-" + what, "-j", "-a")
+    try:
+        return json.loads(result.stdout or "[]")
+    except ValueError:
+        return []
+
+
+def pane_id(pane):
+    return ("plugin_" if pane.get("is_plugin") else "terminal_") + str(pane["id"])
+
+
+def pane_number(pane):
+    return int(pane["id"])
+
+
+def id_number(name):
+    return int(name.split("_", 1)[-1])
+
+
+def live(pane):
+    """Whether this pane is a running terminal, not a plugin, a corpse or a corpse held open."""
+    return not pane.get("is_plugin") and not pane.get("exited") and not pane.get("is_held")
+
+
+def focused(panes):
+    for pane in panes:
+        if pane.get("is_focused") and live(pane):
+            return pane_id(pane)
+    return None
+
+
+def orchestrator_id():
+    try:
+        return (STATE / "agents-mcp" / "orchestrator.session").read_text().strip()
+    except OSError:
+        return ""
+
+
+def recorded_pane(session_id):
+    """The pane the orchestrator recorded for itself, presence first.
+
+    presence.lua writes the record a heartbeat after the session starts;
+    agents-orchestrator writes its own pane id before it execs maki, so the
+    ladder still knows the pane inside that window and does not start a second
+    orchestrator.
+    """
+    recorded = []
+    if session_id:
+        try:
+            record = json.loads((STATE / "agents" / "sessions" / (session_id + ".json")).read_text())
+            recorded.append(record.get("pane"))
+        except (OSError, ValueError):
+            pass
+    try:
+        recorded.append((STATE / "agents-mcp" / "orchestrator.pane").read_text().strip())
+    except OSError:
+        pass
+    return next((pane for pane in recorded if isinstance(pane, str) and pane), None)
+
+
+def orchestrator(panes, tab, session_id):
+    """The orchestrator's pane in this tab: recorded, then by its command line."""
+    candidates = [pane for pane in panes if pane.get("tab_id") == tab and live(pane)]
+    recorded = recorded_pane(session_id)
+    for pane in candidates:
+        if recorded and pane_id(pane) == recorded:
+            return recorded
+    if session_id:
+        for pane in candidates:
+            if session_id in (pane.get("terminal_command") or ""):
+                return pane_id(pane)
+    for pane in candidates:
+        if os.path.basename(pane.get("terminal_command") or "") == ORCHESTRATOR.name:
+            return pane_id(pane)
+    return None
+
+
+def first_pane(panes, tab):
+    """The oldest pane of the tab: the orchestrator, in a tab this just made."""
+    candidates = [pane for pane in panes if pane.get("tab_id") == tab and live(pane)]
+    return pane_id(min(candidates, key=pane_number)) if candidates else None
+
+
+def wait_for_tab(session):
+    deadline = time.monotonic() + SETTLE
+    while True:
+        for tab in listed(session, "tabs"):
+            if tab.get("name") == TAB:
+                return tab.get("tab_id")
+        if time.monotonic() > deadline:
+            return None
+        time.sleep(POLL)
+
+
+def wait_for_pane(session, wanted):
+    deadline = time.monotonic() + SETTLE
+    while True:
+        for pane in listed(session, "panes"):
+            if pane_id(pane) == wanted and live(pane):
+                return pane
+        if time.monotonic() > deadline:
+            return None
+        time.sleep(POLL)
+
+
+def run_in(session, argv, tab, focus_new):
+    """Run a command pane in <tab> (or wherever it lands), and return its id."""
+    flags = ["--tab-id", str(tab)] if tab is not None else []
+    if not focus_new:
+        flags.append("--no-focus")
+    result = action(session, "new-pane", *flags, "--", *argv)
+    return result.stdout.strip()
+
+
+def open_orchestrator(session, tab, focus_new):
+    """Create the tab or the orchestrator pane that is missing. Returns (tab, pane)."""
+    argv = [str(ORCHESTRATOR)]
+    if tab is None:
+        clients = [line for line in action(session, "list-clients").stdout.splitlines()[1:] if line.strip()]
+        if clients:
+            flags = [] if focus_new else ["--no-focus"]
+            action(session, "new-tab", *flags, "--name", TAB, "--", *argv)
+            tab = wait_for_tab(session)
+            if tab is None:
+                return None, None
+            panes = listed(session, "panes")
+            return tab, orchestrator(panes, tab, orchestrator_id()) or first_pane(panes, tab)
+        # A client-less session drops a tab created against an empty layout, so
+        # the orchestrator opens in the tab that is already there.
+        pane = run_in(session, argv, None, True)
+    else:
+        pane = run_in(session, argv, tab, focus_new)
+    placed = wait_for_pane(session, pane) if pane else None
+    if placed is None:
+        return tab, None
+    if tab is None:
+        return placed["tab_id"], pane
+    # A recovered orchestrator heads the stack, above the panes already there.
+    others = sorted((pane_id(p) for p in listed(session, "panes")
+                     if p.get("tab_id") == tab and live(p) and pane_id(p) != pane), key=id_number)
+    if others:
+        action(session, "stack-panes", "--", pane, *others)
+    return tab, pane
+
+
+def main():
+    parser = argparse.ArgumentParser(prog="agents-tab")
+    parser.add_argument("--ensure", action="store_true",
+                        help="create what is missing without moving the focus")
+    parser.add_argument("--session", help="Zellij session to act in (default: the host name)")
+    args = parser.parse_args()
+
+    session = args.session or host_session()
+    tabs = listed(session, "tabs")
+    tab = next((entry.get("tab_id") for entry in tabs if entry.get("name") == TAB), None)
+    panes = listed(session, "panes")
+    previous = focused(panes)
+    pane = orchestrator(panes, tab, orchestrator_id()) if tab is not None else None
+    created = pane is None
+    if created:
+        tab, pane = open_orchestrator(session, tab, not args.ensure)
+    if tab is None:
+        sys.stderr.write("agents-tab: no %s tab in %s, and none could be opened\n" % (TAB, session))
+        return 1
+
+    if args.ensure:
+        # Stacking moves the focus to the last pane, and --ensure promises none.
+        if created and previous and previous != pane:
+            action(session, "focus-pane-id", previous)
+    elif pane:
+        action(session, "focus-pane-id", pane)
+    else:
+        action(session, "go-to-tab-by-id", str(tab))
+    print(json.dumps({"tab": tab, "orchestrator": pane}))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
