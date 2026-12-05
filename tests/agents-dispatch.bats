@@ -78,7 +78,7 @@ FAKE
     assert_log "zellij --session $(hostname -s) action new-tab --name check-why-the-build --cwd $repo -- agents-worker"
     run test -f "$XDG_STATE_HOME/agents/workers/$id.json"
     assert_success
-    run python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["run"] is None' \
+    run python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["run"] is None and d["tab"] == "check-why-the-build"' \
         "$XDG_STATE_HOME/agents/workers/$id.json"
     assert_success
     refute_log 'git -C'

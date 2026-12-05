@@ -105,6 +105,15 @@ if orchestrator_session and orchestrator_session ~= "" then
         end,
       })
     end
+    -- The panel: a projection of registry, panes, and attention, which also
+    -- collects a run when a worker's tab disappears.
+    local pok, panel_view = pcall(require, "panel_view")
+    if not pok then
+      maki.log.warn("panel: load: " .. tostring(panel_view))
+    else
+      local vok, verr = pcall(panel_view.setup, { session = orchestrator_session })
+      if not vok then maki.log.warn("panel: setup: " .. tostring(verr)) end
+    end
   end
 end
 

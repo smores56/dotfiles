@@ -35,3 +35,4 @@ agents-run	home/.local/bin/agents-run tests/agents-run.bats
 agents-worker	home/.local/bin/agents-worker tests/agents-worker.bats
 agents-dispatch	home/.local/bin/agents-dispatch tests/agents-dispatch.bats
 agents-inbox	home/.config/maki/lua/inbox.lua home/.config/maki/init.lua home/.local/bin/agents-worker tests/lua/inbox_spec.lua tests/agents-inbox.bats
+agents-panel	home/.config/maki/lua/panel.lua home/.config/maki/lua/panel_view.lua home/.config/maki/init.lua tests/lua/panel_spec.lua tests/agents-panel.bats

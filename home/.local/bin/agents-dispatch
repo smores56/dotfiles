@@ -161,7 +161,7 @@ def main():
 
     STATE.mkdir(parents=True, exist_ok=True)
     mapping = STATE / ("%s.json" % worker)
-    mapping.write_text(json.dumps({"run": run, "task": task}) + "\n")
+    mapping.write_text(json.dumps({"run": run, "task": task, "tab": tab}) + "\n")
 
     spawned = call([ZELLIJ, "--session", session, "action", "new-tab", "--name", tab, "--cwd", cwd, "--"] + argv)
     if spawned.returncode != 0:
