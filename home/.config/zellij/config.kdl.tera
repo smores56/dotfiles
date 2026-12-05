@@ -8,6 +8,14 @@ show_startup_tips false
 
 theme "ansi"
 
+// One constant session per machine, named by the hostname so the bar says
+// which box the window belongs to. The machine layer writes vars.hostname; a
+// checkout that has not bootstrapped keeps zellij's random name.
+{% if vars.hostname is defined %}
+session_name "{{ vars.hostname }}"
+attach_to_session true
+{% endif %}
+
 // A tab left at its default name with one pane shows that pane's OSC title
 // (fish sets it to the foreground command and cwd) instead of "Tab #N".
 pane_frame_style "titles"

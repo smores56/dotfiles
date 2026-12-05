@@ -103,3 +103,25 @@ load ../helpers
     run grep -qF 'bright_white "#e0def4"' "$dotfiles_root/home/.config/zellij/config.kdl.tera"
     assert_success
 }
+
+# A bare `zellij` has to land in the one session the launcher uses, so the
+# session name comes from the machine layer rather than a per-environment var.
+@test "the zellij session is named by the machine layer" {
+    run grep -qxF 'session_name "{{ vars.hostname }}"' \
+        "$dotfiles_root/home/.config/zellij/config.kdl.tera"
+    assert_success
+    # A clone that has not bootstrapped has no var; the block must render empty
+    # instead of failing and writing the raw template.
+    run grep -qF 'vars.hostname is defined' \
+        "$dotfiles_root/home/.config/zellij/config.kdl.tera"
+    assert_success
+    # A bare zellij must attach the existing session, not fail on the name.
+    run grep -qxF 'attach_to_session true' \
+        "$dotfiles_root/home/.config/zellij/config.kdl.tera"
+    assert_success
+    # An existing machine only gets the var because the recurring apply records
+    # it; without this line the guard renders no name forever.
+    run grep -qF 'detect-envs.sh" --record-host' \
+        "$dotfiles_root/global/conf.d/bootstrap.toml"
+    assert_success
+}

@@ -13,12 +13,15 @@
 # active environments must be there, or nothing is deployed. A checkout that
 # moved leaves mise dotfile state keyed by the old source path; --prune-dotfiles
 # then deletes the links the live entries own, so every other bootstrap undid
-# half the dotfiles.
+# half the dotfiles. The hostname var that names the zellij session is derived,
+# not safety-critical, so it is recorded rather than checked: an existing
+# machine gets it on its next apply instead of failing this one.
 [bootstrap.hooks.pre-dotfiles]
-description = "check the dotfile groups, drop dotfile state from another checkout path"
+description = "check the dotfile groups, record the machine name, drop dotfile state from another checkout path"
 run = '''
 checkout="{{ mise_config_dir | canonicalize | dirname }}"
 sh "$checkout/scripts/detect-envs.sh" --check "{{ mise_env | default(value=[]) | join(sep=",") }}" || exit 1
+sh "$checkout/scripts/detect-envs.sh" --record-host || exit 1
 sh "$checkout/scripts/prune-dotfile-state.sh"
 '''
 

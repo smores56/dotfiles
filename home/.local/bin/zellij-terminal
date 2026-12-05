@@ -16,11 +16,17 @@ main | agents) ;;
 esac
 
 # "main" is the machine's one constant session, named by its hostname so the
-# tab bar says which box the window belongs to. macOS's kernel hostname follows
-# DHCP/rDNS and can change; LocalHostName is the stable per-machine name.
+# tab bar says which box the window belongs to. This mirrors detect-envs.sh's
+# machine_name: macOS's kernel hostname follows DHCP/rDNS, LocalHostName does
+# not, and scutil is in /usr/sbin.
 case $(uname -s) in
-Darwin) host_session=$(scutil --get LocalHostName 2>/dev/null) || host_session=$(hostname -s) ;;
-*) host_session=$(hostname -s) || host_session= ;;
+Darwin)
+    host_session=$(scutil --get LocalHostName 2>/dev/null) ||
+        host_session=$(/usr/sbin/scutil --get LocalHostName 2>/dev/null) ||
+        host_session=
+    [ -n "$host_session" ] || host_session=$(hostname -s 2>/dev/null) || host_session=$(uname -n)
+    ;;
+*) host_session=$(hostname -s 2>/dev/null) || host_session=$(uname -n) ;;
 esac
 [ -n "$host_session" ] || {
     printf 'zellij-terminal: cannot determine the host name\n' >&2

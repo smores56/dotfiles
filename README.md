@@ -52,7 +52,9 @@ twice, in the checkout's `global/` (the gitignored files the link exposes):
 `miserc.local.toml` holds the environments, because mise loads `mise.<env>.toml`
 only while `MISE_ENV` names it and a shell or shim never sees `-E`, and
 `config.local.toml` holds the dotfile groups, `home`, `sdlc` and one per
-environment that has a directory here. mise applies every declared group when
+environment that has a directory here, plus `vars.hostname`, the stable machine
+name the zellij config gives its one session (so a bare `zellij` lands in the
+session the launcher creates). mise applies every declared group when
 none is selected, so a bootstrap or `d` whose active environments do not match
 that list deploys nothing and says to run `sh scripts/detect-envs.sh --save`.
 `install-mise.sh` does it for you; to change the set later, delete
