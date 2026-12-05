@@ -2,7 +2,7 @@
 """Collect every finished worker's run from the host session's pane exits.
 
 `agents-dispatch` records `{run,task,tab,name,pane}` per worker; this daemon
-watches `zellij events --type pane_exited` on the machine's host session and runs
+watches `zellij events --type pane_exited pane_closed` on the machine's host session and runs
 `agents-run collect --task-dir ...` for the worker whose pane the event names. A
 task that already has a verdict is never collected again, so a reconnect or a
 replayed event cannot re-run a gate.
@@ -165,12 +165,12 @@ def sweep(session, done):
 
 
 def on_exit(line, done):
-    """Collect the worker a `pane_exited` event names."""
+    """Collect the worker a pane exit or close event names."""
     try:
         event = json.loads(line)
     except ValueError:
         return
-    if not isinstance(event, dict) or event.get("event") != "pane_exited":
+    if not isinstance(event, dict) or event.get("event") not in ("pane_exited", "pane_closed"):
         return
     pane = event.get("pane_id")
     if not isinstance(pane, str):
@@ -184,7 +184,7 @@ def stream_events(session, done):
     """Read pane exits until the stream ends; report whether it delivered any."""
     try:
         child = subprocess.Popen(
-            [ZELLIJ, "--session", session, "events", "--type", "pane_exited", "--no-initial-state"],
+            [ZELLIJ, "--session", session, "events", "--type", "pane_exited", "pane_closed", "--no-initial-state"],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env(),
         )
     except OSError as error:

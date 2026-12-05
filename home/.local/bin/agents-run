@@ -122,6 +122,7 @@ def render_contract(contract):
             "worktree = %s" % toml_string(contract["worktree"]),
             "gate = %s" % toml_string(contract["gate"]),
             "deadline_s = %d" % contract["deadline_s"],
+            "interactive = %s" % ("true" if contract.get("interactive") else "false"),
             "created = %s" % toml_string(contract["created"]),
             "",
         ]
@@ -155,7 +156,7 @@ def render_brief(contract, task_dir, handover):
             "- Commit your work before exiting; the parent diffs `base..HEAD` and re-runs the gate.",
             "  One commit per task, Conventional Commits, no `Co-Authored-By`.",
             "- No one will answer a prompt: run unattended, inside the tools you were given.",
-            "- `result.json` is written for you when the process exits; do not write it by hand.",
+            "- The parent re-runs the gate and diffs `base..HEAD` when the process exits; do not write `result.json` by hand.",
             "- Blocked: write the question as JSON to `%s`, write `blocked` to `%s`, and stop." % (inbox, status),
             "  Do not guess.",
             "",
@@ -202,6 +203,7 @@ def cmd_start(args):
         "worktree": worktree,
         "gate": args.gate.strip(),
         "deadline_s": args.deadline,
+        "interactive": bool(getattr(args, "interactive", False)),
         "created": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
     }
     handover = "" if sys.stdin.isatty() else sys.stdin.read()
@@ -334,6 +336,7 @@ def cmd_collect(args):
         fail("%s has no readable task.toml" % task_dir)
     worktree = contract["worktree"]
     base = contract["base"]
+    interactive = bool(contract.get("interactive"))
 
     result_file = os.path.join(task_dir, "result.json")
     facts = None
@@ -362,7 +365,8 @@ def cmd_collect(args):
     if question is not None:
         reasons.append("blocked: the child left a question in inbox/orchestrator.json")
     if facts is None:
-        reasons.append("no result.json: the child was killed before it exited")
+        if not interactive:
+            reasons.append("no result.json: the child was killed before it exited")
     elif (facts.get("run"), facts.get("task")) != (contract["run"], contract["task"]):
         reasons.append("result.json belongs to another task")
     elif facts.get("exit_code") != 0:
@@ -376,7 +380,7 @@ def cmd_collect(args):
 
     if question is not None:
         verdict = "blocked"
-    elif facts is None:
+    elif facts is None and not interactive:
         verdict = "killed"
     elif reasons:
         verdict = "red"
@@ -424,6 +428,7 @@ def main(argv=None):
     start.add_argument("--gate", required=True, help="the acceptance command the parent re-runs")
     start.add_argument("--goal", required=True, help="one sentence the child must satisfy")
     start.add_argument("--deadline", type=int, default=DEFAULT_DEADLINE_S, help="wall-clock budget in seconds")
+    start.add_argument("--interactive", action="store_true", help="the child runs in a pane; the gate and commit decide, result.json is optional")
     start.set_defaults(func=cmd_start)
 
     execute = sub.add_parser("exec", help="run the child with brief.md on stdin and record facts")

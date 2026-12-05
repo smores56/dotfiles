@@ -171,14 +171,18 @@ def main():
                 "--worktree", str(worktree),
                 "--gate", args.gate,
                 "--goal", args.goal,
+                "--interactive",
             ],
             stdin=text,
         )
         if started.returncode != 0:
             return fail("agents-run start failed: %s" % started.stderr.strip())
-        contract = json.loads(started.stdout)
         run, task = slug, worker
-        argv = [contract["command"]] + contract["args"] + ["--child", "agents-worker", worker, "-"]
+        # The worker pane is interactive. agents-run exec captures the child's
+        # stdout for a headless JSON result, so a TUI child would exit before
+        # the pane appears; run the launcher directly and let agents-collect
+        # judge the commit and gate when the pane exits.
+        argv = ["agents-worker", worker, text]
     else:
         argv = ["agents-worker", worker, text]
 

@@ -93,7 +93,17 @@ watch() {
     assert_equal "$daemon_status" 0
     run grep -c "^agents-run collect --task-dir $RUNS/run1/tasks/task1$" "$LOG"
     assert_output 1
-    assert_log 'zellij --session host events --type pane_exited --no-initial-state'
+    assert_log 'zellij --session host events --type pane_exited pane_closed --no-initial-state'
+}
+
+@test "a pane close collects its task once" {
+    worker w1 run1 task1 terminal_7
+    task_dir run1 task1
+    printf '{"event":"pane_closed","pane_id":"terminal_7","tab_id":0}\n' > "$EVENTS"
+    watch 'agents-run collect --task-dir'
+    assert_equal "$daemon_status" 0
+    run grep -c "^agents-run collect --task-dir $RUNS/run1/tasks/task1$" "$LOG"
+    assert_output 1
 }
 
 @test "a task that already has a verdict is not collected again" {
