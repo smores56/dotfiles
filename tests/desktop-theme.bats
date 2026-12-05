@@ -23,6 +23,16 @@ setup_file() {
     # libadwaita generates outside that stylesheet.
     run grep -c '^@define-color ' "$home/.config/gtk-4.0/gtk.css"
     assert_output 47
+    # A rename would keep the count, a duplicate would hide the omission.
+    run bash -c "grep -oE '^@define-color [a-z_]+' '$home/.config/gtk-4.0/gtk.css' | sort | uniq -d"
+    assert_output ''
+    for name in window_bg_color view_bg_color headerbar_shade_color sidebar_border_color \
+        secondary_sidebar_bg_color card_shade_color dialog_bg_color popover_shade_color \
+        thumbnail_bg_color scrollbar_outline_color accent_color destructive_color \
+        success_color warning_color error_color shade_color; do
+        run grep -q "^@define-color $name " "$home/.config/gtk-4.0/gtk.css"
+        assert_success
+    done
     run grep -q '^@define-color window_bg_color rgb(35,33,54);$' "$home/.config/gtk-4.0/gtk.css"
     assert_success
     run grep -q '^@define-color accent_bg_color rgb(196,167,231);$' "$home/.config/gtk-4.0/gtk.css"
@@ -39,14 +49,18 @@ setup_file() {
     assert_success
     run grep -q '^@define-color view_bg_color rgb(35,33,54);$' "$home/.config/gtk-3.0/gtk.css"
     assert_success
+    run grep -q '^@define-color text_view_bg @view_bg_color;$' "$home/.config/gtk-3.0/gtk.css"
+    assert_success
+    run grep -q '^@define-color theme_unfocused_text_color @view_fg_color;$' "$home/.config/gtk-3.0/gtk.css"
+    assert_success
 }
 
 @test "kdeglobals selects the Moon scheme and icons" {
     [ -f "$home/.config/kdeglobals" ]
     run grep -q '^ColorScheme=RosePineMoon$' "$home/.config/kdeglobals"
     assert_success
-    run grep -q '^Theme=rose-pine-moon-icons$' "$home/.config/kdeglobals"
-    assert_success
+    run grep -A1 '^\[Icons\]$' "$home/.config/kdeglobals"
+    assert_output --partial 'Theme=rose-pine-moon-icons'
 }
 
 @test "the KDE scheme carries the Moon window and selection colors" {
@@ -58,6 +72,9 @@ setup_file() {
     assert_output --partial 'BackgroundNormal=35,33,54'
     run grep -A1 '^\[Colors:Selection\]$' "$scheme"
     assert_output --partial 'BackgroundNormal=196,167,231'
+    # 0 would make buttons and frames the window color.
+    run grep -qx 'contrast=4' "$scheme"
+    assert_success
 }
 
 # --- the post-packages script ------------------------------------------------

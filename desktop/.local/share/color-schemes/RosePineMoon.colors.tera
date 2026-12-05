@@ -4,7 +4,8 @@ Name=Rosé Pine Moon
 shadeSortColumn=false
 
 [KDE]
-contrast=0
+# KColorScheme shades buttons and frames by this; 0 makes them the window color.
+contrast=4
 
 [ColorEffects:Disabled]
 Color=56,56,56
