@@ -24,8 +24,10 @@ ui {
 terminal {
     font "Google Sans Code"
     // Google Sans Code lacks the dingbats Claude Code's spinner and tool marks
-    // use (✢✳✶✻✽ ⏺ ⎿); without this macOS draws them from Menlo.
-    font_fallback "Iosevka Term"
+    // use (✢✳✶✻✽ ⏺ ⎿); without this macOS draws them from Menlo. Zellij's
+    // Iosevka Term has no braille, so spinners like ⠋⣾ take macOS's own Apple
+    // Braille; Linux has no such family and skips it.
+    font_fallback "Iosevka Term" "Apple Braille"
     opacity 0.95
     macos_option_as_alt "both"
 {%- if vars.zellij_terminal_font_size is defined %}
