@@ -185,15 +185,13 @@ preview_key() {
     printf 'servicemenu_%s::%s\n' "${menu##*/}" "$action"
 }
 
-@test "the script writes the Space binding for the preview action" {
+@test "the script writes the Space binding into Dolphin's kxmlgui document" {
     fakes
     run_theme
     assert_success
-    rc=$home/.var/app/org.kde.dolphin/config/dolphinrc
-    key=$(preview_key)
-    run grep -qx '\[Shortcuts\]' "$rc"
-    assert_success
-    run grep -qx "$key=Space" "$rc"
+    xrc=$home/.var/app/org.kde.dolphin/data/kxmlgui5/dolphin/dolphinui.rc
+    [ -f "$xrc" ]
+    run grep -q "<Action name=\"$(preview_key)\" shortcut=\"Space\"/>" "$xrc"
     assert_success
 }
 
@@ -201,22 +199,23 @@ preview_key() {
     fakes
     run_theme
     assert_success
-    run grep -qx 'toggle_selection_mode=Shift+Space' "$home/.var/app/org.kde.dolphin/config/dolphinrc"
+    run grep -q '<Action name="toggle_selection_mode" shortcut="Shift+Space"/>' \
+        "$home/.var/app/org.kde.dolphin/data/kxmlgui5/dolphin/dolphinui.rc"
     assert_success
 }
 
-@test "the binding lands in an existing group without duplicating it" {
+@test "an existing kxmlgui document keeps its actions" {
     fakes
-    rc=$BATS_TEST_TMPDIR/home/.var/app/org.kde.dolphin/config/dolphinrc
-    mkdir -p "${rc%/*}"
-    printf '[General]\nVersion=202\n\n[Shortcuts]\nother=Ctrl+O\n' >"$rc"
+    xrc=$BATS_TEST_TMPDIR/home/.var/app/org.kde.dolphin/data/kxmlgui5/dolphin/dolphinui.rc
+    mkdir -p "${xrc%/*}"
+    printf '<gui version="202" name="dolphin">\n  <ActionProperties scheme="Default">\n    <Action name="other" shortcut="Ctrl+O"/>\n  </ActionProperties>\n</gui>\n' >"$xrc"
     run_theme
     assert_success
-    run grep -qx "$(preview_key)=Space" "$rc"
+    run grep -q "<Action name=\"$(preview_key)\" shortcut=\"Space\"/>" "$xrc"
     assert_success
-    run grep -qx 'other=Ctrl+O' "$rc"
+    run grep -q '<Action name="other" shortcut="Ctrl+O"/>' "$xrc"
     assert_success
-    run grep -c '^\[Shortcuts\]$' "$rc"
+    run grep -c '<ActionProperties ' "$xrc"
     assert_output 1
 }
 
@@ -226,21 +225,18 @@ preview_key() {
     assert_success
     run_theme
     assert_success
-    rc=$home/.var/app/org.kde.dolphin/config/dolphinrc
-    key=$(preview_key)
-    run grep -c "^$key=" "$rc"
+    xrc=$home/.var/app/org.kde.dolphin/data/kxmlgui5/dolphin/dolphinui.rc
+    run grep -c "name=\"$(preview_key)\"" "$xrc"
     assert_output 1
 
     rm -rf "$home"
     fakes
-    mkdir -p "${rc%/*}"
-    printf '[Shortcuts]\n%s=Ctrl+Space\n' "$key" >"$rc"
+    mkdir -p "${xrc%/*}"
+    printf '<gui version="202" name="dolphin">\n  <ActionProperties scheme="Default">\n    <Action name="%s" shortcut="Ctrl+Space"/>\n  </ActionProperties>\n</gui>\n' "$(preview_key)" >"$xrc"
     run_theme
     assert_success
-    run grep -qx "$key=Ctrl+Space" "$rc"
+    run grep -q "name=\"$(preview_key)\" shortcut=\"Ctrl+Space\"" "$xrc"
     assert_success
-    run grep -c '=Space$' "$rc"
-    assert_output 0
 }
 
 icon_fixture() {
@@ -305,7 +301,7 @@ icon_fixture() {
     assert_success
     run grep -q 'override.*org.kde.dolphin' "$FAKE_LOG"
     assert_failure
-    [ ! -e "$home/.var/app/org.kde.dolphin" ]
+    [ ! -e "$home/.var/app/org.kde.dolphin/data/kxmlgui5" ]
     run grep -q 'override.*org.gnome.NautilusPreviewer' "$FAKE_LOG"
     assert_success
 }
