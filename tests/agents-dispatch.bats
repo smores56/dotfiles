@@ -97,9 +97,10 @@ PY
     id=$(printf '%s\n' "$output" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
     assert_log "git -C $repo worktree add $repo/.worktrees/fix-the-flaky-test -b smores/fix-the-flaky-test HEAD"
     assert_log "agents-run start --run fix-the-flaky-test --task "
-    assert_log "--repo $repo --worktree $repo/.worktrees/fix-the-flaky-test --gate mise run check --goal fix the flaky test"
+    assert_log "--repo $repo --worktree $repo/.worktrees/fix-the-flaky-test --gate mise run check --goal fix the flaky test --interactive"
     assert_log "zellij --session $(hostname -s) action new-tab --name fix-the-flaky-test --cwd $repo/.worktrees/fix-the-flaky-test --"
-    assert_log "--child agents-worker"
+    assert_log "agents-worker "
+    assert_log "fix the flaky test"
     assert_log "action set-resurrect-command --pane-id terminal_9 --cwd $repo/.worktrees/fix-the-flaky-test -- agents-worker"
     run python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["run"]=="fix-the-flaky-test" and d["task"]=="'$id'" and d["tab"]==7 and d["pane"]=="terminal_9"' \
         "$XDG_STATE_HOME/agents/workers/$id.json"

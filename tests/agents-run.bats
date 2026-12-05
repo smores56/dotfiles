@@ -208,6 +208,19 @@ CHILD
     assert_equal "$(cat "$run_dir/tasks/thing/status")" green
 }
 
+@test "collect judges an interactive contract without result.json" {
+    start 'Edit README.md only.' --run run1 --task thing --repo "$repo" \
+        --worktree "$worktree" --gate 'true' --goal 'make the thing' --interactive
+    assert_success
+    git -C "$worktree" commit -q --allow-empty -m "chore: work"
+
+    run "$agent" collect --task-dir "$run_dir/tasks/thing"
+    assert_success
+    run python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["verdict"] == "green", d; assert d["dirty"] == ""; assert d["diff"]["head"] != d["diff"]["base"]' "$run_dir/tasks/thing/verdict.json"
+    assert_success
+    assert_equal "$(cat "$run_dir/tasks/thing/status")" green
+}
+
 @test "collect refuses green when the child did not commit" {
     start_thing
     assert_success
