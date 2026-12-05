@@ -38,6 +38,28 @@ case ${1:-} in
 esac
 
 [ -f "$cipher" ] || exit 0
+# mise exports MISE_ENV only to what it runs, and not at all for an empty set,
+# so unset is ambiguous: ask mise rather than let a hand run on a work machine
+# install the personal PAT.
+if [ -z "${MISE_ENV+x}" ]; then
+    # shellcheck disable=SC2016 # the inner shell expands it, under mise
+    MISE_ENV=$(cd "$root" && MISE_EXEC_AUTO_INSTALL=false \
+        mise exec -- sh -c 'printf %s "${MISE_ENV-}"') || {
+        log "cannot read the environment set from mise; run: mise exec -- sh scripts/decrypt-secrets.sh"
+        exit 1
+    }
+fi
+
+# The employer's machine installs none of the personal credentials. Remove what
+# an older run left behind; the hand-set GitHub token is not ours to touch.
+case ",${MISE_ENV-}," in
+    *,work,*)
+        rm -f "$secrets" "$neuralwatt_auth" "$ssh_key" "$zellij_token" "$matcha_pass" "$state"
+        log "work machine: removed the cipher's secrets and installed none"
+        exit 0 ;;
+esac
+pat_name=GITHUB_PERSONAL_PAT
+
 keycmd=$HOME/.local/bin/sops-age-key
 if [ -x "$keycmd" ]; then
     if ! reason=$("$keycmd" --check 2>&1); then
@@ -54,22 +76,6 @@ sha256_of() {
     if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1
 }
 
-# mise exports MISE_ENV only to what it runs, and not at all for an empty set,
-# so unset is ambiguous: ask mise rather than let a hand run on a work machine
-# fall through to the personal PAT.
-if [ -z "${MISE_ENV+x}" ]; then
-    # shellcheck disable=SC2016 # the inner shell expands it, under mise
-    MISE_ENV=$(cd "$root" && MISE_EXEC_AUTO_INSTALL=false \
-        mise exec -- sh -c 'printf %s "${MISE_ENV-}"') || {
-        log "cannot read the environment set from mise; run: mise exec -- sh scripts/decrypt-secrets.sh"
-        exit 1
-    }
-fi
-
-case ",${MISE_ENV-}," in
-    *,work,*) pat_name= ;;
-    *) pat_name=GITHUB_PERSONAL_PAT ;;
-esac
 
 want=$(sha256_of "$cipher")
 state_line=$(cat "$state" 2>/dev/null || true)

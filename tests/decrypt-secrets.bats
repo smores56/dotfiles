@@ -274,6 +274,28 @@ mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
     refute [ -e "$token" ]
 }
 
+@test "a work machine removes every cipher-owned file" {
+    run secrets
+    assert_success
+    assert [ -e "$secrets_env" ]
+    assert [ -e "$auth_file" ]
+    assert [ -e "$ssh_key" ]
+    assert [ -e "$token" ]
+    mkdir -p "$(dirname "$zellij_token")" "$(dirname "$matcha_pass")"
+    printf 'web
+' >"$zellij_token"
+    printf 'MATCHA_PASS_THUNDERMAIL=old\n' >"$matcha_pass"
+    mkdir -p "$(dirname "$token")"
+    printf 'ghp_hand\n' >"$token"
+    mise_env=desktop,work
+    run secrets
+    assert_success
+    for f in "$secrets_env" "$auth_file" "$ssh_key" "$zellij_token" "$matcha_pass" "$state"; do
+        refute [ -e "$f" ]
+    done
+    assert_equal "$(cat "$token")" ghp_hand
+}
+
 @test "a work machine keeps a token set by hand" {
     mkdir -p "$(dirname "$token")"
     printf 'ghp_hand\n' >"$token"
@@ -302,13 +324,13 @@ mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
     assert_equal "$(cat "$token")" ghp_hand
 }
 
-@test "a work machine skips the second decrypt" {
+@test "a work machine never decrypts" {
     mise_env=desktop,work
     run secrets
     assert_success
     run secrets
     assert_success
-    assert_equal "$(decrypts)" 1
+    assert_equal "$(decrypts)" 0
 }
 
 @test "a changed file decrypts again" {
@@ -378,10 +400,10 @@ mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
 }
 
 # --- the smortress ssh key
-# A fixed work environment keeps these cases on the key marker alone.
+# A personal environment keeps these cases on the key marker alone.
 
 @test "an untouched machine does not decrypt for the key again" {
-    mise_env=work
+    mise_env=
     run secrets
     assert_success
     before=$(decrypts)
@@ -391,7 +413,7 @@ mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
 }
 
 @test "a loosened key file is tightened without decrypting" {
-    mise_env=work
+    mise_env=
     run secrets
     assert_success
     chmod 644 "$ssh_key"
@@ -403,7 +425,7 @@ mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
 }
 
 @test "a deleted key file is restored without a changed file" {
-    mise_env=work
+    mise_env=
     run secrets
     assert_success
     rm "$ssh_key"
@@ -416,7 +438,7 @@ mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
 
 # A state file from before the key existed carries two fields.
 @test "a state file without the key marker decrypts once more" {
-    mise_env=work
+    mise_env=
     run secrets
     assert_success
     sha=$(cut -d' ' -f1 "$state")
