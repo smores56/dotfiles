@@ -80,6 +80,7 @@ that list deploys nothing and says to run `sh scripts/detect-envs.sh --save`.
 | --- | --- |
 | `macOS keeps its clone under ~/.local/state` | run `~/.local/state/dotfiles/scripts/install-mise.sh` instead |
 | `has no dotfile_groups` or `selects [...] but the environments need [...]` | run `sh scripts/detect-envs.sh --save` from the checkout, then re-run |
+| `conflicting dotfile declarations` | run `sh scripts/detect-envs.sh --save` from the checkout, then re-run |
 | `not a plain clone` | remove the old checkout and re-run |
 | mise refusing to replace a file | sort out the conflict by hand, then re-run |
 

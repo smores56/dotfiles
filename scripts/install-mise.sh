@@ -9,12 +9,21 @@
 set -eu
 
 REPO_URL=https://github.com/smores56/dotfiles.git
+
+die() { printf 'install-mise: %s\n' "$*" >&2; exit 1; }
+
+# DOTFILES_CHECKOUT names the checkout for a suite running a copy of this tree,
+# and nothing else: it has to be the tree the installer itself lives in.
+root=$(CDPATH='' cd -- "$(dirname "$0")/.." && pwd -P)
 case $(uname -s) in
     Darwin) CHECKOUT=${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles ;;
     *) CHECKOUT=/srv/git/github.com/smores56/dotfiles ;;
 esac
-
-die() { printf 'install-mise: %s\n' "$*" >&2; exit 1; }
+if [ -n "${DOTFILES_CHECKOUT:-}" ]; then
+    [ "$(CDPATH='' cd -- "$DOTFILES_CHECKOUT" 2>/dev/null && pwd -P)" = "$root" ] \
+        || die "DOTFILES_CHECKOUT must be the checkout this installer runs from"
+    CHECKOUT=$root
+fi
 
 envs=$(sh "$(dirname "$0")/detect-envs.sh") || die "could not infer the machine set"
 [ -n "$envs" ] || die "the inferred machine set is empty; set DOTFILES_ENVS"
@@ -34,15 +43,38 @@ printf 'install-mise: %s for %s\n' "$("$mise" --version)" "$envs"
 PATH=$HOME/.local/bin:$PATH
 export PATH
 
-# The first run only clones the checkout and links ~/.config/mise to its global/:
-# the environments and dotfile groups are saved there before anything deploys,
-# because the pre-dotfiles hook refuses to deploy without them.
+# Linking ~/.config/mise to the checkout's global/ makes mise load
+# conf.d/dotfiles.toml, where the identity and work groups both deploy
+# ~/.config/git/machine.inc; with no dotfile_groups list choosing between them
+# mise refuses that load. mise loads the config again after it clones, within
+# the same run, so no single invocation can link after the list exists: the
+# list is saved first, and it lives in the checkout's gitignored global/, which
+# is what the link will expose. Only the checkout this installer runs from may
+# hold it.
+save_selection() {
+    status=0
+    # MISE_CONFIG_DIR points --save at the directory the link will expose, and
+    # $root is the same tree resolved, so nothing can move it mid-run.
+    MISE_CONFIG_DIR=$root/global DOTFILES_ENVS=$envs \
+        sh "$(dirname "$0")/detect-envs.sh" --save || status=$?
+    # 3 is "wrote the selection", which is what a fresh machine needs.
+    [ "$status" -eq 0 ] || [ "$status" -eq 3 ] \
+        || die "could not save the machine set (detect-envs.sh exited $status)"
+}
+runs_from_checkout() { [ "$(CDPATH='' cd -- "$CHECKOUT" 2>/dev/null && pwd -P)" = "$root" ]; }
+
+# A machine an earlier order left linked but unselected cannot run mise at all,
+# so the save goes first once the checkout is there.
+if runs_from_checkout; then save_selection; fi
+
+# The first pass clones or fast-forwards the checkout without linking it.
+"$mise" bootstrap --from "$REPO_URL" --from-dir "$CHECKOUT" --only files --update --yes
+
+# The second save reads the updated tree, so the groups match what the link
+# exposes even when the checkout just gained an environment.
+if runs_from_checkout; then save_selection; fi
+
 "$mise" bootstrap \
     --from "$REPO_URL" --from-dir "$CHECKOUT" --config-dir global \
-    --only files --update --yes
-status=0
-DOTFILES_ENVS=$envs sh "$(dirname "$0")/detect-envs.sh" --save || status=$?
-# 3 is "wrote the selection", which is what a fresh machine needs.
-[ "$status" -eq 0 ] || [ "$status" -eq 3 ] \
-    || die "could not save the machine set (detect-envs.sh exited $status)"
+    --only files --yes
 "$mise" bootstrap -E "$envs" --skip user --yes "$@"

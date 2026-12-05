@@ -45,13 +45,20 @@ rm -rf "$source"
 cp -a "$root" "$source"
 git -C "$source" checkout -q -B ci-apply
 
-# The first run only clones and links; the machine's set and dotfile groups are
-# saved through the link before anything deploys, as install-mise.sh does.
+# Two passes, the order install-mise.sh runs: the first clones without linking,
+# because linking makes mise load the dotfiles config, which a machine with no
+# group selection cannot do. The selection is saved into the checkout between
+# the passes, then the second pass links it and everything applies through it.
+"$mise" bootstrap --from "file://$source?ref=ci-apply" --from-dir "$from_dir" \
+    --only files --yes
+status=0
+MISE_CONFIG_DIR=$from_dir/global DOTFILES_ENVS=$env_set \
+    sh "$from_dir/scripts/detect-envs.sh" --save || status=$?
+[ "$status" -eq 3 ] || fail "detect-envs.sh --save exited $status, not 3"
+[ "$(git -C "$from_dir" rev-parse --abbrev-ref HEAD)" = ci-apply ] \
+    || fail "the checkout did not take the named ref"
 "$mise" bootstrap --from "file://$source?ref=ci-apply" --from-dir "$from_dir" \
     --config-dir global --only files --yes
-status=0
-DOTFILES_ENVS=$env_set sh "$from_dir/scripts/detect-envs.sh" --save || status=$?
-[ "$status" -eq 3 ] || fail "detect-envs.sh --save exited $status, not 3"
 "$mise" bootstrap -E "$env_set" --skip packages,user --yes
 # From the home directory, as a machine runs it: the checkout is not the cwd.
 (cd "$HOME" && "$mise" -E "$env_set" dot status)

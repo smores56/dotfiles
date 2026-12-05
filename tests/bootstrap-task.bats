@@ -496,6 +496,8 @@ setup_file() {
     h=$BATS_TEST_TMPDIR/home
     local fake=$BATS_TEST_TMPDIR/fake-bin
     local log=$BATS_TEST_TMPDIR/install-mise.log
+    local tree=$BATS_TEST_TMPDIR/tree
+    checkout_copy "$tree"
     mkdir -p "$h/.local/bin" "$fake"
     cat >"$h/.local/bin/mise" <<EOF
 #!/bin/sh
@@ -507,8 +509,10 @@ EOF
     chmod +x "$h/.local/bin/mise"
     printf '#!/bin/sh\nexit 0\n' >"$fake/curl"
     chmod +x "$fake/curl"
+    # The copy is the checkout install-mise runs from, so the machine set it
+    # saves lands in the copy and not in this tree.
     run env -i HOME="$h" PATH="$fake:/usr/bin:/bin" DOTFILES_ENVS=identity \
-        sh "$dotfiles_root/scripts/install-mise.sh"
+        DOTFILES_CHECKOUT="$tree" sh "$tree/scripts/install-mise.sh"
     assert_success
     run grep -qxF "PATH=$h/.local/bin:$fake:/usr/bin:/bin" "$log"
     assert_success
@@ -522,6 +526,8 @@ EOF
     h=$BATS_TEST_TMPDIR/home
     local fake=$BATS_TEST_TMPDIR/fake-bin
     local log=$BATS_TEST_TMPDIR/install-mise.log
+    local tree=$BATS_TEST_TMPDIR/tree
+    checkout_copy "$tree"
     mkdir -p "$h/.local/bin" "$fake"
     cat >"$h/.local/bin/mise" <<EOF
 #!/bin/sh
@@ -532,8 +538,9 @@ EOF
     chmod +x "$h/.local/bin/mise"
     printf '#!/bin/sh\nexit 0\n' >"$fake/curl"
     chmod +x "$fake/curl"
+    # From a copy, so the checkout this OS keeps is only named, never touched.
     run env -i HOME="$h" PATH="$fake:/usr/bin:/bin" DOTFILES_ENVS=identity \
-        sh "$dotfiles_root/scripts/install-mise.sh"
+        sh "$tree/scripts/install-mise.sh"
     assert_success
     if [ "$os" = Darwin ]; then
         want=$h/.local/state/dotfiles
@@ -541,6 +548,81 @@ EOF
         want=/srv/git/github.com/smores56/dotfiles
     fi
     run grep -qF -- "--from-dir $want --config-dir global" "$log"
+    assert_success
+}
+
+# Linking the config dir makes mise load the dotfiles config, and with no group
+# list it refuses the identity and work groups' shared machine.inc, so the list
+# has to be saved before the pass that links.
+@test "install-mise saves the group list before mise links the config" {
+    h=$BATS_TEST_TMPDIR/home
+    local fake=$BATS_TEST_TMPDIR/fake-bin
+    local log=$BATS_TEST_TMPDIR/install-mise.log
+    local tree=$BATS_TEST_TMPDIR/tree
+    checkout_copy "$tree"
+    rm -f "$tree/global/config.local.toml" "$tree/global/miserc.local.toml"
+    mkdir -p "$h/.local/bin" "$fake"
+    cat >"$h/.local/bin/mise" <<EOF
+#!/bin/sh
+printf 'ARGS=%s\n' "\$*" >>"$log"
+case \${1-} in
+    --version) printf 'mise stub\n' ;;
+    bootstrap)
+        case \$* in
+            *--config-dir*)
+                if [ -e "$tree/global/config.local.toml" ]; then
+                    printf 'SELECTION=yes\n' >>"$log"
+                else
+                    printf 'SELECTION=no\n' >>"$log"
+                fi
+                ;;
+        esac
+        ;;
+esac
+exit 0
+EOF
+    chmod +x "$h/.local/bin/mise"
+    printf '#!/bin/sh\nexit 0\n' >"$fake/curl"
+    chmod +x "$fake/curl"
+    run env -i HOME="$h" PATH="$fake:/usr/bin:/bin" DOTFILES_ENVS=identity \
+        DOTFILES_CHECKOUT="$tree" sh "$tree/scripts/install-mise.sh"
+    assert_success
+    run grep -qxF 'SELECTION=yes' "$log"
+    assert_success
+    # Only the second pass links, so only it names the config dir.
+    run grep -c -- '--config-dir' "$log"
+    assert_output 1
+}
+
+# A machine an earlier order left linked but unselected cannot run mise at all,
+# so the installer writes the list before the first pass, not just before the
+# second.
+@test "install-mise repairs a linked checkout with no group list" {
+    h=$BATS_TEST_TMPDIR/home
+    local fake=$BATS_TEST_TMPDIR/fake-bin
+    local log=$BATS_TEST_TMPDIR/install-mise.log
+    local tree=$BATS_TEST_TMPDIR/tree
+    checkout_copy "$tree"
+    rm -f "$tree/global/config.local.toml" "$tree/global/miserc.local.toml"
+    mkdir -p "$h/.local/bin" "$fake"
+    link_checkout "$h" "$tree"
+    cat >"$h/.local/bin/mise" <<EOF
+#!/bin/sh
+printf 'ARGS=%s\n' "\$*" >>"$log"
+case \${1-} in
+    --version) printf 'mise stub\n' ;;
+    bootstrap)
+        # The link makes mise load the config, so no list means no run.
+        [ -e "$tree/global/config.local.toml" ] || exit 1
+        ;;
+esac
+exit 0
+EOF
+    chmod +x "$h/.local/bin/mise"
+    printf '#!/bin/sh\nexit 0\n' >"$fake/curl"
+    chmod +x "$fake/curl"
+    run env -i HOME="$h" PATH="$fake:/usr/bin:/bin" DOTFILES_ENVS=identity \
+        DOTFILES_CHECKOUT="$tree" sh "$tree/scripts/install-mise.sh"
     assert_success
 }
 
@@ -849,8 +931,7 @@ EOF
 # run_task [VAR=value...]: scripts/bootstrap-task.sh against $h.
 run_task() {
     env -i HOME="$h" PATH="/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin" \
-        DOTFILES_CHECKOUT="$h/no-checkout" "$@" \
-        sh "${task_script:-$dotfiles_root/scripts/bootstrap-task.sh}"
+        "$@" sh "${task_script:-$dotfiles_root/scripts/bootstrap-task.sh}"
 }
 
 # A recording git that still runs the real one, so a test can tell a scheduler
