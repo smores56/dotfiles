@@ -16,8 +16,16 @@ main | agents) ;;
 esac
 
 # "main" is the machine's one constant session, named by its hostname so the
-# tab bar says which box the window belongs to.
-host_session=$(hostname -s)
+# tab bar says which box the window belongs to. macOS's kernel hostname follows
+# DHCP/rDNS and can change; LocalHostName is the stable per-machine name.
+case $(uname -s) in
+Darwin) host_session=$(scutil --get LocalHostName 2>/dev/null) || host_session=$(hostname -s) ;;
+*) host_session=$(hostname -s) || host_session= ;;
+esac
+[ -n "$host_session" ] || {
+    printf 'zellij-terminal: cannot determine the host name\n' >&2
+    exit 1
+}
 
 # The name zellij knows each target by: main is the host session, agents its own.
 actual_session() {
@@ -143,7 +151,8 @@ esac
 
 has_session() {
     "$zellij" list-sessions --no-formatting 2>/dev/null |
-        grep "^$1 " | grep -qv '(EXITED'
+        awk -v name="$1" 'index($0, name " ") == 1 && index($0, "(EXITED") == 0 { found = 1 }
+            END { exit !found }'
 }
 
 focus_agents_pane() {
@@ -171,8 +180,8 @@ switch_window_session() {
     switch_current=$(session_of "$switch_title")
     case $switch_current in main | agents) ;; *) return 1 ;; esac
     [ "$switch_current" = "$switch_target" ] && return 0
-    "$zellij" --session "$(actual_session "$switch_current")" action switch-session "$switch_target" \
-        >/dev/null 2>&1 || return 1
+    "$zellij" --session "$(actual_session "$switch_current")" \
+        action switch-session "$(actual_session "$switch_target")" >/dev/null 2>&1 || return 1
     switch_i=0
     while [ "$switch_i" -lt 8 ]; do
         switch_rows=$(list_windows) || break
@@ -240,13 +249,10 @@ rows_fresh=
 if [ -z "$target_id" ]; then
     spawned=1
     if has_session "$(actual_session "$target")"; then
-        case $target in
-        main) "$zellij" terminal "$host_session" >/dev/null 2>&1 & ;;
-        agents) "$zellij" terminal agents >/dev/null 2>&1 & ;;
-        esac
+        "$zellij" terminal "$(actual_session "$target")" >/dev/null 2>&1 &
     else
         case $target in
-        main) "$zellij" terminal -c "$host_session" >/dev/null 2>&1 & ;;
+        main) "$zellij" terminal -c "$(actual_session "$target")" >/dev/null 2>&1 & ;;
         agents)
             "$zellij" terminal -c agents -- "$HOME/.local/bin/agents-orchestrator" >/dev/null 2>&1 &
             ;;

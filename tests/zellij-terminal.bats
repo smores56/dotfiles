@@ -117,10 +117,16 @@ EOF
     # it through the machine's hostname: pin one for the suite.
     cat > "$fake/hostname" <<'EOF'
 #!/bin/sh
+[ "${1-}" = "-s" ] || exit 2
+printf '%s\n' testhost
+EOF
+    cat > "$fake/scutil" <<'EOF'
+#!/bin/sh
+[ "${1-}" = "--get" ] && [ "${2-}" = "LocalHostName" ] || exit 2
 printf '%s\n' testhost
 EOF
     chmod +x "$fake/zellij" "$fake/umbriel" "$fake/aerospace" "$fake/uname" \
-        "$fake/hostname"
+        "$fake/hostname" "$fake/scutil"
     export PATH=$fake:$PATH
     unset ZELLIJ_BIN ZELLIJ ZELLIJ_SESSION_NAME ZELLIJ_SESSION_ID ZELLIJ_PANE_ID
     unset FAKE_UNAME FAKE_SPAWN_DELAY FAKE_SWITCH_LATE
@@ -358,6 +364,17 @@ refute_log() { run grep -qF "$1" "$LOG"; assert_failure; }
     assert_log 'umbriel msg window-focus win-3'
 }
 
+@test "main switches an agents window in place by one direct CLI call" {
+    windows "$(window win-7 ws-1 'agents | zsh')" > "$FAKE_WINDOWS"
+    windows "$(window win-7 ws-1 'testhost | maki')" > "$FAKE_SWITCH_WINDOWS"
+    umbriel_workspace
+    run "$helper" main
+    assert_success
+    assert_log 'zellij --session agents action switch-session testhost'
+    refute_log 'zellij terminal'
+    assert_log 'umbriel msg window-focus win-7'
+}
+
 @test "a freshly attached client is switched without a keystroke" {
     # The patched server fans a clientless CLI switch out to the session's
     # attached clients, and the window moves a moment later: the helper confirms
@@ -405,7 +422,7 @@ refute_log() { run grep -qF "$1" "$LOG"; assert_failure; }
     windows "$(window win-3 ws-1 'testhost | maki')" > "$FAKE_WINDOWS"
     windows "$(window win-3 ws-1 'agents | zsh')" > "$FAKE_SWITCH_WINDOWS"
     umbriel_workspace
-    export ZELLIJ_SESSION_NAME=main ZELLIJ_PANE_ID=terminal_9
+    export ZELLIJ_SESSION_NAME=testhost ZELLIJ_PANE_ID=terminal_9
     run "$helper" agents
     assert_success
     # An inherited pane context would route the action back to its own session,
