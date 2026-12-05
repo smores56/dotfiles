@@ -1,0 +1,27 @@
+#!/bin/sh
+# The worker launcher, and the command a worker pane is resurrected with. It
+# resumes a session id when one exists and otherwise starts it with the brief,
+# so re-running it (Zellij resurrection, a second dispatch) is safe.
+set -eu
+
+id=${1:-}
+[ -n "$id" ] || {
+    printf 'usage: agents-worker <session-id> [brief|-]\n' >&2
+    exit 2
+}
+shift
+
+if maki session list --global --json 2>/dev/null | grep -q "\"$id\""; then
+    exec maki -r "$id"
+fi
+
+if [ "${1:-}" = "-" ]; then
+    brief=$(cat)
+elif [ "$#" -gt 0 ]; then
+    brief=$*
+else
+    printf 'agents-worker: a new session needs a brief\n' >&2
+    exit 2
+fi
+
+exec maki --session-id "$id" "$brief"
