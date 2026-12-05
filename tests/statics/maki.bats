@@ -30,3 +30,16 @@ load ../helpers
     run grep -nE 'neuralwatt/|baseten/' "$dotfiles_root/home/.config/maki/init.lua"
     assert_failure
 }
+
+@test "the bash deny list covers absolute and home paths" {
+    local perms="$dotfiles_root/home/.config/maki/permissions.toml"
+    # The /** form is a path scope; bash commands need the string prefixes.
+    run grep -F -- '"rm -rf /*"' "$perms"
+    assert_success
+    run grep -F -- '"rm -rf ~/.config*"' "$perms"
+    assert_success
+    run grep -F -- '"rm -rf $HOME/.ssh*"' "$perms"
+    assert_success
+    run grep -nE -- '^[[:space:]]*"[^"]*/\*\*"' "$perms"
+    assert_failure
+}

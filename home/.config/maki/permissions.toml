@@ -3,18 +3,19 @@
 [bash]
 deny = [
   # Any absolute path, the home directory itself, and the settings a rebuild
-  # cannot recover without the offline kit.
+  # cannot recover without the offline kit. These are string prefixes: maki's
+  # /** form is a filesystem path scope, not a bash command scope.
   "sudo *",
-  "rm -rf /**",
-  "rm -fr /**",
+  "rm -rf /*",
+  "rm -fr /*",
   "rm -rf ~",
   "rm -rf $HOME",
-  "rm -rf ~/.ssh/**",
-  "rm -rf ~/.config/**",
-  "rm -rf ~/Documents/**",
-  "rm -rf $HOME/.ssh/**",
-  "rm -rf $HOME/.config/**",
-  "rm -rf $HOME/Documents/**",
+  "rm -rf ~/.ssh*",
+  "rm -rf ~/.config*",
+  "rm -rf ~/Documents*",
+  "rm -rf $HOME/.ssh*",
+  "rm -rf $HOME/.config*",
+  "rm -rf $HOME/Documents*",
   "git push --force *",
   "git push -f *",
   "git push * --force *",
