@@ -78,8 +78,46 @@ if orchestrator_session and orchestrator_session ~= "" then
     local sok, serr = pcall(orchestrator.setup, { session = orchestrator_session })
     if not sok then
       maki.log.warn("orchestrator: setup: " .. tostring(serr))
-    else
     end
+    -- Steering a live worker: the message lands on disk and the worker's own
+    -- plugin delivers it, because prompt cannot cross processes.
+    local iok, inbox = pcall(require, "inbox")
+    if not iok then
+      maki.log.warn("inbox: load: " .. tostring(inbox))
+    else
+      maki.api.register_tool({
+        name = "send_message",
+        description = "Queue a message for a worker session. The worker reads it at its next turn; this returns once the message is on disk.",
+        schema = {
+          type = "object",
+          properties = {
+            id = { type = "string", description = "The worker session id a dispatch reported." },
+            text = { type = "string", description = "What to tell the worker." },
+          },
+          required = { "id", "text" },
+        },
+        handler = function(input)
+          local path, err = inbox.enqueue({ id = input.id, text = input.text })
+          if not path then
+            return { is_error = true, llm_output = "could not queue: " .. tostring(err) }
+          end
+          return "queued for " .. input.id
+        end,
+      })
+    end
+  end
+end
+
+-- A worker session drains the messages its dispatcher queues. Only the process
+-- that owns the session's event loop can deliver into it.
+local worker_session = maki.uv.os_getenv("MAKI_WORKER_SESSION")
+if worker_session and worker_session ~= "" then
+  local ok, inbox = pcall(require, "inbox")
+  if not ok then
+    maki.log.warn("inbox: load: " .. tostring(inbox))
+  else
+    local sok, serr = pcall(inbox.setup, { id = worker_session })
+    if not sok then maki.log.warn("inbox: setup: " .. tostring(serr)) end
   end
 end
 

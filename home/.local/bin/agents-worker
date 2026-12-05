@@ -11,6 +11,11 @@ id=${1:-}
 }
 shift
 
+# init.lua starts the inbox drainer only in a worker, so one maki process
+# cannot deliver into another's event loop.
+MAKI_WORKER_SESSION=$id
+export MAKI_WORKER_SESSION
+
 if maki session list --global --json 2>/dev/null | grep -q "\"$id\""; then
     exec maki -r "$id"
 fi
