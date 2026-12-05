@@ -136,7 +136,7 @@ end)
 
 check("encode writes valid JSON and escapes strings", function()
   local state = M.new()
-  state = apply(state, { { op = "add", content = 'say "hi"\nnow' } })
+  state = apply(state, { { op = "add", content = 'say "hi"', detail = "line1\nline2" } })
   local json = M.encode(state)
   local out = os.getenv("MAKI_TODO_ENCODE_OUT")
   if out then
@@ -146,7 +146,8 @@ check("encode writes valid JSON and escapes strings", function()
   end
   eq(json:sub(1, 1), "{", "object start")
   truthy(json:find('"version":1', 1, true), "version")
-  truthy(json:find('\\"hi\\"\\nnow', 1, true), "escaped content")
+  truthy(json:find('\\"hi\\"', 1, true), "escaped content")
+  truthy(json:find('line1\\nline2', 1, true), "escaped detail")
   truthy(json:find('"items":[', 1, true), "items array")
 end)
 
@@ -194,6 +195,73 @@ check("the item cap rejects the batch", function()
   local _, _, err = M.apply(state, ops, 100)
   truthy(err and err:find("full", 1, true), "full error")
   eq(#state.items, 0, "state untouched")
+end)
+
+
+check("the pointer reports done/total and the next step", function()
+  local state = seeded()
+  state = apply(state, {
+    { op = "update", id = "t1", status = "completed" },
+    { op = "update", id = "t2", status = "in_progress" },
+  })
+  eq(M.pointer(state), "1/3 · write the fix", "pointer")
+  eq(M.pointer(M.new()), nil, "no plan")
+end)
+
+check("the panel shows names, the current detail, and folded summaries", function()
+  local state = M.new()
+  local ops = {}
+  for i = 1, 7 do
+    ops[#ops + 1] = { op = "add", content = "step " .. i }
+  end
+  state = apply(state, ops)
+  state = apply(state, {
+    { op = "update", id = "t1", status = "completed" },
+    { op = "update", id = "t2", status = "completed" },
+    { op = "update", id = "t3", status = "in_progress", detail = "the current body" },
+  })
+  local lines = M.panel_lines(state, {})
+  local text = {}
+  for i, line in ipairs(lines) do
+    text[i] = line.text
+  end
+  eq(text[1], "[>] step 3", "current first")
+  eq(text[2], "    the current body", "current detail")
+  eq(lines[2].style, "detail", "detail style")
+  truthy(table.concat(text, "\n"):find("2 done", 1, true), "completed folded")
+end)
+
+check("the panel puts a later current step first", function()
+  local state = M.new()
+  local ops = {}
+  for i = 1, 6 do
+    ops[#ops + 1] = { op = "add", content = "step " .. i }
+  end
+  state = apply(state, ops)
+  state = apply(state, { { op = "update", id = "t4", status = "in_progress" } })
+  local lines = M.panel_lines(state, {})
+  eq(lines[1].text, "[>] step 4", "current first")
+end)
+
+check("truncation stays valid UTF-8", function()
+  local state = M.new()
+  state = apply(state, { { op = "add", content = string.rep("汉", 20) } })
+  state = apply(state, { { op = "update", id = "t1", status = "in_progress" } })
+  truthy(utf8.len(M.pointer(state)), "valid utf8")
+end)
+
+check("the transcript diff names changes and a reorder", function()
+  local before = seeded()
+  local after = apply(before, {
+    { op = "update", id = "t1", status = "completed" },
+    { op = "add", content = "write the test" },
+  })
+  local text = table.concat(M.diff_lines(before, after), "\n")
+  truthy(text:find("completed", 1, true), "status change")
+  truthy(text:find("write the test", 1, true), "added item")
+  truthy(not text:find("run the gate", 1, true), "unchanged items are omitted")
+  local moved = apply(before, { { op = "move", id = "t3", before = "t1" } })
+  truthy(table.concat(M.diff_lines(before, moved), "\n"):find("reordered", 1, true), "reorder")
 end)
 
 io.write(string.format("%d passed, %d failed\n", passed, failed))

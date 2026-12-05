@@ -12,6 +12,7 @@ os.execute("mkdir -p '" .. root .. "'")
 local registered = {}
 local warnings = {}
 local data_dir_sessions = {}
+local segments = {}
 
 maki = {
   api = {
@@ -36,6 +37,30 @@ maki = {
     data_dir = function(opts)
       data_dir_sessions[#data_dir_sessions + 1] = opts and opts.session
       return root, nil
+    end,
+    current = function()
+      return "S1"
+    end,
+  },
+  keymap = {
+    set = function() end,
+  },
+  ui = {
+    status_segment = function(segment)
+      segments[#segments + 1] = segment
+    end,
+    buf = function()
+      return { set_lines = function() end, line = function() end }
+    end,
+    open_win = function()
+      return {
+        is_open = function()
+          return true
+        end,
+        hide = function() end,
+        show = function() end,
+        set_config = function() end,
+      }
     end,
   },
   fs = {
@@ -159,6 +184,16 @@ check("a handler call writes the plan and returns a terse ack", function()
   local json = read_plan()
   truthy(json:find('"content":"first"', 1, true), "first step in the file")
   truthy(json:find('"content":"second"', 1, true), "second step in the file")
+end)
+
+check("the handler updates the status pointer", function()
+  local found = false
+  for _, segment in ipairs(segments) do
+    if segment.text and segment.text:find("/2", 1, true) then
+      found = true
+    end
+  end
+  truthy(found, "status segment")
 end)
 
 check("an invalid batch leaves the file unchanged", function()

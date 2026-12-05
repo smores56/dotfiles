@@ -5,6 +5,8 @@ local Planner = require("todo_state")
 
 local sessions = {}
 local locks = {}
+local views = {}
+local focused_session = nil
 
 local function sanitize_task(task)
   return ((task or "main"):gsub("[^%w_-]", "_"))
@@ -99,6 +101,144 @@ local function save_state(session, task, plan)
   return true
 end
 
+local function body_for(lines)
+  if not (maki.ui and maki.ui.buf) then
+    return nil
+  end
+  local spans = {}
+  for index, line in ipairs(lines) do
+    local style = "foreground"
+    local prefix = line:sub(1, 1)
+    if prefix == "+" then
+      style = "diff_new"
+    elseif prefix == "-" then
+      style = "diff_old"
+    end
+    spans[index] = { { line, style } }
+  end
+  local buf = maki.ui.buf({ scratch = true })
+  if not buf then
+    return nil
+  end
+  buf:set_lines(spans)
+  return buf
+end
+
+local function view_for(session)
+  views[session] = views[session] or { hidden = false, details = false, manual = false }
+  return views[session]
+end
+
+local function close_view(view)
+  if view.win and view.win:is_open() then
+    view.win:hide()
+  end
+end
+
+local STYLE = {
+  current = "todo_in_progress",
+  pending = "todo_pending",
+  detail = "dim",
+  muted = "dim",
+}
+
+-- The panel is a fixed-height split, so fold the overflow instead of clipping.
+local function fit(lines, max)
+  if #lines <= max then
+    return lines
+  end
+  local out = {}
+  for index = 1, max - 1 do
+    out[index] = lines[index]
+  end
+  out[max] = { text = string.format("+%d more", #lines - (max - 1)), style = "muted" }
+  return out
+end
+
+local function clamp_lines(lines, max)
+  if #lines <= max then
+    return lines
+  end
+  local out = {}
+  for index = 1, max - 1 do
+    out[index] = lines[index]
+  end
+  out[max] = string.format("+%d more", #lines - (max - 1))
+  return out
+end
+
+local function sync(session)
+  if not (maki.ui and maki.ui.status_segment) then
+    return
+  end
+  local view = view_for(session)
+  local plan, err = state_for(session, "main")
+  if not plan then
+    maki.log.warn("todo: " .. tostring(err))
+    maki.ui.status_segment({ id = "plan", session = session, remove = true })
+    close_view(view)
+    return
+  end
+
+  if #plan.items == 0 then
+    maki.ui.status_segment({ id = "plan", session = session, remove = true })
+    close_view(view)
+    return
+  end
+
+  local pointer = Planner.pointer(plan)
+  if pointer then
+    maki.ui.status_segment({ id = "plan", session = session, text = pointer })
+  else
+    maki.ui.status_segment({ id = "plan", session = session, remove = true })
+  end
+
+  local active = false
+  for _, item in ipairs(plan.items) do
+    if item.status == "pending" or item.status == "in_progress" then
+      active = true
+      break
+    end
+  end
+  if view.hidden or not active or not (maki.ui.buf and maki.ui.open_win) then
+    close_view(view)
+    return
+  end
+
+  local lines = fit(Planner.panel_lines(plan, { show_details = view.details }), 5)
+  local height = math.max(3, #lines + 2)
+  if not (view.win and view.win:is_open()) then
+    view.buf = maki.ui.buf({ scratch = true })
+    view.win = maki.ui.open_win(view.buf, {
+      split = "panel",
+      height = height,
+      order = 10,
+      title = " Plan ",
+      focus = false,
+      session = session,
+      footer = { { "Ctrl+T", "hide" }, { "Alt+E", "details" } },
+    })
+  end
+  if not (view.buf and view.win) then
+    return
+  end
+
+  local spans = {}
+  for index, line in ipairs(lines) do
+    spans[index] = { { line.text, STYLE[line.style] or "foreground" } }
+  end
+  view.buf:set_lines(spans)
+  view.win:set_config({ height = height })
+  view.win:show()
+end
+
+local function safe_sync(session)
+  local ok, err = pcall(sync, session)
+  if not ok then
+    maki.log.warn("todo: sync: " .. tostring(err))
+  end
+end
+
 local DESCRIPTION = [[Update this session's plan in place. Send only the changes, never the whole list.
 
 Ops:
@@ -158,6 +298,23 @@ maki.api.register_tool({
     return string.format("%d op%s", count, count == 1 and "" or "s")
   end,
 
+  restore = function(input, output, is_error, ctx)
+    local stored = ctx and ctx.state and ctx:state()
+    local diff = type(stored) == "table" and stored.diff or nil
+    local clean = {}
+    if type(diff) == "table" then
+      for _, line in ipairs(diff) do
+        if type(line) == "string" then
+          clean[#clean + 1] = line
+        end
+      end
+    end
+    if #clean == 0 then
+      return nil
+    end
+    return body_for(clean)
+  end,
+
   handler = function(input, ctx)
     local session = ctx:session_id()
     if not session then
@@ -187,23 +344,169 @@ maki.api.register_tool({
         break
       end
     end
+
     if read_only then
       sessions[session][task] = next_state
-    else
-      local saved, save_err = save_state(session, task, next_state)
-      if not saved then
-        return finish({ llm_output = "todo: could not save the plan: " .. tostring(save_err), is_error = true })
-      end
+      permit:release()
+      return { llm_output = ack }
     end
-    return finish({ llm_output = ack })
+
+    local saved, save_err = save_state(session, task, next_state)
+    if not saved then
+      return finish({ llm_output = "todo: could not save the plan: " .. tostring(save_err), is_error = true })
+    end
+
+    local diff = clamp_lines(Planner.diff_lines(current, next_state), 8)
+    permit:release()
+    safe_sync(session)
+    local result = { llm_output = ack, state = { diff = diff } }
+    local body = body_for(diff)
+    if body then
+      result.body = body
+    end
+    return result
   end,
 })
+
+local function current_session()
+  if focused_session then
+    return focused_session
+  end
+  if maki.session.current then
+    return maki.session.current()
+  end
+  return nil
+end
+
+local function toggle_panel()
+  local session = current_session()
+  if not session then
+    return false
+  end
+  local view = view_for(session)
+  local plan = state_for(session, "main")
+  if not plan then
+    return false
+  end
+  local active = false
+  for _, item in ipairs(plan.items) do
+    if item.status == "pending" or item.status == "in_progress" then
+      active = true
+      break
+    end
+  end
+  if not active then
+    return false
+  end
+  view.manual = true
+  view.hidden = not view.hidden
+  safe_sync(session)
+  return true
+end
+
+local function toggle_details()
+  local session = current_session()
+  if not session then
+    return false
+  end
+  local view = view_for(session)
+  local plan = state_for(session, "main")
+  if not plan then
+    return false
+  end
+  local active = false
+  for _, item in ipairs(plan.items) do
+    if item.status == "pending" or item.status == "in_progress" then
+      active = true
+      break
+    end
+  end
+  if not active then
+    return false
+  end
+  view.details = not view.details
+  safe_sync(session)
+  return true
+end
+
+maki.keymap.set({ "n", "i" }, "<C-t>", toggle_panel, { desc = "Toggle plan panel" })
+maki.keymap.set({ "n", "i" }, "<A-e>", toggle_details, { desc = "Toggle plan details" })
+
+maki.api.create_autocmd("SessionFocusChanged", {
+  callback = function(ev)
+    -- The event names the session being left; the new one is the current one.
+    local session = maki.session.current()
+    if session then
+      focused_session = session
+      safe_sync(session)
+    end
+  end,
+})
+
+maki.api.create_autocmd("TurnStart", {
+  callback = function(ev)
+    local session = ev.data and ev.data.session_id
+    if not session then
+      return
+    end
+    local view = view_for(session)
+    if not view.manual then
+      view.hidden = false
+    end
+    safe_sync(session)
+  end,
+})
+
+maki.api.create_autocmd("TurnEnd", {
+  callback = function(ev)
+    local session = ev.data and ev.data.session_id
+    if not session then
+      return
+    end
+    local view = view_for(session)
+    if not view.manual then
+      view.hidden = true
+    end
+    safe_sync(session)
+  end,
+})
+
+maki.api.create_autocmd("TaskFocusChanged", {
+  callback = function(ev)
+    local session = ev.data and ev.data.session_id
+    if not session then
+      return
+    end
+    focused_session = session
+    safe_sync(session)
+  end,
+})
+
+if maki.defer_fn then
+  maki.defer_fn(function()
+    local session = maki.session.current()
+    if session then
+      focused_session = session
+      safe_sync(session)
+    end
+  end, 0)
+end
 
 maki.api.create_autocmd("SessionEnd", {
   callback = function(ev)
     local session = ev.data and ev.data.session_id
     if not session then
       return
+    end
+    if maki.ui and maki.ui.status_segment then
+      maki.ui.status_segment({ id = "plan", session = session, remove = true })
+    end
+    if views[session] then
+      close_view(views[session])
+    end
+    views[session] = nil
+    if focused_session == session then
+      focused_session = nil
     end
     sessions[session] = nil
     local prefix = session .. "\0"
