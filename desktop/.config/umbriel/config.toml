@@ -115,6 +115,17 @@ output = "DP-1"
 name = "secondary"
 output = "eDP-1"
 
+# Clamshell: a closed lid never disconnects eDP-1, so without this the panel
+# stays an enabled output left of DP-1, "secondary" lives off-screen, and
+# workspace-switch warps the pointer onto it (new windows follow). Disabling the
+# output removes it from the layout and powers it off; windows on it evacuate to
+# DP-1 and return when the lid opens. An empty "secondary" stays with the
+# disabled output and leaves name lookup, so its binds no-op until the lid opens.
+# The event also runs once at startup, covering a login with the lid shut.
+[events]
+lid_close = "umbriel msg output-disable eDP-1"
+lid_open = "umbriel msg output-enable eDP-1"
+
 [keybinds]
 # Shell chords: Act is Mod; utilities sit on Mod+Alt.
 "Mod+Space" = { action = "spawn noctalia msg panel-toggle launcher", repeat = false }
