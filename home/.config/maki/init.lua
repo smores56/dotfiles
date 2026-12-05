@@ -120,14 +120,20 @@ end
 -- A worker session drains the messages its dispatcher queues. Only the process
 -- that owns the session's event loop can deliver into it.
 local worker_session = maki.uv.os_getenv("MAKI_WORKER_SESSION")
-if worker_session and worker_session ~= "" then
-  local ok, inbox = pcall(require, "inbox")
-  if not ok then
-    maki.log.warn("inbox: load: " .. tostring(inbox))
-  else
-    local sok, serr = pcall(inbox.setup, { id = worker_session })
-    if not sok then maki.log.warn("inbox: setup: " .. tostring(serr)) end
-  end
+if worker_session and worker_session ~= "" and worker_session ~= orchestrator_session then
+  -- current() is nil while the config loads, so claim the inbox only once this
+  -- process is known to own the session it names. A nested maki inherits the
+  -- variable and must not start a second drainer on the same inbox.
+  maki.defer_fn(function()
+    if maki.session.current() ~= worker_session then return end
+    local ok, inbox = pcall(require, "inbox")
+    if not ok then
+      maki.log.warn("inbox: load: " .. tostring(inbox))
+    else
+      local sok, serr = pcall(inbox.setup, { id = worker_session })
+      if not sok then maki.log.warn("inbox: setup: " .. tostring(serr)) end
+    end
+  end, 0)
 end
 
 -- Reset this session's history once it passes half the context window instead

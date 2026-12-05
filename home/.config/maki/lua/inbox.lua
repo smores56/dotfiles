@@ -64,10 +64,22 @@ function M.enqueue(opts)
   return path
 end
 
--- Minimal JSON string escaping for the one field we write.
+-- JSON string escaping for the one field we write. Every C0 control needs an
+-- escape, or the file is not valid JSON and decode refuses it.
+local ESCAPES = {
+  ['"'] = '\\"',
+  ["\\"] = "\\\\",
+  ["\b"] = "\\b",
+  ["\f"] = "\\f",
+  ["\n"] = "\\n",
+  ["\r"] = "\\r",
+  ["\t"] = "\\t",
+}
+
 function M.escape(text)
-  return (text:gsub("\\", "\\\\"):gsub('"', '\\"'):gsub("\n", "\\n")
-    :gsub("\r", "\\r"):gsub("\t", "\\t"))
+  return (text:gsub('[%z\1-\31\\"]', function(char)
+    return ESCAPES[char] or string.format("\\u%04x", char:byte())
+  end))
 end
 
 -- Deliver everything currently queued, oldest first. Stops at the first
@@ -90,22 +102,29 @@ function M.drain(opts)
 
   local base = dir:match("^(.*)/inbox$") or dir
   local delivered = base .. "/delivered"
+  local bad = base .. "/bad"
   local done = 0
   for _, name in ipairs(names) do
     local raw = io.read(dir .. "/" .. name)
-    if raw then
-      local okd, msg = pcall(decode, raw)
-      local text = okd and type(msg) == "table" and msg.text or nil
-      if type(text) ~= "string" or text == "" then
-        return done, "unreadable message " .. name
-      end
-      local ok, derr = deliver(text)
-      if not ok then return done, derr end
-      io.mkdir(delivered)
-      local moved, merr = io.rename(dir .. "/" .. name, delivered .. "/" .. name)
-      if not moved then return done, merr end
-      done = done + 1
+    if not raw then
+      -- fs.read refuses invalid UTF-8; move it aside rather than wedge on it.
+      io.mkdir(bad)
+      io.rename(dir .. "/" .. name, bad .. "/" .. name)
+      return done, "unreadable message " .. name
     end
+    local okd, msg = pcall(decode, raw)
+    local text = okd and type(msg) == "table" and msg.text or nil
+    if type(text) ~= "string" or text == "" then
+      io.mkdir(bad)
+      io.rename(dir .. "/" .. name, bad .. "/" .. name)
+      return done, "unreadable message " .. name
+    end
+    local ok, derr = deliver(text)
+    if not ok then return done, derr end
+    io.mkdir(delivered)
+    local moved, merr = io.rename(dir .. "/" .. name, delivered .. "/" .. name)
+    if not moved then return done, merr end
+    done = done + 1
   end
   return done
 end
@@ -117,14 +136,23 @@ function M.setup(opts)
   local root = opts.root or state_root()
   local dir = root .. "/" .. id .. "/inbox"
   local io = opts.io or M.io()
+  -- One drain at a time: prompt can yield, and the other tick must not read a
+  -- message this one has already delivered but not yet renamed.
+  local draining = false
   local function tick()
-    local ok, err = pcall(M.drain, {
-      dir = dir,
-      io = io,
-      deliver = function(text)
-        return maki.session.prompt(text, { session = id })
-      end,
-    })
+    if draining then return end
+    draining = true
+    local ok, err = pcall(function()
+      local _, derr = M.drain({
+        dir = dir,
+        io = io,
+        deliver = function(text)
+          return maki.session.prompt(text, { session = id })
+        end,
+      })
+      if derr then maki.log.warn("inbox: " .. derr) end
+    end)
+    draining = false
     if not ok then maki.log.warn("inbox: " .. tostring(err)) end
   end
   maki.api.create_autocmd("TurnEnd", { callback = tick })

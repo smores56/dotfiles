@@ -88,7 +88,7 @@ test("a failed delivery leaves the message for the next tick", function()
     eq(fs.files["/w/delivered/1.json"], nil)
 end)
 
-test("an unreadable message stops the queue instead of vanishing", function()
+test("an unreadable message is moved aside, not retried forever", function()
     local fs = memory()
     fs.files["/w/inbox/1.json"] = "not json"
     local n, err = inbox.drain({
@@ -98,8 +98,13 @@ test("an unreadable message stops the queue instead of vanishing", function()
         deliver = function() return "started" end,
     })
     eq(n, 0)
-    eq(err ~= nil, true)
-    eq(fs.files["/w/inbox/1.json"], "not json")
+    eq(err, "unreadable message 1.json")
+    eq(fs.files["/w/inbox/1.json"], nil)
+    eq(fs.files["/w/bad/1.json"], "not json")
+end)
+
+test("every control character is escaped", function()
+    eq(inbox.escape("a\b\1z\"q"), "a\\b\\u0001z\\\"q")
 end)
 
 test("enqueue writes atomically and escapes the text", function()
