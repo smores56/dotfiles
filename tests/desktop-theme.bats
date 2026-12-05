@@ -186,8 +186,11 @@ run_theme() {
     [ -L "$tb/abc.default-esr/chrome/userChrome.css" ]
 }
 
-@test "the post-dotfiles hook reruns the Thunderbird wiring" {
+@test "the post-dotfiles hook reruns the Thunderbird wiring and Glance" {
     run grep -q 'sh "$checkout/scripts/install-desktop-theme.sh" --thunderbird' \
+        "$dotfiles_root/global/mise.desktop.toml"
+    assert_success
+    run grep -q 'systemctl --user try-restart glance.service' \
         "$dotfiles_root/global/mise.desktop.toml"
     assert_success
 }
@@ -218,17 +221,22 @@ EOF
 
 @test "the Glance quadlet is user-level, loopback-only and pinned" {
     unit=$dotfiles_root/desktop/.config/containers/systemd/glance.container
+    cfg=$dotfiles_root/desktop/.config/glance/glance.yml
     [ -f "$unit" ]
     run grep -qx 'Image=docker.io/glanceapp/glance:v0.8.8' "$unit"
     assert_success
     run grep -qx 'PublishPort=127.0.0.1:8099:8080' "$unit"
     assert_success
+    # A second bare PublishPort would expose the page on every interface.
+    run grep -c '^PublishPort=' "$unit"
+    assert_output 1
     run grep -qx 'Volume=%h/.config/glance:/app/config:ro,Z' "$unit"
     assert_success
     run grep -qx 'WantedBy=default.target' "$unit"
     assert_success
-    run grep -q '^PublishPort=.*0\.0\.0\.0' "$unit"
-    assert_failure
+    # The published container port must be the one Glance listens on.
+    [ "$(sed -n 's/^PublishPort=.*:\([0-9]*\)$/\1/p' "$unit")" = \
+        "$(sed -n 's/^  port: \([0-9]*\)$/\1/p' "$cfg")" ]
 }
 
 @test "the Glance page is the clock and is deployed" {
@@ -242,7 +250,7 @@ EOF
     # The container mounts this directory; a symlink into the checkout would
     # dangle inside it.
     [ ! -L "$home/.config/glance/glance.yml" ]
-    [ -f "$home/.config/containers/systemd/glance.container" ]
+    [ -L "$home/.config/containers/systemd/glance.container" ]
 }
 
 @test "the custom start page is gone" {

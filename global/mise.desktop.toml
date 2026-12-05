@@ -67,7 +67,13 @@ fi
 # precede. The post-packages run above already added the sandbox mount, so a `d`
 # afterwards only has to link the profile it just created.
 checkout="{{ mise_config_dir | canonicalize | dirname }}"
-sh "$checkout/scripts/install-desktop-theme.sh" --thunderbird'''
+sh "$checkout/scripts/install-desktop-theme.sh" --thunderbird
+# A copy-mode config can land with a label the running container cannot read,
+# and the container's :Z mount is only relabelled on creation; a restart is
+# also how a config edit takes effect.
+if [ "$(uname -s)" = Linux ] && command -v systemctl >/dev/null 2>&1; then
+    systemctl --user try-restart glance.service >/dev/null 2>&1 || true
+fi'''
 
 # Two host hand-offs after packages: the desktop's flatpak wiring (theme mounts
 # and gsettings, in scripts/install-desktop-theme.sh) and the Waterfox speech
