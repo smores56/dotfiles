@@ -91,10 +91,15 @@ load ../helpers
     assert_success
 }
 
-@test "zellij uses its built-in ansi theme" {
+@test "zellij uses its built-in ansi theme with the standalone palette" {
     run grep -qxF 'theme "ansi"' "$dotfiles_root/home/.config/zellij/config.kdl.tera"
     assert_success
     # A copy under themes/ would shadow the binary's own theme.
     run test -e "$dotfiles_root/home/.config/zellij/themes"
     assert_failure
+    # Built-in ansi carries no terminal_colors, so the window needs this table.
+    run grep -qF 'black "#393552"' "$dotfiles_root/home/.config/zellij/config.kdl.tera"
+    assert_success
+    run grep -qF 'bright_white "#e0def4"' "$dotfiles_root/home/.config/zellij/config.kdl.tera"
+    assert_success
 }
