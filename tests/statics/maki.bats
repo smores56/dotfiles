@@ -10,10 +10,23 @@ load ../helpers
 }
 
 @test "the work lane allows only Baseten models" {
-    local init="$dotfiles_root/work/.config/maki/init.lua"
-    run grep -c '"baseten/\*"' "$init"
-    assert_output 1
+    local choice="$dotfiles_root/work/.config/maki/lua/model_choice.lua"
+    run grep -Fqx '  allowed_models = { "baseten/*" },' "$choice"
+    assert_success
     # Every quoted provider/model spec, the allowlist and default included.
-    run sh -c "grep -oE '\"[A-Za-z0-9_-]+/[^\"]*\"' '$init' | grep -v '^\"baseten/'"
+    run sh -c "grep -oE '\"[A-Za-z0-9_-]+/[^\"]*\"' '$choice' | grep -v '^\"baseten/'"
+    assert_failure
+}
+
+@test "the personal lane allows only Neuralwatt models" {
+    local choice="$dotfiles_root/identity/.config/maki/lua/model_choice.lua"
+    run grep -Fqx '  allowed_models = { "neuralwatt/*" },' "$choice"
+    assert_success
+    run sh -c "grep -oE '\"[A-Za-z0-9_-]+/[^\"]*\"' '$choice' | grep -v '^\"neuralwatt/'"
+    assert_failure
+}
+
+@test "the shared init names no provider model" {
+    run grep -nE 'neuralwatt/|baseten/' "$dotfiles_root/home/.config/maki/init.lua"
     assert_failure
 }

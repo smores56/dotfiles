@@ -1,3 +1,8 @@
+-- The model policy is the one per-lane file: identity and work each ship a
+-- lua/model_choice.lua, and a group without one leaves maki's own default.
+local model_ok, model_choice = pcall(require, "model_choice")
+local provider = model_ok and type(model_choice) == "table" and model_choice or nil
+
 maki.setup({
   always_yolo = true,
   always_thinking = "max",
@@ -5,10 +10,7 @@ maki.setup({
     theme = "system",
   },
   -- allowed_models also bounds CLI/API model changes and delegation.
-  provider = {
-    default_model = "neuralwatt/deepseek-v4.1-flash",
-    allowed_models = { "neuralwatt/*" },
-  },
+  provider = provider,
   plugins = {
     -- The bundled websearch cannot speak TinyFish, which mcp.toml provides.
     websearch = { enabled = false },

@@ -217,7 +217,7 @@ setup_file() {
 
 @test "base leaves the files other environments own alone" {
     use_home base-home
-    for target in .ssh/config .config/git/work.inc .config/maki/init.lua \
+    for target in .ssh/config .config/git/work.inc .config/maki/lua/model_choice.lua \
         .claude/work.md .config/aerospace/aerospace.toml .local/bin/wallpapers \
         .config/systemd/user/wallpapers.timer; do
         run test -e "$h/$target"
@@ -357,11 +357,14 @@ setup_file() {
     # the path the repo root var feeds has to have interpolated.
     run grep -qF 'for d in /srv/git/*/*/*/' "$h/.config/fish/conf.d/85-identity.fish"
     assert_success
-    # maki is a personal-machine tool: the profile gate deploys its config here,
-    # and AGENTS.md with it, while the shared base and the work Mac get neither.
+    # The shared maki config comes from home; the identity lane adds only its
+    # model policy, and AGENTS.md ships everywhere.
     run links_into_repo "$h/.config/maki/init.lua"
     assert_success
     run links_into_repo "$h/.config/maki/AGENTS.md"
+    assert_success
+    run grep -qx '  default_model = "neuralwatt/deepseek-v4.1-flash",' \
+        "$h/.config/maki/lua/model_choice.lua"
     assert_success
 }
 
@@ -413,8 +416,10 @@ setup_file() {
 @test "the desktop and work applies exit 0, and desktop stays out of identity" {
     assert_equal "$(apply_status desktop-home)" 0
     use_home desktop-home
-    # maki is gated to the identity profile: the desktop env gets no config.
-    run test -e "$h/.config/maki/init.lua"
+    # The shared maki config comes from home; only the model policy is per-lane.
+    run links_into_repo "$h/.config/maki/init.lua"
+    assert_success
+    run test -e "$h/.config/maki/lua/model_choice.lua"
     assert_failure
     run test -e "$h/.ssh/config"
     assert_failure
@@ -632,6 +637,9 @@ EOF
 @test "work links the shared route and its own additions" {
     use_home work-home
     run links_into_repo "$h/.config/aerospace/aerospace.toml"
+    assert_success
+    run grep -qx '  default_model = "baseten/deepseek-ai/DeepSeek-V4.1-Flash",' \
+        "$h/.config/maki/lua/model_choice.lua"
     assert_success
     run links_into_repo "$h/.ssh/smortress.conf"
     assert_success
