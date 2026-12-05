@@ -4,8 +4,8 @@
 [tools]
 "aqua:umlx5h/gtrash" = { version = "0.0.6", os = ["linux"] }
 "aqua:rclone/rclone" = { version = "1.76.0", os = ["linux"] }
-# Noctalia's Bitwarden plugin drives the official CLI; the Flatpak app's copy is
-# inside its sandbox and not on PATH.
+# Noctalia's Bitwarden plugin drives the official CLI, which is not on PATH
+# otherwise.
 "aqua:bitwarden/clients" = { version = "2026.10.1", os = ["linux"] }
 
 [bootstrap.packages]
@@ -18,7 +18,6 @@
 "flatpak-user:com.discordapp.Discord" = { version = "latest", os = ["linux"] }
 "flatpak-user:org.kde.krita" = { version = "latest", os = ["linux"] }
 "flatpak-user:com.valvesoftware.Steam" = { version = "latest", os = ["linux"] }
-"flatpak-user:com.bitwarden.desktop" = { version = "latest", os = ["linux"] }
 # Flathub's org.mozilla.Thunderbird is end-of-life-rebased to the ESR app id.
 "flatpak-user:org.mozilla.thunderbird_esr" = { version = "latest", os = ["linux"] }
 "flatpak-user:net.waterfox.waterfox" = { version = "latest", os = ["linux"] }
