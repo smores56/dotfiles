@@ -105,7 +105,17 @@ EOF
     run env PATH=$fake "$helper"
     assert_success
     run cat "$CALLS"
-    assert_line 'aerospace fullscreen'
+    assert_line 'aerospace fullscreen on --no-outer-gaps'
+}
+
+@test "AeroSpace matches a lowercase app name" {
+    rm "$fake/umbriel"
+    ln -s "$(command -v awk)" "$(command -v sleep)" "$fake/"
+    export FAKE_FOCUSED='zellij .zj-panel | Zellij · Inbox'
+    run env PATH=$fake "$helper"
+    assert_success
+    run cat "$CALLS"
+    assert_line 'aerospace fullscreen on --no-outer-gaps'
 }
 
 @test "a missing zellij is an error, not a silent keybind" {
