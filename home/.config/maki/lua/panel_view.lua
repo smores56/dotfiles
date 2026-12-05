@@ -104,7 +104,9 @@ function M.setup(opts)
     rows = panel.rows({ workers = workers, panes = panes, unread = unread, verdict = verdict })
 
     for _, row in ipairs(rows) do
-      if not row.pane then collect(row) end
+      -- Only a worker that once had a live pane is collected; a mapping written
+      -- before its tab exists must not read as a dead worker.
+      if row.known and not row.pane then collect(row) end
     end
 
     if #rows == 0 then selected = 1 end

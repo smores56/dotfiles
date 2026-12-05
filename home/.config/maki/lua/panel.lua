@@ -63,6 +63,7 @@ function M.rows(opts)
       run = run,
       task = task,
       pane = pane and tostring(pane.id) or nil,
+      known = type(worker.pane) == "string" and worker.pane or nil,
       state = state,
       text = (attention and attention.text) or "",
       seen = (attention and attention.seen) or false,
