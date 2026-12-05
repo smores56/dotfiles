@@ -8,9 +8,12 @@
 # Every machine, with sdlc.
 [dotfile_groups.home]
 root = "home"
-exclude = ["__pycache__"]
+exclude = ["__pycache__", ".config/sops/**"]
 
 [dotfile_groups.home.entries]
+# SOPS is a personal-machine reader; the work Mac has neither the tools nor the
+# identity, so the policy file stops at Linux.
+"~/.config/sops/sops.yaml" = { variants = [{ os = "linux" }] }
 # lazygit on macOS reads ~/Library/Application Support unless XDG_CONFIG_HOME is set.
 "~/.config/lazygit" = { source = ".config/lazygit", mode = "symlink-each", variants = [
   { os = "macos", target = "~/Library/Application Support/lazygit" },

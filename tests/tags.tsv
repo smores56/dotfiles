@@ -12,8 +12,8 @@ prune-dotfile-state	scripts/prune-dotfile-state.sh home/.config/gh/*
 detect-envs	scripts/detect-envs.sh
 install-maki	scripts/install-maki.sh
 sops-policy	scripts/sops-policy.py home/.config/sops/sops.yaml
-sops-age-key-contract	home/.local/bin/sops-age-key home/.config/sops/* secrets/dotfiles.json
-sops-age-key	home/.local/bin/sops-age-key home/.config/sops/*
+sops-age-key-contract	identity/.local/bin/sops-age-key identity/.config/sops/* secrets/dotfiles.json
+sops-age-key	identity/.local/bin/sops-age-key identity/.config/sops/*
 fish	home/.zshenv home/.config/shell/* home/.config/fish/* work/.config/shell/* work/.config/fish/*
 zellij-tab	home/.local/bin/zellij-tab-name
 add-sudo-credential	scripts/add-sudo-credential.sh

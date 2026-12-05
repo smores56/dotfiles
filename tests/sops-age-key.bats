@@ -3,7 +3,7 @@
 load helpers
 
 setup() {
-    script=$dotfiles_root/home/.local/bin/sops-age-key
+    script=$dotfiles_root/identity/.local/bin/sops-age-key
     home=$BATS_TEST_TMPDIR/home
     config=$home/.config
     bin=$BATS_TEST_TMPDIR/bin

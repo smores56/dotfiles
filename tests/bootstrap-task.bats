@@ -161,7 +161,7 @@ setup_file() {
         .config/fish/conf.d/20-abbreviations.fish .config/helix/config.toml \
         .config/helix/languages.toml \
         .config/yazi/yazi.toml \
-        .config/gh/config.yml .local/bin/sops-age-key \
+        .config/gh/config.yml \
         .agents/skills/sdlc/SKILL.md; do
         run links_into_repo "$h/$target"
         assert_success
@@ -169,6 +169,8 @@ setup_file() {
     if [ "$os" = Darwin ]; then
         run links_into_repo "$h/Library/Application Support/lazygit/config.yml"
         assert_success
+        run test -e "$h/.config/sops/sops.yaml"
+        assert_failure
     else
         run links_into_repo "$h/.config/lazygit/config.yml"
         assert_success
@@ -362,6 +364,8 @@ setup_file() {
     run links_into_repo "$h/.config/maki/init.lua"
     assert_success
     run links_into_repo "$h/.config/maki/AGENTS.md"
+    assert_success
+    run links_into_repo "$h/.local/bin/sops-age-key"
     assert_success
     run grep -qx '  default_model = "neuralwatt/deepseek-v4.1-flash",' \
         "$h/.config/maki/lua/model_choice.lua"
@@ -642,7 +646,7 @@ EOF
         "$h/.config/maki/lua/model_choice.lua"
     assert_success
     # The personal smortress, tailscale and agent wiring stays off this Mac.
-    for target in .ssh/config .ssh/smortress.conf \
+    for target in .ssh/config .ssh/smortress.conf .config/sops/sops.yaml \
         Library/LaunchAgents/dev.sammohr.tailscaled.plist \
         Library/LaunchAgents/dev.sammohr.ssh-agent.plist; do
         run test -e "$h/$target"
