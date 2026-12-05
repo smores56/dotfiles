@@ -319,15 +319,16 @@ def find_pane(session, pane_id):
     raise ToolError("pane not found: %s" % pane_id)
 
 
-def worker_tabs():
-    """The tab names a dispatch recorded. Nothing else is a worker."""
+def worker_panes():
+    """The pane ids and tab names a dispatch recorded. Nothing else is a worker."""
     root = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"),
                         "agents", "workers")
     tabs = set()
+    panes = set()
     try:
         names = os.listdir(root)
     except OSError:
-        return tabs
+        return tabs, panes
     for name in names:
         if not name.endswith(".json"):
             continue
@@ -336,9 +337,13 @@ def worker_tabs():
                 doc = json.load(handle)
         except (OSError, ValueError):
             continue
-        if isinstance(doc, dict) and isinstance(doc.get("tab"), str):
+        if not isinstance(doc, dict):
+            continue
+        if isinstance(doc.get("tab"), str):
             tabs.add(doc["tab"])
-    return tabs
+        if isinstance(doc.get("pane"), str):
+            panes.add(doc["pane"])
+    return tabs, panes
 
 
 def guard_owned(session, pane=None, tab=None):
@@ -347,22 +352,21 @@ def guard_owned(session, pane=None, tab=None):
     force does not bypass this: a shared session must not let one agent close
     the human's panes.
     """
-    tabs = worker_tabs()
+    _, panes = worker_panes()
     if pane is not None:
         kind, number = pane_ref(pane.get("id"))
-        if kind == "terminal" and str(number) in SPAWNED_PANES:
+        if kind == "plugin":
+            raise ToolError("refusing to touch a plugin pane: %s" % pane.get("id"))
+        if str(number) in SPAWNED_PANES or str(number) in panes:
             return
-        if pane.get("tab_name") in tabs:
-            return
-        raise ToolError("refusing to touch pane %s: this server did not spawn it and no dispatch owns its tab"
+        raise ToolError("refusing to touch pane %s: this server did not spawn it and no dispatch owns it"
                         % pane.get("id"))
-    name = None
-    for candidate in zellij_list_tabs(session):
-        if candidate.get("tab_id") == tab:
-            name = candidate.get("name")
-            break
-    if name in tabs:
-        return
+    for candidate in zellij_list_panes(session):
+        if candidate.get("tab_id") != tab:
+            continue
+        kind, number = pane_ref(candidate.get("id"))
+        if kind == "terminal" and str(number) in panes:
+            return
     raise ToolError("refusing to close tab %s: no dispatch owns it" % tab)
 
 
@@ -595,7 +599,7 @@ def tool_layout_apply(session, args):
     force = as_bool(args.get("force"))
     active = next((tab.get("tab_id") for tab in zellij_list_tabs(session) if tab.get("active")), None)
     if active is not None:
-        guard_close(session, tab=active, force=force, owned=False)
+        guard_close(session, tab=active, force=force)
     spend_spawn()
     # A layout is KDL: the CLI parses it into the panes it describes, so this
     # one action still goes through the CLI.
@@ -927,9 +931,13 @@ def tool_doc_close(session, args):
     title = str(pane.get("title") or "")
     if command != "hx" and not title.startswith(("doc:", "render:")):
         raise ToolError("refusing to close %s; not a doc pane" % pane_id)
+    _, doc_number = pane_ref(pane_id)
+    opened = {str(pane_ref(value)[1]) for value in DOC_PANES.values()}
+    if str(doc_number) not in opened:
+        raise ToolError("refusing to close %s; this server did not open it as a document" % pane_id)
     result = tool_pane_close(session, args, owned=False)
     for key, value in list(DOC_PANES.items()):
-        if value == str(pane_id):
+        if str(pane_ref(value)[1]) == str(doc_number):
             DOC_PANES.pop(key, None)
     return result
 
