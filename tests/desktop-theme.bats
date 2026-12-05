@@ -308,6 +308,6 @@ icon_fixture() {
 
 @test "the Umbriel bind launches the flatpak" {
     run grep -qxF '"Mod+O" = "spawn flatpak run org.kde.dolphin"' \
-        "$dotfiles_root/desktop/.config/umbriel/config.toml"
+        "$dotfiles_root/desktop/.config/umbriel/config.toml.tera"
     assert_success
 }

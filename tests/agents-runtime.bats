@@ -23,13 +23,13 @@ load helpers
 }
 
 @test "the Umbriel hotkey reaches the orchestrator" {
-    run grep -qF '"Mod+A" = { action = "spawn zellij-terminal agents", repeat = false }' \
-        "$dotfiles_root/desktop/.config/umbriel/config.toml"
+    run grep -qF '"Mod+A" = { action = "spawn agents-attach", repeat = false }' \
+        "$dotfiles_root/desktop/.config/umbriel/config.toml.tera"
     assert_success
 }
 
 @test "the macOS hotkey reaches the orchestrator" {
-    run grep -q 'cmd-ctrl-a.*zellij-terminal.*agents' "$dotfiles_root/work/.config/aerospace/aerospace.toml"
+    run grep -q 'cmd-ctrl-a.*agents-attach' "$dotfiles_root/work/.config/aerospace/aerospace.toml.tera"
     assert_success
 }
 
@@ -42,8 +42,8 @@ load helpers
     assert_success
 }
 
-@test "the legacy attach entry point reaches the terminal helper" {
-    run grep -qxF 'exec "$HOME/.local/bin/zellij-terminal" agents' \
+@test "the attach entry point opens the agents session natively" {
+    run grep -qxF 'exec "$zellij" terminal -c agents -- "$HOME/.local/bin/agents-orchestrator"' \
         "$dotfiles_root/home/.local/bin/agents-attach"
     assert_success
 }

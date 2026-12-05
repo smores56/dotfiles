@@ -53,6 +53,8 @@ root = "work"
 
 [dotfile_groups.work.entries]
 "~/.config/git/machine.inc" = { mode = "template" }
+# The launcher names this machine's one session, so it is rendered here.
+"~/.config/aerospace/aerospace.toml" = { mode = "template" }
 # Claude Code rewrites settings.json, so only the keys this repo owns merge in;
 # its own approvals in the permission arrays are replaced on every apply.
 "~/.claude/settings.json/work" = { source = ".claude-merge/settings.json", merge = true }
@@ -77,8 +79,9 @@ exclude = ["/*"]
 # The smortress sudo tap's agent socket is a Linux desktop concern.
 "~/.config/shell/env.d/10-ssh-agent.sh" = { variants = [{ os = "linux" }] }
 "~/.config/mimeapps.list" = { mode = "copy", variants = [{ os = "linux" }] }
-"~/.config/umbriel" = { mode = "symlink-each", variants = [{ os = "linux" }] }
-"~/.local/share/applications/dev.zellij.Zellij.desktop" = { mode = "copy", variants = [{ os = "linux" }] }
+# Both launchers name the machine's session, so they render the hostname.
+"~/.config/umbriel/config.toml" = { mode = "template", variants = [{ os = "linux" }] }
+"~/.local/share/applications/dev.zellij.Zellij.desktop" = { mode = "template", variants = [{ os = "linux" }] }
 # The mailto handler; a copy, like the zellij entry, because matcha's own
 # setup-mailto rewrites it with a versioned install path.
 "~/.local/share/applications/matcha.desktop" = { mode = "copy", variants = [{ os = "linux" }] }

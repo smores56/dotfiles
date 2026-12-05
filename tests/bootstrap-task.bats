@@ -458,6 +458,14 @@ setup_file() {
         assert_success
         run test -f "$h/.local/share/applications/dev.zellij.Zellij.desktop"
         assert_success
+        # Rendered, not a raw template: the hostname reached both launchers.
+        run grep -q '^Exec=zellij terminal -c ' \
+            "$h/.local/share/applications/dev.zellij.Zellij.desktop"
+        assert_success
+        run grep -qF '{{' "$h/.local/share/applications/dev.zellij.Zellij.desktop"
+        assert_failure
+        run grep -q 'spawn zellij terminal -c ' "$h/.config/umbriel/config.toml"
+        assert_success
         run test -f "$h/.config/mimeapps.list"
         assert_success
         run links_into_repo "$h/.config/systemd/user/wallpapers.timer"
@@ -643,8 +651,12 @@ EOF
 
 @test "work links its own additions and no personal route" {
     use_home work-home
-    run links_into_repo "$h/.config/aerospace/aerospace.toml"
+    # The launcher names the session, so this one is rendered, not linked.
+    run grep -q "cmd-ctrl-t = 'exec-and-forget .* terminal -c " \
+        "$h/.config/aerospace/aerospace.toml"
     assert_success
+    run grep -qF '{{' "$h/.config/aerospace/aerospace.toml"
+    assert_failure
     run grep -qx '  default_model = "baseten/deepseek-ai/DeepSeek-V4.1-Flash",' \
         "$h/.config/maki/lua/model_choice.lua"
     assert_success

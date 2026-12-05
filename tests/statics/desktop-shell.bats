@@ -46,19 +46,29 @@ load ../helpers
     assert_failure
 }
 
-@test "every terminal launcher opens the main session" {
-    entry=$dotfiles_root/desktop/.local/share/applications/dev.zellij.Zellij.desktop
-    for line in 'Exec=zellij-terminal main' 'TryExec=zellij' \
+@test "every terminal launcher opens the machine's session natively" {
+    entry=$dotfiles_root/desktop/.local/share/applications/dev.zellij.Zellij.desktop.tera
+    for line in 'Exec=zellij terminal -c {{ vars.hostname }}' 'TryExec=zellij' \
         'StartupWMClass=dev.zellij.Zellij' \
         'MimeType=application/x-terminal-emulator;x-scheme-handler/terminal;'; do
         run grep -qxF "$line" "$entry" || break
     done
     assert_success
-    run grep -qF '"Mod+T" = { action = "spawn zellij-terminal main", repeat = false }' \
-        "$dotfiles_root/desktop/.config/umbriel/config.toml"
+    run grep -qF '"Mod+T" = { action = "spawn zellij terminal -c {{ vars.hostname }}", repeat = false }' \
+        "$dotfiles_root/desktop/.config/umbriel/config.toml.tera"
     assert_success
-    launcher='exec-and-forget "$HOME/.local/bin/zellij-terminal" main'
-    run grep -qF "$launcher" "$dotfiles_root/work/.config/aerospace/aerospace.toml"
+    launcher="cmd-ctrl-t = 'exec-and-forget \"\$HOME/Applications/Zellij.app/Contents/MacOS/zellij\" terminal -c {{ vars.hostname }}'"
+    run grep -qF "$launcher" "$dotfiles_root/work/.config/aerospace/aerospace.toml.tera"
+    assert_success
+    # The desktop app owns one window per session and the panels; the old WM
+    # helper is gone.
+    run grep -qF 'terminal_requests "existing_session"' \
+        "$dotfiles_root/home/.config/zellij/config.kdl.tera"
+    assert_success
+    run test -e "$dotfiles_root/home/.local/bin/zellij-terminal"
+    assert_failure
+    run grep -qF 'Run "zellij" "terminal" "--inbox"' \
+        "$dotfiles_root/home/.config/zellij/config.kdl.tera"
     assert_success
     run grep -qx 'application/x-terminal-emulator=dev.zellij.Zellij.desktop' \
         "$dotfiles_root/desktop/.config/mimeapps.list"
