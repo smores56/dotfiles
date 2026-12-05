@@ -1,6 +1,7 @@
 #!/usr/bin/env bats
 # zellij-remote: every attach hands over the login token from the decrypted
-# file, so the four-week session token is never what a machine depends on.
+# file, so the four-week session token is never what a machine depends on. It
+# also names the saved remote `sm` so the session manager lists sm/<session>.
 load helpers
 
 setup() {
@@ -14,13 +15,17 @@ setup() {
     cat >"$bin/zellij" <<'EOF'
 #!/bin/sh
 printf '%s\n' "$@" >>"$CALLS"
+case " $* " in
+    *" list-sessions "*) [ -n "${FAKE_SESSIONS:-}" ] && printf '%s\n' "$FAKE_SESSIONS" ;;
+    *" remote list "*) [ -n "${FAKE_REMOTES:-}" ] && printf '%s\n' "$FAKE_REMOTES" ;;
+esac
 EOF
     chmod +x "$bin/zellij"
     export PATH=$bin:$PATH
     export HOME=$home XDG_CONFIG_HOME=$home/.config
     # The suite itself may run inside a session; the mode under test is the one
-    # the script derives, so neither variable leaks in.
-    unset ZELLIJ ZELLIJ_REMOTE_URL
+    # the script derives, so no variable leaks in.
+    unset ZELLIJ ZELLIJ_REMOTE_URL FAKE_SESSIONS FAKE_REMOTES
 }
 
 token_file() { printf '%s/.config/zellij/web-token' "$home"; }
@@ -30,12 +35,46 @@ token_file() { printf '%s/.config/zellij/web-token' "$home"; }
     chmod 600 "$(token_file)"
     run sh "$script"
     assert_success
-    run cat "$CALLS"
+    run tail -n 5 "$CALLS"
     assert_line --index 0 "attach"
     assert_line --index 1 "https://terminal.sammohr.dev/smortress"
     assert_line --index 2 "--token"
     assert_line --index 3 "tok-abc"
     assert_line --index 4 "--remember"
+}
+
+@test "an unregistered remote is saved under the short name" {
+    printf 'tok-abc\n' >"$(token_file)"
+    run sh "$script"
+    assert_success
+    run grep -x 'add' "$CALLS"
+    assert_success
+    run grep -x 'sm' "$CALLS"
+    assert_success
+    run grep -x 'https://terminal.sammohr.dev' "$CALLS"
+    assert_success
+}
+
+@test "a remote saved under another name is renamed to sm" {
+    printf 'tok-abc\n' >"$(token_file)"
+    export FAKE_REMOTES=$'box\thttps://terminal.sammohr.dev\tsystem\tlogged in'
+    run sh "$script"
+    assert_success
+    run grep -A2 -x 'rename' "$CALLS"
+    assert_line --index 2 'sm'
+    run grep -x 'add' "$CALLS"
+    assert_failure
+}
+
+@test "a remote already named sm is left alone" {
+    printf 'tok-abc\n' >"$(token_file)"
+    export FAKE_REMOTES=$'sm\thttps://terminal.sammohr.dev\tsystem\tlogged in'
+    run sh "$script"
+    assert_success
+    run grep -x 'add' "$CALLS"
+    assert_failure
+    run grep -x 'rename' "$CALLS"
+    assert_failure
 }
 
 @test "inside a session it opens a sibling window instead of nesting a second ui" {

@@ -20,6 +20,10 @@
 set -eu
 
 url=${ZELLIJ_REMOTE_URL:-https://terminal.sammohr.dev/smortress}
+# The remote machines pane reads remote_servers, which only `remote add` writes;
+# an attach saves a session token and nothing else. Name the box here so its
+# sessions read as sm/<session> instead of the host name.
+remote_name=sm
 token_file=${XDG_CONFIG_HOME:-$HOME/.config}/zellij/web-token
 
 mode=auto
@@ -42,6 +46,18 @@ if [ ! -r "$token_file" ]; then
 fi
 
 token=$(cat "$token_file")
+
+# Keep the saved server under the short name without logging in twice: only add
+# or rename it when the saved name is not already right.
+server=$(printf '%s\n' "$url" | sed 's#^\([A-Za-z][A-Za-z0-9+.-]*://[^/]*\).*#\1#')
+saved_name=$(zellij remote list 2>/dev/null |
+    awk -F '\t' -v server="$server" '$2 == server { print $1; exit }')
+if [ -z "$saved_name" ]; then
+    zellij remote add --name "$remote_name" --token "$token" "$server" \
+        </dev/null >/dev/null 2>&1 || true
+elif [ "$saved_name" != "$remote_name" ]; then
+    zellij remote rename "$server" "$remote_name" </dev/null >/dev/null 2>&1 || true
+fi
 
 if [ "$mode" = window ] || { [ "$mode" = auto ] && [ -n "${ZELLIJ:-}" ]; }; then
     exec zellij terminal "$url" --token "$token" --remember
