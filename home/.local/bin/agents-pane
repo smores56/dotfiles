@@ -84,15 +84,23 @@ def main():
     if not pane.startswith("terminal_"):
         raise SystemExit("agents-pane: zellij did not report a pane: %r" % pane)
 
-    if orchestrator and orchestrator.startswith("terminal_") and orchestrator != pane:
+    if orchestrator and orchestrator.startswith("terminal_"):
         try:
-            zellij_rpc.stack_panes(session, [("terminal", number(orchestrator)),
-                                             ("terminal", number(pane))])
+            # The whole tab is one stack, orchestrator first, so a later spawn
+            # never drops the earlier workers out of it.
+            current = json.loads(zellij_rpc.list_panes(session, show_all=True) or "[]")
+            ids = {number(pane)}
+            ids.update(entry["id"] for entry in current
+                       if not entry.get("is_plugin")
+                       and str(entry.get("tab_id")) == str(tab))
+            top = number(orchestrator)
+            ordered = [top] + [n for n in sorted(ids) if n != top]
+            if len(ordered) >= 2:
+                zellij_rpc.stack_panes(session, [("terminal", n) for n in ordered])
             if previous is not None and previous != number(pane):
                 zellij_rpc.focus_pane(session, previous)
         except zellij_rpc.ServerError as exc:
-            sys.stderr.write("agents-pane: warning: could not stack %s under %s: %s\n"
-                             % (pane, orchestrator, exc))
+            sys.stderr.write("agents-pane: warning: could not stack the agents tab: %s\n" % exc)
 
     print(json.dumps({"tab": tab, "pane": pane}))
     return 0

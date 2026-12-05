@@ -6,6 +6,10 @@ set -u
 
 state=${XDG_STATE_HOME:-$HOME/.local/state}/agents-mcp
 mkdir -p "$state"
+# The orchestrator is the only normal writer of the session queues; keep the
+# shared root owner-only so message files are not even listable by other users.
+queue=${XDG_STATE_HOME:-$HOME/.local/state}/agents/queue
+mkdir -p "$queue" 2>/dev/null && chmod 700 "$queue" 2>/dev/null || true
 id=D8ji69XbVZJDpber7Mt5G1
 # The orchestrator map: maki plugins scope their housekeeping to this id. The
 # file is what a reload sees, since init.lua cannot ask for the session then.
