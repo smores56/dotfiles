@@ -18,9 +18,9 @@ ui {
     }
 }
 
-// The standalone `zellij terminal` window. Its palette comes from
-// themes/ansi.kdl's terminal_colors; `background` overrides the ansi theme's
-// index-0 bar fill, which sessions in another terminal keep over #232136.
+// The standalone `zellij terminal` window. The built-in ansi theme supplies
+// the UI colors; `background` keeps the window on the same dark surface as the
+// sessions, which the ansi theme's index-0 bar fill would otherwise replace.
 terminal {
     font "Google Sans Code"
     // Google Sans Code lacks the dingbats Claude Code's spinner and tool marks
@@ -59,9 +59,8 @@ keybinds {
     }
 }
 explicit_theme_hue "dark"
-// The browser paints ANSI slots from this block alone: unlike `zellij
-// terminal`, it never reads themes/ansi.kdl's terminal_colors, so these
-// duplicate the Rose Pine Moon table the other clients take from the theme.
+// The browser paints ANSI slots from this block alone: it never reads the
+// built-in theme's ANSI table, so these spell the Rose Pine Moon palette.
 web_client {
     font_size 15
     theme {

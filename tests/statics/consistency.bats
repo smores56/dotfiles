@@ -92,9 +92,10 @@ load ../helpers
     assert_success
 }
 
-@test "zellij's ansi theme ships the standalone terminal palette config.kdl names" {
+@test "zellij uses its built-in ansi theme" {
     run grep -qxF 'theme "ansi"' "$dotfiles_root/home/.config/zellij/config.kdl.tera"
     assert_success
-    run grep -qF 'terminal_colors {' "$dotfiles_root/home/.config/zellij/themes/ansi.kdl"
-    assert_success
+    # A copy under themes/ would shadow the binary's own theme.
+    run test -e "$dotfiles_root/home/.config/zellij/themes"
+    assert_failure
 }
