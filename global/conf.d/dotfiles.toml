@@ -83,6 +83,8 @@ exclude = ["/*"]
 # setup-mailto rewrites it with a versioned install path.
 "~/.local/share/applications/matcha.desktop" = { mode = "copy", variants = [{ os = "linux" }] }
 "~/.config/noctalia" = { mode = "symlink-each", variants = [{ os = "linux" }] }
+# Dolphin's Quick Look: Sushi on the selected file, from inside the sandbox.
+"~/.local/share/kio/servicemenus/sushi-preview.desktop" = { variants = [{ os = "linux" }] }
 # Rosé Pine Moon, rendered from the desktop lane's palette vars. libadwaita and
 # GTK3 take user CSS; KDE takes the scheme file and kdeglobals.
 "~/.config/gtk-4.0/gtk.css" = { mode = "template", variants = [{ os = "linux" }] }

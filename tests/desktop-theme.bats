@@ -59,3 +59,96 @@ setup_file() {
     run grep -A1 '^\[Colors:Selection\]$' "$scheme"
     assert_output --partial 'BackgroundNormal=196,167,231'
 }
+
+# --- the post-packages script ------------------------------------------------
+
+fakes() {
+    fake=$BATS_TEST_TMPDIR/bin
+    mkdir -p "$fake"
+    printf '#!/bin/sh\nprintf "flatpak %%s\\n" "$*" >>"$FAKE_LOG"\n' >"$fake/flatpak"
+    printf '#!/bin/sh\nprintf "gsettings %%s\\n" "$*" >>"$FAKE_LOG"\n' >"$fake/gsettings"
+    printf '#!/bin/sh\nprintf "Linux\\n"\n' >"$fake/uname"
+    chmod +x "$fake/flatpak" "$fake/gsettings" "$fake/uname"
+    FAKE_LOG=$BATS_TEST_TMPDIR/argv
+    : >"$FAKE_LOG"
+    export FAKE_LOG
+}
+
+run_theme() { run env PATH="$fake" /bin/sh "$dotfiles_root/scripts/install-desktop-theme.sh"; }
+
+@test "the script mounts the GTK CSS and icons into every flatpak" {
+    fakes
+    run_theme
+    assert_success
+    run grep -qx 'flatpak override --user --filesystem=xdg-config/gtk-3.0:ro' "$FAKE_LOG"
+    assert_success
+    run grep -qx 'flatpak override --user --filesystem=xdg-config/gtk-4.0:ro' "$FAKE_LOG"
+    assert_success
+    run grep -qx 'flatpak override --user --filesystem=xdg-data/icons:ro' "$FAKE_LOG"
+    assert_success
+}
+
+@test "the script gives Dolphin its KDE files and the checkouts" {
+    fakes
+    run_theme
+    assert_success
+    run grep -qx 'flatpak override --user --filesystem=xdg-config/kdeglobals:ro --filesystem=xdg-data/color-schemes:ro --filesystem=xdg-data/kio/servicemenus:ro --filesystem=/srv:rw org.kde.dolphin' "$FAKE_LOG"
+    assert_success
+}
+
+@test "the script gives Sushi read-only access to what Dolphin shows" {
+    fakes
+    run_theme
+    assert_success
+    run grep -qx 'flatpak override --user --filesystem=/srv:ro --filesystem=/media:ro --filesystem=/run/media:ro org.gnome.NautilusPreviewer' "$FAKE_LOG"
+    assert_success
+}
+
+@test "the script selects the GTK3 dark base" {
+    fakes
+    run_theme
+    assert_success
+    run grep -qx 'gsettings set org.gnome.desktop.interface gtk-theme adw-gtk3-dark' "$FAKE_LOG"
+    assert_success
+}
+
+@test "a second run repeats the same calls without duplicating them" {
+    fakes
+    run_theme
+    assert_success
+    run_theme
+    assert_success
+    run grep -cx 'flatpak override --user --filesystem=xdg-config/gtk-4.0:ro' "$FAKE_LOG"
+    assert_output 2
+    run grep -cx 'flatpak override --user --filesystem=/srv:ro --filesystem=/media:ro --filesystem=/run/media:ro org.gnome.NautilusPreviewer' "$FAKE_LOG"
+    assert_output 2
+}
+
+@test "the script is silent without flatpak" {
+    fakes
+    rm "$fake/flatpak"
+    run_theme
+    assert_success
+    [ ! -s "$FAKE_LOG" ]
+}
+
+@test "the post-packages hook runs the script" {
+    run grep -q 'sh "$checkout/scripts/install-desktop-theme.sh"' "$dotfiles_root/global/mise.desktop.toml"
+    assert_success
+}
+
+@test "the flatpaks are declared in the desktop lane" {
+    run grep -q '^"flatpak-user:org.kde.dolphin"' "$dotfiles_root/global/mise.desktop.toml"
+    assert_success
+    run grep -q '^"flatpak-user:org.gnome.NautilusPreviewer"' "$dotfiles_root/global/mise.desktop.toml"
+    assert_success
+}
+
+@test "the service menu drives Sushi from inside the sandbox" {
+    menu=$dotfiles_root/desktop/.local/share/kio/servicemenus/sushi-preview.desktop
+    run grep -qx 'Actions=Preview;' "$menu"
+    assert_success
+    run grep -qx 'Exec=/usr/bin/flatpak-spawn --host /usr/bin/flatpak run org.gnome.NautilusPreviewer %f' "$menu"
+    assert_success
+    [ -L "$home/.local/share/kio/servicemenus/sushi-preview.desktop" ]
+}

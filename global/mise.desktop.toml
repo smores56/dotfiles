@@ -43,6 +43,10 @@ rp_iris = "196,167,231"
 # Flathub's own store front-end (GTK4/libadwaita): browses and installs user
 # Flatpaks without PackageKit or root.
 "flatpak-user:io.github.kolunmi.Bazaar" = { version = "latest", os = ["linux"] }
+# The file manager and its Quick Look previewer. The image ships neither; the
+# leaner-base rule keeps desktop apps here.
+"flatpak-user:org.kde.dolphin" = { version = "latest", os = ["linux"] }
+"flatpak-user:org.gnome.NautilusPreviewer" = { version = "latest", os = ["linux"] }
 
 [bootstrap.hooks.pre-packages]
 description = "add the user Flathub remote"
@@ -57,6 +61,10 @@ run = '''if [ "$(uname -s)" = Linux ] && [ -d "$HOME/.local/share/fonts" ] \
     fc-cache -f >/dev/null 2>&1 || true
 fi'''
 
+# Two host hand-offs after packages: the desktop's flatpak wiring (theme mounts
+# and gsettings, in scripts/desktop-theme.sh) and the Waterfox speech library.
+# The script runs first, so a host without Waterfox still gets the theme.
+#
 # Flatpak reserves /usr, so the Waterfox sandbox cannot see the host's
 # libspeechd even though its metadata bind-mounts the daemon's socket directory
 # (the image ships the daemon; homelab-platform hosts/laptop). Stage that one
@@ -64,8 +72,10 @@ fi'''
 # The soname is stable, and a host package bump only changes the file the link
 # points at, so the copy is refreshed on every bootstrap.
 [bootstrap.hooks.post-packages]
-description = "lend the host's speech-dispatcher to the Waterfox Flatpak"
+description = "wire the desktop flatpaks; lend the host's speech-dispatcher to Waterfox"
 run = '''[ "$(uname -s)" = Linux ] || exit 0
+checkout="{{ mise_config_dir | canonicalize | dirname }}"
+sh "$checkout/scripts/install-desktop-theme.sh"
 flatpak info net.waterfox.waterfox >/dev/null 2>&1 || exit 0
 lib=$(ls -1 /usr/lib64/libspeechd.so.2.* 2>/dev/null | head -1)
 if [ -z "$lib" ]; then
