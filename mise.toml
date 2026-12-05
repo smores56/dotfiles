@@ -3,6 +3,10 @@
 # smorespro desktop,identity, smoreswork desktop,work.
 min_version = "2026.11.9"
 
+[tools]
+# Run the pure maki plugin specs outside maki.
+"conda:lua" = "5.4.8"
+
 [tasks.check]
 description = "Run the gate: every suite and static check, in parallel"
 # One path with -r: a directory argument is not recursive on its own, and a suite
