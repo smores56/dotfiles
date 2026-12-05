@@ -132,7 +132,7 @@ output = "eDP-1"
 "Mod+T" = { action = "spawn zellij-terminal main", repeat = false }
 "Mod+A" = { action = "spawn zellij-terminal agents", repeat = false }
 "Mod+B" = "spawn flatpak run net.waterfox.waterfox"
-"Mod+O" = "spawn dolphin"
+"Mod+O" = "spawn flatpak run org.kde.dolphin"
 
 # Umbriel itself. The overview and utility chords live on Mod+Alt.
 "Mod+Alt+Slash" = "cheatsheet-open"

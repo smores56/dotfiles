@@ -251,3 +251,9 @@ icon_fixture() {
     run grep -qx 'gsettings set org.gnome.desktop.interface icon-theme rose-pine-moon-icons' "$FAKE_LOG"
     assert_success
 }
+
+@test "the Umbriel bind launches the flatpak" {
+    run grep -qxF '"Mod+O" = "spawn flatpak run org.kde.dolphin"' \
+        "$dotfiles_root/desktop/.config/umbriel/config.toml"
+    assert_success
+}
