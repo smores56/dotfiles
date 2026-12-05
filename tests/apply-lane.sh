@@ -64,7 +64,6 @@ link "$HOME/.config/fish/config.fish"
 link "$HOME/.config/helix/config.toml"
 present "$HOME/.config/mimeapps.list"
 present "$HOME/.local/share/applications/dev.zellij.Zellij.desktop"
-link "$HOME/.claude/CLAUDE.md"
 link "$HOME/.local/bin/sdlc"
 link "$HOME/.agents/skills/sdlc/SKILL.md"
 present "$HOME/.config/git/machine.inc"
@@ -73,7 +72,10 @@ present "$HOME/.config/git/machine.inc"
 
 case $env_set in
     *identity*) present "$HOME/.config/git/work.inc" ;;
-    *work*) present "$HOME/.claude/work.md" ;;
+    *work*)
+        present "$HOME/.claude/work.md"
+        link "$HOME/.claude/CLAUDE.md"
+        ;;
 esac
 
 case $(uname -s) in

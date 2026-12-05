@@ -14,9 +14,10 @@ load ../helpers
 }
 
 # mise renders no template in a dotfile source, so a path there would name one
-# machine's checkout; a group's relative source starts at its root instead.
+# machine's checkout; a group's relative source starts at its root instead, and
+# reaches at most a sibling group's directory.
 @test "no dotfile source names a checkout path" {
-    run grep -nE 'source = "(/|~|\.\.)' "$dotfiles_root"/global/*.toml "$dotfiles_root"/global/conf.d/*.toml
+    run grep -nE 'source = "(/|~|\.\./\.\.)' "$dotfiles_root"/global/*.toml "$dotfiles_root"/global/conf.d/*.toml
     assert_failure
 }
 
@@ -48,7 +49,7 @@ load ../helpers
 }
 
 @test "CLAUDE.md imports the shared rules instead of copying them" {
-    run grep -qxF '@~/.config/maki/AGENTS.md' "$dotfiles_root/home/.claude/CLAUDE.md"
+    run grep -qxF '@~/.config/maki/AGENTS.md' "$dotfiles_root/work/.claude/CLAUDE.md"
     assert_success
 }
 

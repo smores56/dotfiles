@@ -24,8 +24,6 @@ exclude = ["__pycache__"]
 "~/.config/systemd/user/git-fetch.service" = { variants = [{ os = "linux" }] }
 "~/.config/systemd/user/git-fetch.timer" = { variants = [{ os = "linux" }] }
 "~/Library/LaunchAgents/dev.sammohr.git-fetch.plist" = { variants = [{ os = "macos" }] }
-# Claude Code rewrites settings.json, so only the keys this repo owns merge in.
-"~/.claude/settings.json/shared" = { source = ".claude-merge/settings.json", merge = true }
 
 # The SDLC tooling: its CLI and the skills every agent reads. A group of its own
 # because a source outside home/ would link through a `..`.
@@ -36,10 +34,8 @@ exclude = ["/*"]
 [dotfile_groups.sdlc.entries]
 "~/.local/bin/sdlc" = { source = "sdlc_issues.py" }
 "~/.agents/skills" = { source = "skills", mode = "symlink-each" }
-"~/.claude/skills" = { source = "skills", mode = "symlink-each" }
 
-# Personal machines. Its git identity, SSH routes and maki profile, and the
-# placeholder CLAUDE.md imports for work rules.
+# Personal machines. Its git identity, SSH routes and maki profile.
 [dotfile_groups.identity]
 root = "identity"
 
@@ -48,15 +44,16 @@ root = "identity"
 "~/.config/git/machine.inc" = { mode = "template" }
 
 # smoreswork only: its git identity, work env and fish, the userspace tailscale
-# and ssh agent LaunchAgents, and the work rules.
+# and ssh agent LaunchAgents, and Claude Code, which runs on no other machine.
 [dotfile_groups.work]
 root = "work"
 
 [dotfile_groups.work.entries]
 "~/.config/git/machine.inc" = { mode = "template" }
-# The work connectors' allowlist and the Slack send deny; Claude's own approvals
-# in these arrays are replaced on every apply.
+# Claude Code rewrites settings.json, so only the keys this repo owns merge in;
+# its own approvals in the permission arrays are replaced on every apply.
 "~/.claude/settings.json/work" = { source = ".claude-merge/settings.json", merge = true }
+"~/.claude/skills" = { source = "../sdlc/skills", mode = "symlink-each" }
 
 # Machines with a display. Every file is for one OS, so the tree is deployed entry
 # by entry instead of walked.

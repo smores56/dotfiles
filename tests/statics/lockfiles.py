@@ -65,6 +65,15 @@ def uncovered(root):
                         f"{config.name}: {name} = {pin} has no hashed uv lock at {uv_lock.relative_to(lock_path.parent)}"
                     )
                 continue
+            # An npm tool is one JS package for every platform; its aube lock
+            # pins the tree by integrity hash.
+            if name.startswith("npm:"):
+                paths = [e["aube"]["path"] for e in entries if isinstance(e.get("aube"), dict)]
+                aube_lock = lock_path.parent / paths[0] / "aube-lock.yaml" if paths else None
+                text = aube_lock.read_text() if aube_lock and aube_lock.exists() else ""
+                if f"{name.removeprefix('npm:')}@{pin}:" not in text or "integrity: sha512-" not in text:
+                    missing.append(f"{config.name}: {name} = {pin} has no hashed aube lock in {lock_path.name}")
+                continue
             # A go: tool is built from source, so mise records only the version;
             # Go's checksum database pins the module.
             if name.startswith("go:"):

@@ -124,7 +124,7 @@ Everything builds on the base; each environment only adds.
 | base | fish, helix, zellij, yazi, lazygit, gh, `sdlc`, the shared env, global mise config |
 | `identity` | personal git identity and `gc`, the tailnet `smortress` SSH route, the `r` picker and `gc` clone helper |
 | `desktop` | Zellij terminal settings, fonts, clipboard and trash helpers, Flatpaks or casks, wallpapers |
-| `work` | work env and git identity, work remotes over https, the userspace `tailscale`, Claude work rules, macOS defaults and casks |
+| `work` | work env and git identity, work remotes over https, the userspace `tailscale`, Claude Code (rules, settings, skills, `ccstatusline`), macOS defaults and casks |
 
 fish is the interactive shell. Login shells stay the system's own (bash on
 Fedora, zsh on macOS) and only load `~/.config/shell/env.sh`, which fish

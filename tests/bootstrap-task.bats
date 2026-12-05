@@ -120,7 +120,7 @@ setup_file() {
     mise_log=$BATS_FILE_TMPDIR/mise.log
     : >"$mise_log"
 
-    # Claude's own settings arrive first, so the merge has something to keep.
+    # Claude's own settings arrive first: base must leave them alone.
     h=$BATS_FILE_TMPDIR/base-home
     mkdir -p "$h/.claude"
     printf '{\n  "theme": "dark",\n  "autoMemoryEnabled": false\n}\n' >"$h/.claude/settings.json"
@@ -137,8 +137,10 @@ setup_file() {
     # alone. The work identity applies the same environments to the same kind of
     # home, so one fixture serves both.
     h=$BATS_FILE_TMPDIR/work-home
-    mkdir -p "$h"
+    mkdir -p "$h/.claude"
     printf 'export EMPLOYER_RC_TEST=1\n' >"$h/.zshrc"
+    # Claude's own settings arrive first, so the merge has something to keep.
+    printf '{\n  "theme": "dark",\n  "autoMemoryEnabled": false\n}\n' >"$h/.claude/settings.json"
     build_fixture work-home desktop,work
     checkout=$checkouts/base
 }
@@ -151,20 +153,16 @@ setup_file() {
 # or renamed file inside one of those trees links less silently -- asserting a
 # few members of every tree is what catches it. The log check only catches an
 # entry whose whole source went missing: those warn and still exit 0.
-@test "the base apply links the checkout, merges Claude's settings, and serves gh over https" {
+@test "the base apply links the checkout, leaves Claude's settings alone, and serves gh over https" {
     use_home base-home
-    run python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["autoMemoryEnabled"])' \
-        "$h/.claude/settings.json"
-    assert_output "True"
-    run grep -q '"theme": "dark"' "$h/.claude/settings.json"
-    assert_success
+    run python3 -c 'import json,sys; print(json.load(open(sys.argv[1])))' "$h/.claude/settings.json"
+    assert_output "{'theme': 'dark', 'autoMemoryEnabled': False}"
     for target in .zshenv .config/shell/env.sh .config/fish/config.fish \
         .config/fish/conf.d/20-abbreviations.fish .config/helix/config.toml \
         .config/helix/languages.toml \
         .config/yazi/yazi.toml \
         .config/gh/config.yml .local/bin/sops-age-key \
-        .agents/skills/sdlc/SKILL.md \
-        .claude/CLAUDE.md .claude/agents/Explore.md; do
+        .agents/skills/sdlc/SKILL.md; do
         run links_into_repo "$h/$target"
         assert_success
     done
@@ -192,16 +190,24 @@ setup_file() {
     assert_failure
 }
 
-@test "CLAUDE.md imports the machine's work rules without the work-only ones, and every skill reaches Claude Code" {
-    use_home base-home
+@test "Claude Code reaches only the work machine, with its rules and every skill" {
+    for home in base-home identity-home; do
+        use_home "$home"
+        for target in .claude/CLAUDE.md .claude/work.md .claude/agents .claude/skills \
+            .config/ccstatusline; do
+            run test -e "$h/$target"
+            assert_failure
+        done
+        rm -rf "$h"
+    done
+    use_home work-home
     run grep -qx '@~/.claude/work.md' "$h/.claude/CLAUDE.md"
     assert_success
-    run grep -q Blitzy "$h/.claude/CLAUDE.md"
-    assert_failure
-    rm -rf "$h"
-    use_home identity-home
-    run grep -q 'No machine-specific rules' "$h/.claude/work.md"
-    assert_success
+    for target in .claude/CLAUDE.md .claude/agents/Explore.md \
+        .config/ccstatusline/settings.json; do
+        run links_into_repo "$h/$target"
+        assert_success
+    done
     for skill in "$dotfiles_root"/sdlc/skills/*/; do
         name=$(basename "$skill")
         run links_into_repo "$h/.claude/skills/$name/SKILL.md"
@@ -566,7 +572,7 @@ EOF
     assert_output --partial ":$h/.docker/bin"
 }
 
-@test "Claude's settings merge the shared keys everywhere and the connector rules only at work" {
+@test "work merges the repo's Claude settings and keeps Claude's own" {
     settings_key() {
         python3 -c 'import json,sys
 d=json.load(open(sys.argv[1]))
@@ -578,18 +584,16 @@ print(json.dumps(d))' "$h/.claude/settings.json" "$1"
     assert_output --partial '"mcp__claude_ai_Slack__slack_send_message"'
     run settings_key attribution.commit
     assert_output '""'
-    run settings_key env.CLAUDE_CODE_SUBAGENT_MODEL
-    assert_output '"sonnet"'
-    run test -e "$h/.claude-merge"
-    assert_failure
-    rm -rf "$h"
-    use_home base-home
-    run settings_key attribution.commit
-    assert_output '""'
-    run settings_key permissions
+    run settings_key autoMemoryEnabled
+    assert_output 'true'
+    run settings_key statusLine.command
+    assert_output '"ccstatusline"'
+    run settings_key prefersReducedMotion
     assert_failure
     run settings_key theme
     assert_output '"dark"'
+    run test -e "$h/.claude-merge"
+    assert_failure
 }
 
 # launchd starts at `/` and ssh starts the ProxyCommand outside any checkout, so

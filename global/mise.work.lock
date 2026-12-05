@@ -20,3 +20,9 @@ specifiers = ["1.104.7"]
 version = "1.104.7"
 backend = "go:tailscale.com/cmd/tailscaled"
 specifiers = ["1.104.7"]
+
+[[tools."npm:ccstatusline"]]
+version = "2.2.34"
+aube = { path = ".mise/locks/mise.work/npm-ccstatusline/2.2.34", digest = "sha256:ea50513f6efaac9c306764bc2d4dea2f3f38268a74d6dc304550afb887794b59" }
+backend = "npm:ccstatusline"
+specifiers = ["2.2.34"]
