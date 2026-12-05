@@ -12,7 +12,7 @@ command -v claude >/dev/null 2>&1 || exit 0
 server=${AGENTS_MCP_BIN:-$HOME/.local/bin/agents-mcp}
 [ -x "$server" ] || exit 0
 
-session=${AGENTS_SESSION:-agents}
+session=${AGENTS_SESSION:-$(hostname -s)}
 
 # A missing entry is the normal first run; only the add below matters.
 claude mcp remove agents --scope user >/dev/null 2>&1 || true

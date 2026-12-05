@@ -3,8 +3,8 @@
 
 Zero dependencies. Speaks MCP over stdio (newline-delimited JSON-RPC) and
 drives `zellij --session <name> action ...` over the server's Unix socket.
-Bound to one session by AGENTS_SESSION or --session; every call targets it
-explicitly. A missing socket is an error, never a silent CLI call.
+Bound to the host session unless AGENTS_SESSION or --session says otherwise;
+every call targets it explicitly. A missing socket is an error, never a silent CLI call.
 
 Read tools are always available. Write tools (spawn, focus, close, rename,
 stack, layouts, docs) can be disabled with --read-only, which also filters
@@ -17,6 +17,7 @@ of tab_create still exec it.
 """
 
 import argparse
+import socket
 import hashlib
 import json
 import logging
@@ -38,12 +39,13 @@ LOG = logging.getLogger("agents-mcp")
 SERVER_NAME = "agents-mcp"
 SERVER_VERSION = "0.1.0"
 PROTOCOL_VERSIONS = ("2024-11-05", "2025-03-26", "2025-06-18")
-DEFAULT_SESSION = "agents"
+DEFAULT_SESSION = os.environ.get("AGENTS_SESSION") or socket.gethostname().split(".")[0]
 MAX_BYTES = 64 * 1024
 MAX_DOC_BYTES = 1024 * 1024
 MAX_LINE_BYTES = 4 * 1024 * 1024
 SPAWN_BUDGET = 100
 SPAWNED = 0
+SPAWNED_PANES = set()
 DOC_PANES = {}
 DENY_PARTS = {".git", ".claude", ".maki", ".vscode", ".ssh", ".gnupg", ".config", ".local"}
 DENY_NAMES = {".mcp.json", ".claude.json", ".env", "AGENTS.md", "CLAUDE.md"}
@@ -317,6 +319,57 @@ def find_pane(session, pane_id):
     raise ToolError("pane not found: %s" % pane_id)
 
 
+def worker_panes():
+    """The pane ids and tab names a dispatch recorded. Nothing else is a worker."""
+    root = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"),
+                        "agents", "workers")
+    tabs = set()
+    panes = set()
+    try:
+        names = os.listdir(root)
+    except OSError:
+        return tabs, panes
+    for name in names:
+        if not name.endswith(".json"):
+            continue
+        try:
+            with open(os.path.join(root, name), encoding="utf-8") as handle:
+                doc = json.load(handle)
+        except (OSError, ValueError):
+            continue
+        if not isinstance(doc, dict):
+            continue
+        if isinstance(doc.get("tab"), str):
+            tabs.add(doc["tab"])
+        if isinstance(doc.get("pane"), str):
+            panes.add(doc["pane"])
+    return tabs, panes
+
+
+def guard_owned(session, pane=None, tab=None):
+    """Refuse a pane or tab this server did not spawn and no dispatch owns.
+
+    force does not bypass this: a shared session must not let one agent close
+    the human's panes.
+    """
+    _, panes = worker_panes()
+    if pane is not None:
+        kind, number = pane_ref(pane.get("id"))
+        if kind == "plugin":
+            raise ToolError("refusing to touch a plugin pane: %s" % pane.get("id"))
+        if str(number) in SPAWNED_PANES or str(number) in panes:
+            return
+        raise ToolError("refusing to touch pane %s: this server did not spawn it and no dispatch owns it"
+                        % pane.get("id"))
+    for candidate in zellij_list_panes(session):
+        if candidate.get("tab_id") != tab:
+            continue
+        kind, number = pane_ref(candidate.get("id"))
+        if kind == "terminal" and str(number) in panes:
+            return
+    raise ToolError("refusing to close tab %s: no dispatch owns it" % tab)
+
+
 def risky_panes(panes, tab=None, pane=None):
     risky = []
     for candidate in panes:
@@ -332,7 +385,7 @@ def risky_panes(panes, tab=None, pane=None):
     return risky
 
 
-def guard_close(session, pane_id=None, tab=None, force=False):
+def guard_close(session, pane_id=None, tab=None, force=False, owned=True):
     if pane_id is not None:
         pane, panes = find_pane(session, pane_id)
         if pane.get("is_plugin"):
@@ -349,6 +402,11 @@ def guard_close(session, pane_id=None, tab=None, force=False):
         raise ToolError(
             "refusing to close; unseen attention: %s. Pass force=true to close anyway." % detail
         )
+    if owned:
+        if pane_id is not None:
+            guard_owned(session, pane=pane)
+        else:
+            guard_owned(session, tab=tab)
 
 
 def tool_pane_spawn(session, args):
@@ -415,6 +473,9 @@ def tool_pane_spawn(session, args):
             tab=tab,
         ),
     ).strip()
+    kind, number = pane_ref(pane)
+    if kind == "terminal":
+        SPAWNED_PANES.add(str(number))
     return {"session": session, "pane": pane, "command": [str(command)] + extra}
 
 
@@ -428,11 +489,11 @@ def tool_pane_focus(session, args):
     return {"session": session, "focused": str(pane_id)}
 
 
-def tool_pane_close(session, args):
+def tool_pane_close(session, args, owned=True):
     pane_id = args.get("pane")
     if pane_id is None:
         raise ToolError("pane is required")
-    guard_close(session, pane_id=pane_id, force=as_bool(args.get("force")))
+    guard_close(session, pane_id=pane_id, force=as_bool(args.get("force")), owned=owned)
     kind, number = pane_ref(pane_id)
     zellij_call(session, lambda: zellij_rpc.close_pane(session, number, kind))
     return {"session": session, "closed": str(pane_id)}
@@ -443,7 +504,8 @@ def tool_pane_rename(session, args):
     name = args.get("name")
     if pane_id is None or not name:
         raise ToolError("pane and name are required")
-    find_pane(session, pane_id)
+    pane, _ = find_pane(session, pane_id)
+    guard_owned(session, pane=pane)
     kind, number = pane_ref(pane_id)
     zellij_call(session, lambda: zellij_rpc.rename_pane(session, number, str(name), kind))
     return {"session": session, "renamed": str(pane_id), "name": str(name)}
@@ -869,9 +931,13 @@ def tool_doc_close(session, args):
     title = str(pane.get("title") or "")
     if command != "hx" and not title.startswith(("doc:", "render:")):
         raise ToolError("refusing to close %s; not a doc pane" % pane_id)
-    result = tool_pane_close(session, args)
+    _, doc_number = pane_ref(pane_id)
+    opened = {str(pane_ref(value)[1]) for value in DOC_PANES.values()}
+    if str(doc_number) not in opened:
+        raise ToolError("refusing to close %s; this server did not open it as a document" % pane_id)
+    result = tool_pane_close(session, args, owned=False)
     for key, value in list(DOC_PANES.items()):
-        if value == str(pane_id):
+        if str(pane_ref(value)[1]) == str(doc_number):
             DOC_PANES.pop(key, None)
     return result
 

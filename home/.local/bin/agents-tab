@@ -1,0 +1,43 @@
+#!/bin/sh
+# Focus the orchestrator tab in the machine's host session, creating it when it
+# is absent. One window, one session: the orchestrator is a tab, not a session.
+set -eu
+
+target=${1:-}
+[ -z "$target" ] || {
+    printf 'usage: agents-tab\n' >&2
+    exit 2
+}
+
+# "main" is the machine's one constant session, named by its hostname. This
+# mirrors zellij-terminal's host_session, macOS's LocalHostName included.
+case $(uname -s) in
+Darwin)
+    host_session=$(scutil --get LocalHostName 2>/dev/null) ||
+        host_session=$(/usr/sbin/scutil --get LocalHostName 2>/dev/null) ||
+        host_session=
+    [ -n "$host_session" ] || host_session=$(hostname -s 2>/dev/null) || host_session=$(uname -n)
+    ;;
+*) host_session=$(hostname -s 2>/dev/null) || host_session=$(uname -n) ;;
+esac
+[ -n "$host_session" ] || {
+    printf 'agents-tab: cannot determine the host name\n' >&2
+    exit 1
+}
+
+# Actions route to the client that owns the caller's pane, so a stale pane
+# context would send the action to the wrong session. A keybind has none.
+unset ZELLIJ_SESSION_NAME ZELLIJ_SESSION_ID ZELLIJ_PANE_ID
+
+zellij=${ZELLIJ_BIN:-$(command -v zellij || true)}
+[ -n "$zellij" ] || {
+    printf 'agents-tab: zellij not found\n' >&2
+    exit 127
+}
+
+if "$zellij" --session "$host_session" action go-to-tab-name agents >/dev/null 2>&1; then
+    exit 0
+fi
+
+exec "$zellij" --session "$host_session" action new-tab --name agents -- \
+    "$HOME/.local/bin/agents-orchestrator"

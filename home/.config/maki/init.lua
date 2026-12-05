@@ -51,9 +51,8 @@ maki.api.set_slot("tool.*.input", function(prev, input, ctx)
   return prev(input, ctx)
 end)
 
--- The orchestrator session's housekeeping: the watched event streams and the
--- sushi tab title. agents-orchestrator exports its id, so every other maki
--- keeps neither.
+-- The orchestrator session's housekeeping: the sushi tab title.
+-- agents-orchestrator exports its id, so every other maki keeps none.
 local orchestrator_session = maki.uv.os_getenv("MAKI_ORCHESTRATOR_SESSION")
 if not orchestrator_session then
   -- A process that started before agents-orchestrator exported that still knows
@@ -70,7 +69,7 @@ if not orchestrator_session then
   end
 end
 if orchestrator_session and orchestrator_session ~= "" then
-  -- Wrapped so a broken module warns instead of silently leaving the session
+  -- Wrapped so a broken module warns instead of silently leaving the tab
   -- unwatched; this failure mode already cost one afternoon.
   local ok, orchestrator = pcall(require, "orchestrator")
   if not ok then
@@ -79,17 +78,65 @@ if orchestrator_session and orchestrator_session ~= "" then
     local sok, serr = pcall(orchestrator.setup, { session = orchestrator_session })
     if not sok then
       maki.log.warn("orchestrator: setup: " .. tostring(serr))
+    end
+    -- Steering a live worker: the message lands on disk and the worker's own
+    -- plugin delivers it, because prompt cannot cross processes.
+    local iok, inbox = pcall(require, "inbox")
+    if not iok then
+      maki.log.warn("inbox: load: " .. tostring(inbox))
     else
-      -- The agents Zellij session's changes: a worker dying, a tab opened or closed.
-      -- Renames stay out of the watch entirely: an app echoing its OSC title
-      -- (yazi, editors) looks identical to a deliberate rename.
-      local wok, werr = pcall(orchestrator.watch, {
-        cmd = { "agents-watch", "--stream" },
-        prefix = "agents: ",
+      maki.api.register_tool({
+        name = "send_message",
+        description = "Queue a message for a worker session. The worker reads it at its next turn; this returns once the message is on disk.",
+        schema = {
+          type = "object",
+          properties = {
+            id = { type = "string", description = "The worker session id a dispatch reported." },
+            text = { type = "string", description = "What to tell the worker." },
+          },
+          required = { "id", "text" },
+        },
+        handler = function(input)
+          local path, err = inbox.enqueue({ id = input.id, text = input.text })
+          if not path then
+            return { is_error = true, llm_output = "could not queue: " .. tostring(err) }
+          end
+          return "queued for " .. input.id
+        end,
       })
-      if not wok then maki.log.warn("orchestrator: watch: " .. tostring(werr)) end
+    end
+    -- The panel: a projection of registry, panes, and attention, which also
+    -- collects a run when a worker's tab disappears.
+    local pok, panel_view = pcall(require, "panel_view")
+    if not pok then
+      maki.log.warn("panel: load: " .. tostring(panel_view))
+    else
+      -- ui.buf cannot be created while the config loads.
+      maki.defer_fn(function()
+        local vok, verr = pcall(panel_view.setup, { session = orchestrator_session })
+        if not vok then maki.log.warn("panel: setup: " .. tostring(verr)) end
+      end, 0)
     end
   end
+end
+
+-- A worker session drains the messages its dispatcher queues. Only the process
+-- that owns the session's event loop can deliver into it.
+local worker_session = maki.uv.os_getenv("MAKI_WORKER_SESSION")
+if worker_session and worker_session ~= "" and worker_session ~= orchestrator_session then
+  -- current() is nil while the config loads, so claim the inbox only once this
+  -- process is known to own the session it names. A nested maki inherits the
+  -- variable and must not start a second drainer on the same inbox.
+  maki.defer_fn(function()
+    if maki.session.current() ~= worker_session then return end
+    local ok, inbox = pcall(require, "inbox")
+    if not ok then
+      maki.log.warn("inbox: load: " .. tostring(inbox))
+    else
+      local sok, serr = pcall(inbox.setup, { id = worker_session })
+      if not sok then maki.log.warn("inbox: setup: " .. tostring(serr)) end
+    end
+  end, 0)
 end
 
 -- Reset this session's history once it passes half the context window instead

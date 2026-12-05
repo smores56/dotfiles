@@ -1,5 +1,5 @@
 # The MCP server the primary maki talks to. A user unit, so it outlives the
-# Zellij session it controls: the `agents` session can be closed and reopened
+# Zellij session it controls: the host session can be closed and reopened
 # without restarting the server. Loopback only; the server rejects non-local
 # Host and Origin headers, but it has no per-user auth, so never expose it.
 [Unit]
@@ -10,7 +10,7 @@ After=default.target
 [Service]
 Type=simple
 Environment=PATH=%h/.local/bin:%h/.local/share/mise/shims:/usr/local/bin:/usr/bin:/bin
-ExecStart=%h/.local/bin/agents-mcp --http --port 8765 --session agents --root /srv/git
+ExecStart=/bin/sh -c 'exec %h/.local/bin/agents-mcp --http --port 8765 --session "$(hostname -s)" --root /srv/git'
 UMask=0077
 NoNewPrivileges=yes
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6

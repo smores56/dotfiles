@@ -81,7 +81,8 @@ browser it installs.
 
 `Mod+T` and the app-menu Zellij entry run `zellij-terminal <hostname>`: it
 attaches the machine's one session, whose window the desktop app reuses, or
-creates it when it is absent. `Mod+A` opens the agents session the same way.
+creates it when it is absent. `Mod+A` focuses the orchestrator tab in that
+session, creating the tab when it is absent.
 Closing a window keeps the session running; the tray or `zellij terminal
 --sessions` reopens it. `Ctrl Alt i` opens the inbox. A remote `zellij-remote` window is a separate
 session and is left alone. The app-menu entry keeps the `-e` command contract,

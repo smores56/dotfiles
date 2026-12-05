@@ -405,13 +405,13 @@ def socket_unit(env):
             expect(focused["focused"] == "terminal_99", focused)
             expect(number(field_bytes(action_body(135), 1), 1) == 99, action_body(135))
 
-            result, closed = client.call("pane_close", {"pane": "terminal_99", "force": True})
-            expect(closed["closed"] == "terminal_99", closed)
-            expect(number(field_bytes(action_body(125), 1), 1) == 99, action_body(125))
+            # A pane this server did not spawn and no dispatch owns is refused,
+            # even with force: the session is shared with the human.
+            result, text = client.call("pane_close", {"pane": "terminal_99", "force": True})
+            expect(result["isError"] and "did not spawn" in text, text)
+            result, text = client.call("pane_rename", {"pane": "terminal_99", "name": "worker"})
+            expect(result["isError"] and "did not spawn" in text, text)
 
-            result, renamed = client.call("pane_rename", {"pane": "terminal_99", "name": "worker"})
-            expect(renamed["name"] == "worker", renamed)
-            expect(field_bytes(action_body(126), 2) == b"worker", action_body(126))
 
             result, stack = client.call("panes_stack", {"panes": ["terminal_1", "plugin_1"]})
             expect(stack["stacked"] == ["terminal_1", "plugin_1"], stack)
@@ -446,9 +446,8 @@ def socket_unit(env):
 
             result, text = client.call("tab_close", {"id": 3})
             expect(result["isError"] and "refusing to close" in text, text)
-            result, closed_tab = client.call("tab_close", {"id": 3, "force": True})
-            expect(closed_tab["closed_tab"] == 3, closed_tab)
-            expect(number(action_body(102), 1) == 3, action_body(102))
+            result, text = client.call("tab_close", {"id": 3, "force": True})
+            expect(result["isError"] and "no dispatch owns it" in text, text)
 
             result, swap = client.call("swap_apply", {"name": "wall4", "tab": 3})
             expect(swap["swap"] == "wall4", swap)
@@ -528,10 +527,10 @@ def socket_unit(env):
             expect(read["text"] == "zero screen", read)
             result, focused = client.call("pane_focus", {"pane": 0})
             expect(not result["isError"] and focused["focused"] == "0", focused)
-            result, renamed = client.call("pane_rename", {"pane": 0, "name": "zero"})
-            expect(not result["isError"] and renamed["renamed"] == "0", renamed)
-            result, closed = client.call("pane_close", {"pane": 0, "force": True})
-            expect(not result["isError"] and closed["closed"] == "0", closed)
+            result, text = client.call("pane_rename", {"pane": 0, "name": "zero"})
+            expect(result["isError"] and "did not spawn" in text, text)
+            result, text = client.call("pane_close", {"pane": 0, "force": True})
+            expect(result["isError"] and "did not spawn" in text, text)
         finally:
             client.close()
             server.close()
@@ -689,12 +688,12 @@ def unit():
         result, text = client.call("pane_close", {"pane": "terminal_1"})
         expect(result["isError"] and "refusing to close" in text, text)
         result, text = client.call("pane_close", {"pane": "terminal_1", "force": True})
-        expect(result["isError"] is False and text["closed"] == "terminal_1", text)
+        expect(result["isError"] and "did not spawn" in text, text)
 
         result, text = client.call("tab_close", {"id": 0})
         expect(result["isError"] and "refusing to close" in text, text)
         result, text = client.call("tab_close", {"id": 0, "force": True})
-        expect(result["isError"] is False and text["closed_tab"] == 0, text)
+        expect(result["isError"] and "no dispatch owns it" in text, text)
 
         result, text = client.call("tab_create", {"name": "docs", "cwd": "/repo", "command": "hx", "args": ["README.md"], "no_focus": True})
         expect(result["isError"] is False and text["tab"] == "2", text)
@@ -705,7 +704,7 @@ def unit():
         expect(result["isError"] is False, text)
 
         result, text = client.call("layout_apply", {"layout_string": "layout { pane }", "force": True})
-        expect(result["isError"] is False and text["applied"] == "active tab", text)
+        expect(result["isError"] and "no dispatch owns it" in text, text)
 
         result, text = client.call("swap_apply", {"name": "wall4", "tab": 1})
         expect(result["isError"] is False and text["swap"] == "wall4", text)
@@ -748,7 +747,7 @@ def unit():
         result, text = client.call("doc_focus", {"pane": "terminal_6"})
         expect(result["isError"] is False, text)
         result, text = client.call("doc_close", {"pane": "terminal_6"})
-        expect(result["isError"] is False and text["closed"] == "terminal_6", text)
+        expect(result["isError"] is False, text)
 
         _, tab_string = client.call("pane_list", {"tab": "0"})
         expect(len(tab_string["panes"]) == 3, tab_string)
@@ -760,7 +759,7 @@ def unit():
         expect(result["isError"] and "pane not found" in text, text)
 
         result, text = client.call("pane_close", {"pane": "terminal_1", "force": "false"})
-        expect(result["isError"] and "refusing to close" in text, text)
+        expect(result["isError"] and "refusing" in text, text)
 
         result, text = client.call("pane_close", {"pane": "plugin_1"})
         expect(result["isError"] and "plugin pane" in text, text)
@@ -768,7 +767,7 @@ def unit():
         result, text = client.call("layout_apply", {"layout_string": "layout { pane }"})
         expect(result["isError"] and "refusing to close" in text, text)
         result, text = client.call("layout_apply", {"layout_string": "layout { pane }", "force": True})
-        expect(result["isError"] is False and text["applied"] == "active tab", text)
+        expect(result["isError"] and "no dispatch owns it" in text, text)
 
         result, text = client.call("doc_reload", {"pane": "terminal_1"})
         expect(result["isError"] and "only targets helix" in text, text)

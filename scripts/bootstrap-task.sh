@@ -109,21 +109,33 @@ load_yubikey_touch_detector_linux() {
 
 # The primary maki dials this over HTTP. A fresh host has the unit linked but
 # not enabled, and the server has to be up before the session it controls.
+# The dedicated agents session and its event stream are retired: the machine's
+# host session is the only one. A machine that ran the old bootstrap still has
+# both units enabled, and the session unit restarts a binary that is gone.
+remove_old_agents_units_linux() {
+    [ "$(uname -s)" = Linux ] || return 0
+    command -v systemctl >/dev/null 2>&1 || return 0
+    removed=
+    for unit in agents-session.service agents-events@agents.service; do
+        systemctl --user is-active --quiet "$unit" 2>/dev/null && {
+            systemctl --user stop "$unit" 2>/dev/null || true
+            removed=1
+        }
+        systemctl --user is-enabled --quiet "$unit" 2>/dev/null && {
+            systemctl --user disable --quiet "$unit" 2>/dev/null || true
+            removed=1
+        }
+    done
+    [ -z "$removed" ] || log "stopped the retired agents session units"
+    return 0
+}
+
 load_agents_mcp_linux() {
     [ "$(uname -s)" = Linux ] || return 0
     command -v systemctl >/dev/null 2>&1 || return 0
     systemctl --user daemon-reload >/dev/null 2>&1 || true
     ensure_user_unit agents-mcp.service \
         "could not start agents-mcp.service; maki's agents MCP will be unavailable"
-    ensure_user_unit agents-session.service \
-        "could not start agents-session.service; the agents session is not running"
-}
-
-load_agents_events_linux() {
-    [ "$(uname -s)" = Linux ] || return 0
-    command -v systemctl >/dev/null 2>&1 || return 0
-    ensure_user_unit agents-events@agents.service \
-        "could not start agents-events@agents.service; the event record is missing"
 }
 
 # git's scheduler prunes only its shadow refs, so origin/* stays at whatever the
@@ -307,10 +319,8 @@ load_ssh_agent_linux
 remove_old_work_route
 load_yubikey_touch_detector_linux
 load_wallpapers_linux
+remove_old_agents_units_linux
 load_agents_mcp_linux
-# After the session: the event stream follows it, and agents-watch resumes from
-# a journal cursor, so the stream must outlive any single attach.
-load_agents_events_linux
 load_git_fetch_linux
 load_git_fetch_macos
 register_git_maintenance

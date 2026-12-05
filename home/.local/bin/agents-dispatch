@@ -1,0 +1,190 @@
+#!/usr/bin/env python3
+"""Dispatch one worker into a tab of the machine's host session.
+
+One helper, one path: with a gate the worker gets a worktree and an
+`agents-run` task it must satisfy; without one it is a read-only
+investigation in the repository itself. Either way the tab runs
+`agents-worker <id>`, which is also the pane's resurrect command, and a
+mapping file records the run the panel must collect.
+"""
+
+import argparse
+import json
+import os
+import re
+import secrets
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
+ZELLIJ = os.environ.get("ZELLIJ_BIN") or "zellij"
+STATE = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state") / "agents" / "workers"
+
+
+def new_id():
+    n = int.from_bytes(secrets.token_bytes(16), "big")
+    out = []
+    while n:
+        n, r = divmod(n, 58)
+        out.append(ALPHABET[r])
+    return "".join(reversed(out))
+
+
+def slugify(text):
+    words = re.findall(r"[a-z0-9]+", text.lower())[:4]
+    return ("-".join(words)[:32].strip("-")) or "task"
+
+
+def call(argv, cwd=None, stdin=None):
+    return subprocess.run(argv, cwd=cwd, input=stdin, text=True, capture_output=True)
+
+
+def fail(message):
+    sys.stderr.write("agents-dispatch: %s\n" % message)
+    return 2
+
+
+def tab_names(session):
+    result = call([ZELLIJ, "--session", session, "action", "list-tabs", "-j"])
+    try:
+        tabs = json.loads(result.stdout or "[]")
+    except ValueError:
+        tabs = []
+    return {tab.get("name") for tab in tabs}
+
+
+def unique_tab(session, slug):
+    names = tab_names(session)
+    if slug not in names:
+        return slug
+    for n in range(2, 100):
+        candidate = "%s-%d" % (slug, n)
+        if candidate not in names:
+            return candidate
+    return "%s-%d" % (slug, int(time.time()))
+
+
+def rollback(repo, worktree, branch, mapping):
+    if mapping is not None and mapping.exists():
+        mapping.unlink()
+    if worktree is not None:
+        call(["git", "-C", str(repo), "worktree", "remove", "--force", str(worktree)])
+        call(["git", "-C", str(repo), "branch", "-D", branch])
+
+
+def find_pane(session, tab):
+    for _ in range(20):
+        result = call([ZELLIJ, "--session", session, "action", "list-panes", "-j"])
+        try:
+            panes = json.loads(result.stdout or "[]")
+        except ValueError:
+            panes = []
+        for pane in panes:
+            if not pane.get("is_plugin") and pane.get("tab_name") == tab:
+                return str(pane.get("id"))
+        time.sleep(0.05)
+    return None
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--repo", required=True)
+    parser.add_argument("--goal", required=True)
+    parser.add_argument("--accept", required=True)
+    parser.add_argument("--gate", help="acceptance command; omit for a read-only investigation")
+    parser.add_argument("--slug")
+    parser.add_argument("--branch")
+    parser.add_argument("--session", default=os.environ.get("AGENTS_SESSION"))
+    args = parser.parse_args()
+
+    repo = Path(args.repo).resolve()
+    if not repo.is_dir():
+        return fail("%s is not a directory" % repo)
+
+    session = args.session or os.uname().nodename.split(".")[0]
+    slug = args.slug or slugify(args.goal)
+    tab = unique_tab(session, slug)
+    worker = new_id()
+    worktree = None
+    run = task = None
+    argv = []
+
+    if args.gate:
+        worktree = repo / ".worktrees" / slug
+        branch = args.branch or "smores/%s" % slug
+        base = "origin/main"
+        if call(["git", "-C", str(repo), "rev-parse", "--verify", base]).returncode != 0:
+            base = "HEAD"
+        call(["git", "-C", str(repo), "fetch", "origin"])
+        added = call(["git", "-C", str(repo), "worktree", "add", str(worktree), "-b", branch, base])
+        if added.returncode != 0:
+            return fail("could not create %s: %s" % (worktree, added.stderr.strip()))
+
+    text = "\n".join(
+        [
+            "Goal: %s" % args.goal,
+            "Repository: %s" % repo,
+        ]
+        + (["Worktree: %s" % worktree] if worktree else [])
+        + (["Gate: %s" % args.gate] if args.gate else [])
+        + [
+            "Acceptance: %s" % args.accept,
+            "Do exactly this task and nothing adjacent.",
+            "Commit only the files you changed, and report the commit hash with what you did.",
+        ]
+    ) + "\n"
+
+    cwd = str(worktree or repo)
+    if args.gate:
+        started = call(
+            [
+                "agents-run",
+                "start",
+                "--run", slug,
+                "--task", worker,
+                "--repo", str(repo),
+                "--worktree", str(worktree),
+                "--gate", args.gate,
+                "--goal", args.goal,
+            ],
+            stdin=text,
+        )
+        if started.returncode != 0:
+            return fail("agents-run start failed: %s" % started.stderr.strip())
+        contract = json.loads(started.stdout)
+        run, task = slug, worker
+        argv = [contract["command"]] + contract["args"] + ["--child", "agents-worker", worker, "-"]
+    else:
+        argv = ["agents-worker", worker, text]
+
+    STATE.mkdir(parents=True, exist_ok=True)
+    mapping = STATE / ("%s.json" % worker)
+    mapping.write_text(json.dumps({"run": run, "task": task, "tab": tab}) + "\n")
+
+    spawned = call([ZELLIJ, "--session", session, "action", "new-tab", "--name", tab, "--cwd", cwd, "--"] + argv)
+    if spawned.returncode != 0:
+        rollback(repo, worktree, args.branch or "smores/%s" % slug, mapping)
+        return fail("could not open a tab in %s: %s" % (session, spawned.stderr.strip()))
+
+    pane = find_pane(session, tab)
+    if pane is None:
+        rollback(repo, worktree, args.branch or "smores/%s" % slug, mapping)
+        return fail("the %s tab never appeared in %s" % (tab, session))
+
+    # The launcher, not the exec contract: a finished task's exec refuses to run
+    # again, while the launcher resumes the id that already exists.
+    pinned = call([ZELLIJ, "--session", session, "action", "set-resurrect-command",
+                   "--pane-id", pane, "--cwd", cwd, "--", "agents-worker", worker])
+    mapping.write_text(json.dumps({"run": run, "task": task, "tab": tab, "pane": pane}) + "\n")
+    if pinned.returncode != 0:
+        sys.stderr.write("agents-dispatch: warning: could not pin the resurrect command: %s\n"
+                         % pinned.stderr.strip())
+
+    print(json.dumps({"id": worker, "tab": tab, "pane": pane, "worktree": cwd}))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

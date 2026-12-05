@@ -35,6 +35,9 @@ checkout_copy() {
         case ${item##*/} in .git | .worktrees) continue ;; esac
         cp -a "$item" "$1/"
     done
+    # The checkout's own machine layer is state, not fixture content: copying it
+    # would make every fixture look already configured.
+    rm -f "$1/global/config.local.toml"
     case ${2-} in
         '') ;;
         base) printf '[bootstrap]\ndotfile_groups = ["home", "sdlc"]\n' >"$1/global/config.local.toml" ;;

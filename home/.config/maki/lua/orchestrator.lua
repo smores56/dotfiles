@@ -1,15 +1,9 @@
 -- Housekeeping for the one orchestrator session this maki process runs: the
--- watches that push external changes into the chat, and the tab title.
+-- tab title. init.lua enables this only when agents-orchestrator exported
+-- MAKI_ORCHESTRATOR_SESSION, so another maki picks up nothing.
 --
--- Scoped deliberately. init.lua enables this only when agents-orchestrator
--- exported MAKI_ORCHESTRATOR_SESSION, so another maki picks up neither the
--- pushes nor the title. Every watch is a plugin job rather than a background
--- task: a producer that lives as long as the process costs no turns, and one
--- notify per burst wakes the session only when it is idle.
---
--- A change that lands during a turn rides along with the next run instead: it
--- was most likely this agent's own tool call, and waking on it would start a
--- turn that did nothing but read its own footprint.
+-- There is deliberately no event stream: the worker panel renders pane state,
+-- and the model runs when the human talks to it.
 
 local M = {}
 
@@ -19,9 +13,6 @@ local MAX_SLUG = 32
 -- keep only the newest text that fits the budget.
 local CONTEXT_MSGS = 60
 local CONTEXT_CHARS = 2400
-local DEBOUNCE_MS = 700
-local RESTART_MS = 10000
-local MAX_PENDING = 20
 
 -- The title is one direct completion rather than a subagent, so naming costs no
 -- session and leaves no task in the list. Flash is three times cheaper than the
@@ -31,8 +22,6 @@ local MODEL = "deepseek-v4.1-flash"
 local TIMEOUT_S = 15
 
 local session
-local producers = {}
-local running = false
 
 -- One session, so the title state is scalars rather than per-id tables.
 local first_prompt, latest_prompt, slug
@@ -52,65 +41,6 @@ local VAGUE = { session = true, chat = true, conversation = true, task = true }
 -- Clean-bare checkouts sit in <repo>/<branch>, where the branch says nothing
 -- and the repo name says what the work is.
 local BRANCH_DIRS = { main = true, master = true, dev = true, develop = true, trunk = true }
-
---- Watches ----------------------------------------------------------------
-
-local function flush(p, wake)
-  p.debounce = nil
-  if #p.pending == 0 then return end
-  local text = table.concat(p.pending, "\n")
-  local first = text:match("[^\n]+") or text
-  -- notify has no focused-session default, unlike prompt; name it every time.
-  local ok, err = maki.session.notify(text, {
-    session = session,
-    wake = wake,
-    display = p.prefix .. first,
-  })
-  if ok then
-    p.pending = {}
-    return
-  end
-  -- Keep the batch for the next flush, but never let a wedged notify grow it.
-  while #p.pending > MAX_PENDING do
-    table.remove(p.pending, 1)
-  end
-  maki.log.warn("orchestrator: notify: " .. tostring(err))
-end
-
-local function enqueue(p, line)
-  if not line or line == "" then return end
-  if p.drop and p.drop(line) then return end
-  p.pending[#p.pending + 1] = line
-  if p.debounce then p.debounce:stop() end
-  p.debounce = maki.defer_fn(function()
-    flush(p, not running)
-  end, DEBOUNCE_MS)
-end
-
-local function start(p)
-  if p.job then return end
-  local id, err = maki.fn.jobstart(p.cmd, {
-    scope = "plugin",
-    on_stdout = function(_, line)
-      enqueue(p, line)
-    end,
-    on_exit = function(_, code)
-      p.job = nil
-      maki.log.warn("orchestrator: " .. p.prefix .. "producer exited " .. tostring(code))
-      maki.defer_fn(function()
-        start(p)
-      end, RESTART_MS)
-    end,
-  })
-  if id then
-    p.job = id
-  else
-    maki.log.warn("orchestrator: " .. tostring(err))
-    maki.defer_fn(function()
-      start(p)
-    end, RESTART_MS)
-  end
-end
 
 --- Title ------------------------------------------------------------------
 
@@ -427,50 +357,10 @@ end
 -- {session} is the orchestrator session id.
 function M.setup(opts)
   session = assert(opts and opts.session, "orchestrator.setup needs a session id")
-  maki.api.create_autocmd("TurnStart", {
-    callback = function(ev)
-      if ev.data.session_id ~= session then return end
-      running = true
-    end,
-  })
-  maki.api.create_autocmd({ "TurnEnd", "TurnError" }, {
-    callback = function(ev)
-      if ev.data.session_id ~= session then return end
-      running = false
-      -- Anything queued during the turn goes into the transcript now, so the
-      -- next run starts with it and no extra turn is spent on it.
-      for _, p in ipairs(producers) do
-        if #p.pending > 0 then
-          if p.debounce then p.debounce:stop() end
-          p.debounce = maki.defer_fn(function()
-            flush(p, false)
-          end, 0)
-        end
-      end
-    end,
-  })
   install_title()
   -- The title outlives a reload only as the terminal's OSC title, so put it
   -- back from the session now instead of waiting for the next turn.
   pcall(apply_title)
-end
-
--- Start a watch. {spec.cmd} is an argv table whose stdout lines are reported;
--- {spec.prefix} leads the transcript note and the log line, and {spec.drop} is
--- a predicate for lines the watch produced itself and must not report.
-function M.watch(spec)
-  assert(session, "orchestrator.setup must run before watch")
-  local p = {
-    cmd = spec.cmd,
-    prefix = spec.prefix or "",
-    drop = spec.drop,
-    pending = {},
-    debounce = nil,
-    job = nil,
-  }
-  producers[#producers + 1] = p
-  start(p)
-  return p
 end
 
 return M

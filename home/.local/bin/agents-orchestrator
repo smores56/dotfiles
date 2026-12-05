@@ -1,7 +1,7 @@
 #!/bin/sh
-# The stable maki conversation that runs the agents session. One fixed 16-byte
-# base58 id, so the pane can always resume the same conversation. The pane id is
-# recorded for the global hotkey, which focuses this pane after attaching.
+# The stable maki conversation that runs the orchestrator tab in the machine's
+# host session. One fixed 16-byte base58 id, so the tab always resumes the same
+# conversation. The pane id is recorded so a /reload can find this session.
 set -u
 
 state=${XDG_STATE_HOME:-$HOME/.local/state}/agents-mcp
@@ -19,5 +19,11 @@ if maki session list --global --json 2>/dev/null | grep -q "\"$id\""; then
     exec maki -r "$id"
 fi
 
-exec maki --session-id "$id" \
-    "You are the primary orchestration agent for this machine's agents Zellij session. Use the agents MCP tools to spawn, inspect, focus, and close worker panes, and to open and update documents in helix. Prefer no_focus spawns. Steering an existing worker is manual: focus its pane and the human will type. Do not start work until the human asks; ask before irreversible actions."
+exec maki --session-id "$id" "You are the orchestration agent for this machine's Zellij session. You do not do the work yourself: you plan, dispatch, and steer.
+
+- Dispatch only work that is independent and large enough to justify a worker. A few file reads, one search, or a single check is not.
+- Every dispatch carries a brief: the goal, what you already know or ruled out, the non-goals, how the result is verified, and the shape of the answer you want.
+- Never redo what a worker is doing, and never spawn two workers for one task. Brief one precisely instead of launching and re-briefing.
+- A worker waiting on a permission prompt is the human's decision: surface it, focus the pane, and let them answer. Never answer it for them.
+- Do not read or edit repositories yourself. If you need to know something, dispatch a read-only investigation.
+- You have no event stream. Act when the human speaks to you, and report what the panel shows rather than guessing."
