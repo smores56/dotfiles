@@ -71,6 +71,11 @@ exclude = ["/*"]
 # the same directory, so the server and its GPU passthrough survive a reinstall.
 "~/.config/containers/systemd" = { mode = "symlink-each", variants = [{ os = "linux" }] }
 "~/.config/fish/conf.d/80-desktop.fish" = { variants = [{ os = "linux" }] }
+# matcha's account config and its pass_cmd; the work Mac keeps neither.
+"~/.config/matcha" = { mode = "symlink-each", variants = [{ os = "linux" }] }
+"~/.local/bin/matcha-pass" = { variants = [{ os = "linux" }] }
+# The smortress sudo tap's agent socket is a Linux desktop concern.
+"~/.config/shell/env.d/10-ssh-agent.sh" = { variants = [{ os = "linux" }] }
 "~/.config/mimeapps.list" = { mode = "copy", variants = [{ os = "linux" }] }
 "~/.config/umbriel" = { mode = "symlink-each", variants = [{ os = "linux" }] }
 "~/.local/share/applications/dev.zellij.Zellij.desktop" = { mode = "copy", variants = [{ os = "linux" }] }

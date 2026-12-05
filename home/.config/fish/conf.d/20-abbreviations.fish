@@ -7,8 +7,6 @@ abbr -a f yazi
 abbr -a g lazygit
 abbr -a l eza --icons --group-directories-first -lh
 abbr -a m mkdir -p
-# The todo list is one file on the Syncthing file plane; tuxedo takes the path.
-abbr -a td tuxedo /srv/files/todos/todo.txt
 abbr -a a maki
 abbr -a s 'sdlc tui'
 # The dotfiles are global mise config, so applying them needs no checkout; the
@@ -19,10 +17,6 @@ abbr -a d 'mise dot apply --prune'
 # lexical ".." would stay inside the link.
 abbr -a dc 'c (path resolve ~/.config/mise/..)'
 abbr -a gw git worktree
-# r jumps to a personal checkout; /srv/git is <host>/<owner>/<repo>.
-abbr -a r 'printf "%s\n" /srv/git/*/*/* | string replace /srv/git/ "" | fzf | read -l f; and cd /srv/git/$f'
-abbr -a sm ssh smortress -t fish
-abbr -a sn ssh root@smoresnet -t fish
 # fish's own clipboard functions: copy also sends OSC 52, so it works over SSH
 # and through zellij; paste reads pbpaste or wl-paste locally.
 abbr -a copy fish_clipboard_copy

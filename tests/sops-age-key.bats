@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# ~/.local/bin/sops-age-key answers one sops recipient stanza with one identity.
+# identity/.local/bin/sops-age-key answers one sops recipient stanza with one identity.
 load helpers
 
 setup() {

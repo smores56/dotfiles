@@ -220,7 +220,9 @@ setup_file() {
     use_home base-home
     for target in .ssh/config .config/git/work.inc .config/maki/lua/model_choice.lua \
         .claude/work.md .config/aerospace/aerospace.toml .local/bin/wallpapers \
-        .config/systemd/user/wallpapers.timer; do
+        .config/systemd/user/wallpapers.timer .config/matcha/config.json \
+        .local/bin/matcha-pass .local/bin/zellij-remote \
+        .config/shell/env.d/10-ssh-agent.sh; do
         run test -e "$h/$target"
         assert_failure
     done
@@ -365,6 +367,8 @@ setup_file() {
     run links_into_repo "$h/.config/maki/AGENTS.md"
     assert_success
     run links_into_repo "$h/.local/bin/sops-age-key"
+    assert_success
+    run links_into_repo "$h/.local/bin/zellij-remote"
     assert_success
     run grep -qx '  default_model = "neuralwatt/deepseek-v4.1-flash",' \
         "$h/.config/maki/lua/model_choice.lua"

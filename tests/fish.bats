@@ -567,10 +567,14 @@ have_pickers() {
     assert_output 'claude agents'
     run --separate-stderr exp_ gc
     assert_output ""
+    # The personal server abbreviations are identity-only.
     run --separate-stderr exp_ sm
-    assert_output 'ssh smortress -t fish'
+    assert_output ""
     run --separate-stderr exp_ sn
-    assert_output 'ssh root@smoresnet -t fish'
+    assert_output ""
+    # The work picker walks the flat Blitzy root instead of /srv/git.
+    run --separate-stderr exp_ r
+    assert_output --partial 'cd ~/Blitzy/'
 }
 
 @test "the employer shell shapes hold: the toolchains follow the mise shims, newest node first" {

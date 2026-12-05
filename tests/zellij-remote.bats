@@ -4,7 +4,7 @@
 load helpers
 
 setup() {
-    script=$dotfiles_root/home/.local/bin/zellij-remote
+    script=$dotfiles_root/identity/.local/bin/zellij-remote
     bin=$BATS_TEST_TMPDIR/bin
     home=$BATS_TEST_TMPDIR/home
     CALLS=$BATS_TEST_TMPDIR/calls
