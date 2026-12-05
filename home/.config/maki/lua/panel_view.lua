@@ -68,8 +68,11 @@ function M.setup(opts)
     width = WIDTH,
     title = " Workers ",
     focus = false,
-    keys = { "<CR>", "<Down>", "<Up>" },
-    footer = { { "Enter", "focus" }, { "Up/Down", "move" } },
+    -- An unfocused window's claimed keys are taken before the chat input, so
+    -- plain Enter and arrows here would stop the orchestrator being messaged.
+    -- Alt keeps the panel usable without eating the conversation keys.
+    keys = { "<M-CR>", "<M-Down>", "<M-Up>" },
+    footer = { { "Alt+Enter", "focus" }, { "Alt+Up/Down", "move" } },
     session = session,
   })
   if not win then return end
@@ -148,11 +151,11 @@ function M.setup(opts)
       local ev = win:recv(REFRESH_MS)
       if not ev then break end
       if ev.type == "key" then
-        if ev.key == "<Down>" then
+        if ev.key == "<M-Down>" then
           selected = math.min(#rows, selected + 1)
-        elseif ev.key == "<Up>" then
+        elseif ev.key == "<M-Up>" then
           selected = math.max(1, selected - 1)
-        elseif ev.key == "<CR>" then
+        elseif ev.key == "<M-CR>" then
           pcall(focus)
         end
       end
