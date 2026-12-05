@@ -43,8 +43,8 @@ root = "identity"
 "~/.config/fish/conf.d/85-identity.fish" = { mode = "template" }
 "~/.config/git/machine.inc" = { mode = "template" }
 
-# smoreswork only: its git identity, work env and fish, the userspace tailscale
-# and ssh agent LaunchAgents, and Claude Code, which runs on no other machine.
+# smoreswork only: its git identity, work env and fish, AeroSpace, and Claude
+# Code, which runs on no other machine.
 [dotfile_groups.work]
 root = "work"
 

@@ -634,15 +634,23 @@ EOF
 
 # --- work environment --------------------------------------------------------
 
-@test "work links the shared route and its own additions" {
+@test "work links its own additions and no personal route" {
     use_home work-home
     run links_into_repo "$h/.config/aerospace/aerospace.toml"
     assert_success
     run grep -qx '  default_model = "baseten/deepseek-ai/DeepSeek-V4.1-Flash",' \
         "$h/.config/maki/lua/model_choice.lua"
     assert_success
-    run links_into_repo "$h/.ssh/smortress.conf"
-    assert_success
+    # The personal smortress, tailscale and agent wiring stays off this Mac.
+    for target in .ssh/config .ssh/smortress.conf \
+        Library/LaunchAgents/dev.sammohr.tailscaled.plist \
+        Library/LaunchAgents/dev.sammohr.ssh-agent.plist; do
+        run test -e "$h/$target"
+        assert_failure
+    done
+    run grep -nE 'SSH_AUTH_SOCK|SSH_SK_PROVIDER|ZELLIJ_REMOTE_URL' \
+        "$h/.config/shell/env.d/30-work.sh" "$h/.config/fish/conf.d/90-work.fish"
+    assert_failure
     run links_into_repo "$h/.config/shell/env.d/30-work.sh"
     assert_success
     run links_into_repo "$h/.config/fish/conf.d/90-work.fish"
@@ -687,58 +695,6 @@ print(json.dumps(d))' "$h/.claude/settings.json" "$1"
     assert_output '"dark"'
     run test -e "$h/.claude-merge"
     assert_failure
-}
-
-# launchd starts at `/` and ssh starts the ProxyCommand outside any checkout, so
-# neither can run a mise shim: the bootstrap writes wrappers next to them.
-@test "the tailscaled agent launches the bootstrap's wrapper" {
-    use_home work-home
-    local plist=$h/Library/LaunchAgents/dev.sammohr.tailscaled.plist
-    run grep -qF 'exec "$HOME/.local/bin/tailscaled"' "$plist"
-    assert_success
-    run grep -qF 'umask 077 &amp;&amp; mkdir -p "$HOME/.local/state/tailscale"' "$plist"
-    assert_success
-}
-
-# The sudo tap on smortress asks the client's agent for a signature, so the Mac
-# needs an agent that outlives one terminal, launched from the wrapper the
-# bootstrap writes (that script and its socket are driven in the bootstrap
-# section below).
-@test "the ssh-agent LaunchAgent runs the bootstrap's wrapper" {
-    use_home work-home
-    local agent=$h/Library/LaunchAgents/dev.sammohr.ssh-agent.plist
-    run grep -qF 'exec "$HOME/.local/bin/ssh-agent-smortress"' "$agent"
-    assert_success
-    # The shells carry the socket and the provider, so a login can add keys.
-    run grep -q 'SSH_AUTH_SOCK=\$HOME/.local/state/ssh/agent.sock' \
-        "$h/.config/shell/env.d/30-work.sh"
-    assert_success
-    run grep -q 'SSH_AUTH_SOCK' "$h/.config/fish/conf.d/90-work.fish"
-    assert_success
-    run grep -qF 'SSH_SK_PROVIDER=/usr/lib/ssh-keychain.dylib' \
-        "$h/.config/shell/env.d/30-work.sh"
-    assert_success
-    run grep -qF 'SSH_SK_PROVIDER /usr/lib/ssh-keychain.dylib' \
-        "$h/.config/fish/conf.d/90-work.fish"
-    assert_success
-}
-
-@test "the work smortress route goes through the userspace tailscaled" {
-    use_home work-home
-    assert_equal "$(proxy_of smortress)" \
-        '$HOME/.local/bin/tailscale --socket=$HOME/.local/state/tailscale/tailscaled.sock nc %h %p'
-    # The file text is not the contract: `Include` is the first line of every
-    # config that pulls smortress.conf in, and ssh keeps the first value it
-    # obtains, so a later `Host *` can only win if that ordering breaks. Assert
-    # what ssh resolves.
-    run in_h ssh -F "$h/.ssh/config" -G smortress
-    assert_equal "$(sed -n 's/^forwardagent //p' <<<"$output")" yes
-    assert_equal "$(sed -n 's/^controlmaster //p' <<<"$output")" false
-    assert_equal "$(hostname_of smortress)" smortress
-    # `accept-new` pins whatever the corporate resolver answered, so the alias
-    # keeps one known-hosts identity instead of one per answer.
-    assert_equal "$(sed -n 's/^hostkeyalias //p' <<<"$output")" smortress
-    assert_equal "$(proxy_of ssh.sammohr.dev)" ""
 }
 
 @test "the work zsh builds with Apple clang, sources the employer's rc, and sees no Nix path" {
@@ -959,32 +915,6 @@ EOF
 # The mode ssh refuses to see loosened; stat spells it differently per platform.
 mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
 
-# serve <script> <home>: in the background, waiting for it to bind; $serve_pid is
-# the script, which stays in the foreground for as long as the agent lives.
-serve() {
-    env -i HOME="$2" PATH="$2/.local/bin:/usr/bin:/bin" \
-        "$1" >"$BATS_TEST_TMPDIR/serve.log" 2>&1 &
-    serve_pid=$!
-    local sock=$2/.local/state/ssh/agent.sock i=0
-    while [ ! -S "$sock" ] && [ "$i" -lt 100 ]; do
-        sleep 0.1
-        i=$((i + 1))
-    done
-}
-
-# await <line> <log>: the script under test is a service, so a step after the
-# bind lands a moment later; wait for it rather than assert on the race.
-await() {
-    local i=0
-    while ! grep -qF "$1" "$2" && [ "$i" -lt 100 ]; do
-        sleep 0.1
-        i=$((i + 1))
-    done
-}
-
-# A failed assertion skips the test's own kill, and the agent would outlive it.
-teardown() { [ -z "${serve_pid:-}" ] || kill "$serve_pid" 2>/dev/null || true; }
-
 # The setup screen's "Copy Zellij to a Permanent Folder" leaves a regular file in
 # ~/.local/bin, where it shadows the platform's binary; a symlink there is mise's
 # shim or a dotfile and stays. mise's own zellij install only covers a Linux host
@@ -1081,7 +1011,7 @@ teardown() { [ -z "${serve_pid:-}" ] || kill "$serve_pid" 2>/dev/null || true; }
 # failed bootstrap, so the final hook keeps "bootstrap needed"; a machine with no
 # identity at all is decrypt-secrets' own exit 0. The steps after it still run.
 @test "the bootstrap fails after its other steps when the secrets cannot be decrypted" {
-    task_home secrets-fail FreeBSD
+    task_home secrets-fail Linux
     co=$BATS_TEST_TMPDIR/secrets-co
     mkdir -p "$co"
     cp -a "$dotfiles_root/scripts" "$co/scripts"
@@ -1733,51 +1663,6 @@ push_dotfiles_files() {
     # The handle reaches the agent only because the loader found the socket.
     run grep -qF "ssh-add $h/.ssh/id_smortress_sudo_1" "$calls"
     assert_success
-}
-
-# The sudo tap signs through the client's agent, so the Mac needs one that
-# outlives a terminal: the LaunchAgent runs the wrapper the bootstrap wrote, and
-# that script binds the socket (-D, so KeepAlive sees a live process), loads the
-# credentials once it answers, and waits. launchd starts outside the checkout, so
-# the wrapper carries the path mise resolved.
-@test "the Mac wrapper serves a socket over a stale one and loads the credentials" {
-    [ -x /usr/bin/ssh-agent ] || skip "no /usr/bin/ssh-agent to serve"
-    task_home serve Darwin
-    run run_task
-    assert_success
-    local sock=$h/.local/state/ssh/agent.sock
-    # What a crash leaves behind: ssh-agent refuses to bind over one, and KeepAlive
-    # would restart into the same failure forever.
-    mkdir -p "$(dirname "$sock")"
-    : >"$sock"
-    : >"$h/.ssh/id_smortress_sudo_1"
-    printf 'sk-ssh-ed25519@openssh.com AAAAone smores-sudo-key1\n' \
-        >"$h/.ssh/id_smortress_sudo_1.pub"
-    serve "$h/.local/bin/ssh-agent-smortress" "$h"
-    run test -S "$sock"
-    assert_success
-    # The loader runs only once the socket answers, so a handle in the agent is
-    # the ordering the LaunchAgent has no ExecStartPost to provide.
-    await "ssh-add $h/.ssh/id_smortress_sudo_1" "$calls"
-    run grep -qF "ssh-add $h/.ssh/id_smortress_sudo_1" "$calls"
-    assert_success
-    # -D: a forking agent exits 0, and every KeepAlive restart would delete the
-    # live socket.
-    run kill -0 "$serve_pid"
-    assert_success
-}
-
-# launchd gives the script no environment and no shell, so the socket directory
-# is the script's own: 0700 before ssh-agent binds, because the socket it holds
-# is a signature oracle for anyone who can reach it.
-@test "the serve script creates its socket directory private" {
-    [ -x /usr/bin/ssh-agent ] || skip "no /usr/bin/ssh-agent to serve"
-    task_home private Darwin
-    serve "$dotfiles_root/scripts/ssh-agent-serve.sh" "$h"
-    run mode_of "$h/.local/state/ssh"
-    assert_output 700
-    run mode_of "$h/.local/state/ssh/agent.sock"
-    assert_output 600
 }
 
 # mise bootstrap can exit 0 with dotfiles left unapplied; the task runs after the

@@ -18,7 +18,7 @@ load ../helpers
 
 # The key is one file per machine, out of sops; nothing may ship a copy.
 @test "the tree carries no smortress key" {
-    run sh -c "test -e '$dotfiles_root/identity/.ssh/id_smortress' || test -e '$dotfiles_root/home/.ssh/id_smortress'"
+    run sh -c "test -e '$dotfiles_root/identity/.ssh/id_smortress'"
     assert_failure
 }
 

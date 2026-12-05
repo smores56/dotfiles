@@ -1,13 +1,6 @@
 # smoreswork only; its files are the work dotfile group.
 
-# The work Mac is the one client without a system tailscaled: it runs an
-# unprivileged, userspace one, built from source because upstream's macOS asset
-# is a GUI app bundle with no tailscaled in it. The go backend builds with the
-# pinned toolchain, which mise installs first.
 [tools]
-go = { version = "1.27.4", os = ["macos"] }
-"go:tailscale.com/cmd/tailscale" = { version = "1.104.7", os = ["macos"] }
-"go:tailscale.com/cmd/tailscaled" = { version = "1.104.7", os = ["macos"] }
 # Claude Code's status line. npm installs it and the nvm node runs it, so no
 # mise node shadows nvm's.
 "npm:ccstatusline" = "2.2.34"

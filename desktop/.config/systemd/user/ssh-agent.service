@@ -16,8 +16,7 @@ ExecStartPre=-/usr/bin/mkdir -p -m 0700 %h/.local/state/ssh
 # A reboot or a user-manager restart kills the agent but leaves its socket file
 # behind, and ssh-agent will not bind over one: the unit then fails every start
 # until the start limit trips and nothing holds SSH_AUTH_SOCK. systemd owns this
-# path, so no live agent can be holding it while the unit is being started; the
-# Mac's ssh-agent-serve.sh clears the same leftover for the same reason.
+# path, so no live agent can be holding it while the unit is being started.
 ExecStartPre=-/usr/bin/rm -f %h/.local/state/ssh/agent.sock
 ExecStart=/usr/bin/ssh-agent -D -a %h/.local/state/ssh/agent.sock
 # The sudo credentials are resident handles, and loading one asks for no touch,

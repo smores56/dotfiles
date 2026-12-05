@@ -63,15 +63,14 @@ load ../helpers
     assert_success
 }
 
-# The terminal URL follows the machine so the VPS hop is only paid off-tailnet:
-# personal machines use the tailnet service, the work Mac the public edge.
-@test "the terminal URL is the tailnet on personal machines and public on work" {
+# The terminal URL is a personal-machine route; the work Mac has no remote
+# terminal at all.
+@test "the terminal URL is the tailnet on personal machines" {
     run grep -qxF 'export ZELLIJ_REMOTE_URL=https://terminal.stonecat-jazz.ts.net/main' \
         "$dotfiles_root/identity/.config/shell/env.d/20-identity.sh"
     assert_success
-    run grep -qxF 'export ZELLIJ_REMOTE_URL=https://terminal.sammohr.dev/main' \
-        "$dotfiles_root/work/.config/shell/env.d/30-work.sh"
-    assert_success
+    run grep -q ZELLIJ_REMOTE_URL "$dotfiles_root/work/.config/shell/env.d/30-work.sh"
+    assert_failure
 }
 
 # sudo's touch factor is a signature from the client's agent, so the agent has to
@@ -79,8 +78,8 @@ load ../helpers
 # global default: the forwarded socket is a signature oracle that any process
 # running as the login user on the far end can drive.
 @test "ForwardAgent is scoped to the smortress route" {
-    run sh -c "[ \"\$(grep -cx '    ForwardAgent yes' '$dotfiles_root/home/.ssh/smortress.conf')\" = 1 ] \
-     && ! grep -qi forwardagent '$dotfiles_root/work/.ssh/config'"
+    run sh -c "[ \"\$(grep -cx '    ForwardAgent yes' '$dotfiles_root/identity/.ssh/smortress.conf')\" = 1 ] \
+     && [ ! -e '$dotfiles_root/work/.ssh/config' ]"
     assert_success
 }
 
@@ -88,7 +87,7 @@ load ../helpers
 # the forwarded socket is what pam_rssh authenticates against, so multiplexing
 # here fails as a silent password prompt.
 @test "smortress never multiplexes, so the agent is really forwarded" {
-    run sh -c "[ \"\$(grep -cx '    ControlMaster no' '$dotfiles_root/home/.ssh/smortress.conf')\" = 1 ]"
+    run sh -c "[ \"\$(grep -cx '    ControlMaster no' '$dotfiles_root/identity/.ssh/smortress.conf')\" = 1 ]"
     assert_success
 }
 

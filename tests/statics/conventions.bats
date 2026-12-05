@@ -9,15 +9,11 @@ load ../shell-scripts-lib
 # reads the same in scripts/ and tests/; a new verb is a deliberate addition.
 verbs='add bootstrap build check decrypt detect install link prune'
 
-# The one name whose subject comes before its verb: the agent is what the
-# generated units' ExecStartPost runs.
-verb_last='ssh-agent-serve.sh'
-
 # A script's suite is tests/<name>.bats. These are the declared exceptions: the
 # suites that cover a script under another name, and the scripts another layer
 # runs with no unit suite of their own. script=suite pairs, not an associative
 # array: macOS ships bash 3.2, which bats runs under there.
-suite_of='bootstrap.sh=bootstrap-script install-mise.sh=bootstrap-task ssh-agent-serve.sh=bootstrap-task'
+suite_of='bootstrap.sh=bootstrap-script install-mise.sh=bootstrap-task'
 no_suite='build-cbonsai.sh build-yubikey-touch-detector.sh install-bats-libs.sh install-homebrew.sh'
 
 # Every file in the tree, or about to be, that sh or bash runs: a .sh or .bash
@@ -51,7 +47,6 @@ shell_files() {
     offenders=''
     for script in "$dotfiles_root"/scripts/*.sh; do
         name=$(basename "$script")
-        case " $verb_last " in *" $name "*) continue ;; esac
         head=${name%.sh}
         head=${head%%-*}
         case " $verbs " in
@@ -82,7 +77,7 @@ shell_files() {
         [ -f "$dotfiles_root/scripts/${pair%%=*}" ] || offenders="$offenders scripts/${pair%%=*}"
         [ -f "$dotfiles_root/tests/${pair#*=}.bats" ] || offenders="$offenders tests/${pair#*=}.bats"
     done
-    for name in $no_suite $verb_last; do
+    for name in $no_suite; do
         [ -f "$dotfiles_root/scripts/$name" ] || offenders="$offenders scripts/$name"
     done
     # The reverse: a script declared suite-free must not have gained one.

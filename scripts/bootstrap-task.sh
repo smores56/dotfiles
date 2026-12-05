@@ -20,7 +20,7 @@ tighten_ssh_dir() {
     [ -d "$HOME/.ssh" ] && chmod 700 "$HOME/.ssh"
     [ -f "$HOME/.ssh/id_smortress" ] && chmod 600 "$HOME/.ssh/id_smortress"
     # Git checks these out 0644, and ssh refuses a group/other-readable config.
-    chmod 600 "$repo_root/identity/.ssh/config" "$repo_root/home/.ssh/smortress.conf" 2>/dev/null || true
+    chmod 600 "$repo_root/identity/.ssh/config" "$repo_root/identity/.ssh/smortress.conf" 2>/dev/null || true
     return 0
 }
 
@@ -36,45 +36,6 @@ remove_zellij_copy() {
     log "removed the setup screen's zellij copy from ~/.local/bin"
 }
 
-# A shim lives on the shell's PATH, which launchd and ssh's ProxyCommand do not
-# start with: these wrappers exec the real binary mise resolves here instead.
-write_wrapper() {  # write_wrapper <name> <absolute target>
-    dest=$HOME/.local/bin/$1
-    mkdir -p "$HOME/.local/bin"
-    {
-        printf '#!/bin/sh\n'
-        printf '# scripts/bootstrap-task.sh wrote this: %s is a mise tool, and a shim\n' "$1"
-        printf '# lives on a shell PATH, which launchd and ssh never start with.\n'
-        printf "exec '%s' \"\$@\"\n" "$2"
-    } >"$dest.new"
-    chmod 755 "$dest.new"
-    # Idempotent: an unchanged wrapper keeps its inode and mtime.
-    if cmp -s "$dest.new" "$dest"; then
-        rm -f "$dest.new"
-    else
-        mv -f "$dest.new" "$dest"
-    fi
-}
-
-install_tailscale_wrappers() {
-    [ "$(uname -s)" = Darwin ] || return 0
-    for tool in tailscale tailscaled; do
-        resolved=$(MISE_ENV=work mise which "$tool" 2>/dev/null) || resolved=
-        case $resolved in
-            */mise/shims/*)
-                log "$tool resolved to the shim $resolved, which the work lane did not resolve"
-                return 1
-                ;;
-            /*) ;;
-            *)
-                log "cannot resolve $tool: MISE_ENV=work mise which $tool"
-                return 1
-                ;;
-        esac
-        write_wrapper "$tool" "$resolved" || return 1
-    done
-}
-
 # load_launch_agent <label> <failure message>: boot out whatever the label was
 # running and bootstrap the linked plist. No plist means the lane did not apply
 # it, which is not a failure.
@@ -84,31 +45,6 @@ load_launch_agent() {
     [ -f "$plist" ] || return 0
     launchctl bootout "gui/$(id -u)" "$plist" 2>/dev/null || true
     launchctl bootstrap "gui/$(id -u)" "$plist" || log "$2"
-}
-
-# The work Mac runs tailscaled unprivileged, so it is a LaunchAgent rather than a
-# system daemon: no admin, and it dies with the login session.
-load_tailscaled_agent() {
-    [ "$(uname -s)" = Darwin ] || return 0
-    load_launch_agent dev.sammohr.tailscaled \
-        "could not load dev.sammohr.tailscaled; load it with launchctl bootstrap by hand"
-}
-
-# launchd has no ExecStartPost, so the Mac's plist execs a script that runs the
-# agent in the foreground and loads the sudo credentials into it. The wrapper
-# carries the absolute path, because launchd never starts inside the checkout.
-install_ssh_agent_serve() {
-    [ "$(uname -s)" = Darwin ] || return 0
-    write_wrapper ssh-agent-smortress "$repo_root/scripts/ssh-agent-serve.sh"
-}
-
-# The work Mac's ssh-agent is a LaunchAgent too, because the sudo tap needs an
-# agent that outlives one terminal: ssh -A forwards whatever SSH_AUTH_SOCK names,
-# and pam_rssh on smortress signs through it.
-load_ssh_agent() {
-    [ "$(uname -s)" = Darwin ] || return 0
-    load_launch_agent dev.sammohr.ssh-agent \
-        "could not load dev.sammohr.ssh-agent; load it with launchctl bootstrap by hand"
 }
 
 # `enable` rewrites the wants symlink and `start` is a bus round trip, so a
@@ -123,9 +59,9 @@ ensure_user_unit() {  # ensure_user_unit <unit> <failure message>
         || systemctl --user start "$unit" 2>/dev/null || log "$2"
 }
 
-# The Linux laptops get the same agent from a systemd user unit on the socket
-# the Mac's LaunchAgent binds. Started here because a fresh host has it linked
-# but not yet enabled, and the sudo tap has no other way to find it.
+# The Linux laptops get the agent from a systemd user unit on a fixed socket.
+# Started here because a fresh host has it linked but not yet enabled, and the
+# sudo tap has no other way to find it.
 load_ssh_agent_linux() {
     [ "$(uname -s)" = Linux ] || return 0
     command -v systemctl >/dev/null 2>&1 || return 0
@@ -349,13 +285,6 @@ sh "$(dirname "$0")/decrypt-secrets.sh" || {
     secrets_failed=1
     log "secrets refresh failed; run scripts/decrypt-secrets.sh by hand to see why"
 }
-# Before the agent: its plist and the smortress ProxyCommand both exec a wrapper.
-install_tailscale_wrappers \
-    || log "the tailscaled agent and the smortress ProxyCommand have no wrapper to run"
-load_tailscaled_agent
-# Before the agent: the plist it loads execs this wrapper.
-install_ssh_agent_serve
-load_ssh_agent
 load_ssh_agent_linux
 load_yubikey_touch_detector_linux
 load_wallpapers_linux
@@ -370,13 +299,16 @@ install_noto_color_emoji \
     || log "terminal emoji will not render; run scripts/bootstrap-task.sh by hand to see why"
 sh "$(dirname "$0")/install-bats-libs.sh" \
     || log "the gate's bats libraries are missing; run scripts/install-bats-libs.sh"
-# After the agent, never before: the loader is a no-op until the socket is bound.
-# The loader is its own file so the test drives it with stubs.
-sh "$(dirname "$0")/add-sudo-credential.sh"
-# The image pins what may sudo; a handle it does not pin is a touch that falls
-# through to the password, and a pin no handle here answers stays authorized.
-sh "$(dirname "$0")/check-sudo-pins.sh" \
-    || log "the sudo pin check needs attention; see the lines above"
+if [ "$(uname -s)" = Linux ]; then
+    # After the agent, never before: the loader is a no-op until the socket is
+    # bound. The loader is its own file so the test drives it with stubs.
+    sh "$(dirname "$0")/add-sudo-credential.sh"
+    # The image pins what may sudo; a handle it does not pin is a touch that
+    # falls through to the password, and a pin no handle here answers stays
+    # authorized.
+    sh "$(dirname "$0")/check-sudo-pins.sh" \
+        || log "the sudo pin check needs attention; see the lines above"
+fi
 # After dotfiles: the server is a symlink into the checkout by now. Skips when
 # Claude is not installed, so the home machine needs nothing.
 sh "$(dirname "$0")/install-claude-mcp.sh" \
