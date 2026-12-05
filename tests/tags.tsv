@@ -30,5 +30,5 @@ bootstrap-task	mise.toml mise.lock mise.*.toml mise.*.lock global/* desktop/* id
 agents-mcp	home/.local/bin/agents-mcp identity/.config/maki/mcp.toml desktop/.config/systemd/user/agents-mcp.service tests/agents-mcp/* tests/agents-mcp/fake_zellij/* tests/agents-mcp.bats
 install-claude-mcp	scripts/install-claude-mcp.sh tests/install-claude-mcp.bats home/.local/bin/agents-mcp
 maki-todo	home/.config/maki/lua/todo.lua home/.config/maki/lua/todo_state.lua home/.config/maki/init.lua tests/lua/* home/.config/maki/README.md
-agents-runtime	home/.local/bin/agents-orchestrator desktop/.config/umbriel/config.toml work/.config/aerospace/aerospace.toml scripts/bootstrap-task.sh tests/agents-runtime.bats home/.config/maki/lua/* home/.config/maki/init.lua identity/.config/maki/lua/* work/.config/maki/lua/*
+agents-runtime	home/.local/bin/agents-orchestrator home/.local/bin/agents-tab home/.local/bin/agents-mcp scripts/install-claude-mcp.sh desktop/.config/systemd/user/agents-mcp.service desktop/.config/umbriel/config.toml work/.config/aerospace/aerospace.toml scripts/bootstrap-task.sh tests/agents-runtime.bats home/.config/maki/lua/* home/.config/maki/init.lua identity/.config/maki/lua/* work/.config/maki/lua/*
 agents-run	home/.local/bin/agents-run tests/agents-run.bats

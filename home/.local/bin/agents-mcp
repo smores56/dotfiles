@@ -3,8 +3,8 @@
 
 Zero dependencies. Speaks MCP over stdio (newline-delimited JSON-RPC) and
 drives `zellij --session <name> action ...` over the server's Unix socket.
-Bound to one session by AGENTS_SESSION or --session; every call targets it
-explicitly. A missing socket is an error, never a silent CLI call.
+Bound to the host session unless AGENTS_SESSION or --session says otherwise;
+every call targets it explicitly. A missing socket is an error, never a silent CLI call.
 
 Read tools are always available. Write tools (spawn, focus, close, rename,
 stack, layouts, docs) can be disabled with --read-only, which also filters
@@ -17,6 +17,7 @@ of tab_create still exec it.
 """
 
 import argparse
+import socket
 import hashlib
 import json
 import logging
@@ -38,7 +39,7 @@ LOG = logging.getLogger("agents-mcp")
 SERVER_NAME = "agents-mcp"
 SERVER_VERSION = "0.1.0"
 PROTOCOL_VERSIONS = ("2024-11-05", "2025-03-26", "2025-06-18")
-DEFAULT_SESSION = "agents"
+DEFAULT_SESSION = os.environ.get("AGENTS_SESSION") or socket.gethostname().split(".")[0]
 MAX_BYTES = 64 * 1024
 MAX_DOC_BYTES = 1024 * 1024
 MAX_LINE_BYTES = 4 * 1024 * 1024

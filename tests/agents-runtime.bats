@@ -49,3 +49,34 @@ load helpers
         "$dotfiles_root/work/.config/aerospace/aerospace.toml"
     assert_failure
 }
+
+@test "the hotkeys open the orchestrator tab" {
+    run grep -qF '"Mod+A" = { action = "spawn agents-tab", repeat = false }' \
+        "$dotfiles_root/desktop/.config/umbriel/config.toml"
+    assert_success
+    run grep -q 'cmd-ctrl-a.*agents-tab' \
+        "$dotfiles_root/work/.config/aerospace/aerospace.toml"
+    assert_success
+}
+
+@test "the tab helper creates the orchestrator tab in the host session" {
+    run sh -n "$dotfiles_root/home/.local/bin/agents-tab"
+    assert_success
+    run grep -q 'new-tab --name agents' \
+        "$dotfiles_root/home/.local/bin/agents-tab"
+    assert_success
+    run grep -q 'agents-orchestrator' \
+        "$dotfiles_root/home/.local/bin/agents-tab"
+    assert_success
+}
+
+@test "the MCP server follows the host session" {
+    run grep -q 'socket.gethostname()' "$dotfiles_root/home/.local/bin/agents-mcp"
+    assert_success
+    run grep -q -- '--session "$(hostname -s)"' \
+        "$dotfiles_root/desktop/.config/systemd/user/agents-mcp.service"
+    assert_success
+    run grep -q 'session=${AGENTS_SESSION:-$(hostname -s)}' \
+        "$dotfiles_root/scripts/install-claude-mcp.sh"
+    assert_success
+}
