@@ -15,9 +15,9 @@ display-messages = true
 [editor.inline-diagnostics]
 cursor-line = "hint"
 
-[editor.auto-save]
-focus-lost = true
-after-delay = { timeout = 500, enable = true }
+# No [editor.auto-save]: Helix passes auto_format: false when autosaving
+# (helix-term/src/handlers/auto_save.rs), so an autosaved buffer reaches disk
+# unformatted and never runs rumdl or the LSP formatters. :w keeps formatting.
 
 [editor.file-picker]
 hidden = false
