@@ -140,7 +140,7 @@ lid_open = "umbriel msg output-enable eDP-1"
 "Mod+Alt+S" = "spawn pkill orca || exec orca"
 
 # Applications. Same letters as macOS; Act is Mod.
-"Mod+T" = { action = "spawn zellij terminal -c {{ vars.hostname }}", repeat = false }
+"Mod+T" = { action = "spawn zellij-terminal {{ vars.hostname }}", repeat = false }
 "Mod+A" = { action = "spawn agents-attach", repeat = false }
 "Mod+B" = "spawn flatpak run net.waterfox.waterfox"
 "Mod+O" = "spawn flatpak run org.kde.dolphin"

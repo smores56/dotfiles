@@ -1,0 +1,24 @@
+#!/bin/sh
+# Summon the one Zellij window for <session>. Attaching hands the request to
+# the desktop app, which reuses that session's window; --create would always
+# open a second window, so it is only passed when the session is missing.
+set -eu
+
+name=${1:?usage: zellij-terminal <session> [args...]}
+shift
+
+zellij=${ZELLIJ_BIN:-$(command -v zellij || true)}
+# A GUI-launched caller has no mise shims on PATH; macOS keeps the binary in
+# the app bundle.
+[ -n "$zellij" ] || zellij=$HOME/Applications/Zellij.app/Contents/MacOS/zellij
+[ -x "$zellij" ] || {
+    printf 'zellij-terminal: zellij not found\n' >&2
+    exit 127
+}
+
+if "$zellij" list-sessions --no-formatting 2>/dev/null |
+    awk -v name="$name" 'index($0, name " ") == 1 && index($0, "(EXITED") == 0 { found = 1 }
+        END { exit !found }'; then
+    exec "$zellij" terminal "$name" "$@"
+fi
+exec "$zellij" terminal -c "$name" "$@"

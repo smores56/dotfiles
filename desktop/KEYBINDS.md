@@ -79,12 +79,11 @@ browser it installs.
 
 ## Terminal window
 
-`Mod+T` and the app-menu Zellij entry run `zellij terminal -c <hostname>`, the
-one session this machine has; `Mod+A` opens the agents session the same way.
-Zellij's desktop app keeps one window per session, so a second request brings
-the existing window forward instead of opening another. Closing a window keeps
-the session running; the tray or `zellij terminal --sessions` reopens it.
-`Ctrl Alt i` opens the inbox. A remote `zellij-remote` window is a separate
+`Mod+T` and the app-menu Zellij entry run `zellij-terminal <hostname>`: it
+attaches the machine's one session, whose window the desktop app reuses, or
+creates it when it is absent. `Mod+A` opens the agents session the same way.
+Closing a window keeps the session running; the tray or `zellij terminal
+--sessions` reopens it. `Ctrl Alt i` opens the inbox. A remote `zellij-remote` window is a separate
 session and is left alone. The app-menu entry keeps the `-e` command contract,
 and `terminal_requests "existing_session"` lands such a command as a tab in the
 focused session.

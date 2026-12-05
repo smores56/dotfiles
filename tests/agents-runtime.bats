@@ -43,7 +43,10 @@ load helpers
 }
 
 @test "the attach entry point opens the agents session natively" {
-    run grep -qxF 'exec "$zellij" terminal -c agents -- "$HOME/.local/bin/agents-orchestrator"' \
+    run grep -qF 'exec "$zellij" terminal agents' \
+        "$dotfiles_root/home/.local/bin/agents-attach"
+    assert_success
+    run grep -qF 'exec "$zellij" terminal -c agents -- "$HOME/.local/bin/agents-orchestrator"' \
         "$dotfiles_root/home/.local/bin/agents-attach"
     assert_success
 }

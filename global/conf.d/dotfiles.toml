@@ -82,7 +82,7 @@ exclude = ["/*"]
 # Both launchers name the machine's session, so they render the hostname.
 "~/.config/umbriel/config.toml" = { mode = "template", variants = [{ os = "linux" }] }
 "~/.local/share/applications/dev.zellij.Zellij.desktop" = { mode = "template", variants = [{ os = "linux" }] }
-# The mailto handler; a copy, like the zellij entry, because matcha's own
+# The mailto handler; a copy, unlike the zellij entry, because matcha's own
 # setup-mailto rewrites it with a versioned install path.
 "~/.local/share/applications/matcha.desktop" = { mode = "copy", variants = [{ os = "linux" }] }
 "~/.config/noctalia" = { mode = "symlink-each", variants = [{ os = "linux" }] }

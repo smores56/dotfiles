@@ -48,25 +48,25 @@ load ../helpers
 
 @test "every terminal launcher opens the machine's session natively" {
     entry=$dotfiles_root/desktop/.local/share/applications/dev.zellij.Zellij.desktop.tera
-    for line in 'Exec=zellij terminal -c {{ vars.hostname }}' 'TryExec=zellij' \
+    for line in 'Exec=zellij-terminal {{ vars.hostname }}' 'TryExec=zellij' \
         'StartupWMClass=dev.zellij.Zellij' \
         'MimeType=application/x-terminal-emulator;x-scheme-handler/terminal;'; do
         run grep -qxF "$line" "$entry" || break
     done
     assert_success
-    run grep -qF '"Mod+T" = { action = "spawn zellij terminal -c {{ vars.hostname }}", repeat = false }' \
+    run grep -qF '"Mod+T" = { action = "spawn zellij-terminal {{ vars.hostname }}", repeat = false }' \
         "$dotfiles_root/desktop/.config/umbriel/config.toml.tera"
     assert_success
-    launcher="cmd-ctrl-t = 'exec-and-forget \"\$HOME/Applications/Zellij.app/Contents/MacOS/zellij\" terminal -c {{ vars.hostname }}'"
+    launcher="cmd-ctrl-t = 'exec-and-forget \"\$HOME/.local/bin/zellij-terminal\" {{ vars.hostname }}'"
     run grep -qF "$launcher" "$dotfiles_root/work/.config/aerospace/aerospace.toml.tera"
     assert_success
-    # The desktop app owns one window per session and the panels; the old WM
-    # helper is gone.
+    # The desktop app owns one window per session and the panels; the launcher
+    # only branches attach vs create because --create always opens a window.
     run grep -qF 'terminal_requests "existing_session"' \
         "$dotfiles_root/home/.config/zellij/config.kdl.tera"
     assert_success
-    run test -e "$dotfiles_root/home/.local/bin/zellij-terminal"
-    assert_failure
+    run test -x "$dotfiles_root/home/.local/bin/zellij-terminal"
+    assert_success
     run grep -qF 'Run "zellij" "terminal" "--inbox"' \
         "$dotfiles_root/home/.config/zellij/config.kdl.tera"
     assert_success

@@ -459,12 +459,12 @@ setup_file() {
         run test -f "$h/.local/share/applications/dev.zellij.Zellij.desktop"
         assert_success
         # Rendered, not a raw template: the hostname reached both launchers.
-        run grep -q '^Exec=zellij terminal -c ' \
+        run grep -q '^Exec=zellij-terminal ' \
             "$h/.local/share/applications/dev.zellij.Zellij.desktop"
         assert_success
         run grep -qF '{{' "$h/.local/share/applications/dev.zellij.Zellij.desktop"
         assert_failure
-        run grep -q 'spawn zellij terminal -c ' "$h/.config/umbriel/config.toml"
+        run grep -q 'spawn zellij-terminal ' "$h/.config/umbriel/config.toml"
         assert_success
         run test -f "$h/.config/mimeapps.list"
         assert_success
@@ -652,7 +652,7 @@ EOF
 @test "work links its own additions and no personal route" {
     use_home work-home
     # The launcher names the session, so this one is rendered, not linked.
-    run grep -q "cmd-ctrl-t = 'exec-and-forget .* terminal -c " \
+    run grep -qF 'exec-and-forget "$HOME/.local/bin/zellij-terminal"' \
         "$h/.config/aerospace/aerospace.toml"
     assert_success
     run grep -qF '{{' "$h/.config/aerospace/aerospace.toml"
