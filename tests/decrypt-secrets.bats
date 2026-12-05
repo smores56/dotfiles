@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
 # scripts/decrypt-secrets.sh against a fake sops: one decrypt into the Maki
-# provider keys, the machine's GitHub token, and the smortress ssh key.
+# TinyFish key, Neuralwatt auth, the machine's GitHub token, and the ssh key.
 load helpers
 
 setup() {

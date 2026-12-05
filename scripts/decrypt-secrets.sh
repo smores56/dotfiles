@@ -2,8 +2,8 @@
 # Decrypt secrets/dotfiles.json once (one passphrase prompt) into the mode-600
 # files their consumers read: Maki's Neuralwatt auth, the TinyFish key, a personal
 # machine's GitHub token, the smortress ssh key, the web terminal's login token,
-# and the matcha password. A work machine's token is set by hand and never
-# touched.
+# and the matcha password. A work machine installs none of them; its GitHub
+# token is set by hand and never touched.
 set -eu
 
 root=$(cd -- "$(dirname -- "$0")/.." && pwd)

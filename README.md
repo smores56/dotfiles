@@ -40,28 +40,11 @@ The checkout is `/srv/git/github.com/smores56/dotfiles`. The only link into it i
 is mise's global config and every `mise` command works from any directory.
 
 On the work Mac, clone this repository to `~/.local/state/dotfiles` and run
-`~/.local/state/dotfiles/scripts/install-mise.sh`. Four things there are the operator's,
-because they need a hand, a password or a token that no repository may hold:
-
-- copy the SOPS identity from another machine or the offline kit to
-  `~/.config/sops/fido2-identity.txt` (or `keys.age`) **before** the bootstrap.
-  Without it `scripts/decrypt-secrets.sh` says `no usable SOPS identity`, writes no
-  `~/.config/gh/token` and no `~/.ssh/id_smortress`, and the bootstrap still
-  succeeds -- `gh` and `ssh smortress` would simply have nothing to use. An
-  identity that cannot decrypt (the YubiKey unplugged or untouched) fails the
-  bootstrap after its other steps, so "bootstrap needed" stays until a rerun
-  decrypts
-- `scripts/install-homebrew.sh` is the one step that asks for an admin password
-  (it writes `/opt/homebrew`); everything else runs as the user
-- the tailnet login is
-  `tailscale --socket=$HOME/.local/state/tailscale/tailscaled.sock up`, a
-  browser auth against the tailnet; the daemon must be up before any
-  `ssh smortress`
-- plug each YubiKey and fetch its resident sudo handle with
-  `cd ~/.ssh && ssh-keygen -K`, rename `id_ed25519_sk*` to
-  `id_smortress_sudo_<n>` (and its `.pub`), then re-run the bootstrap so the
-  agent loads them; without them every `sudo` on smortress costs the account
-  password
+`~/.local/state/dotfiles/scripts/install-mise.sh`. `scripts/install-homebrew.sh`
+is the one step that asks for an admin password (it writes `/opt/homebrew`);
+everything else runs as the user. The work Mac installs none of the personal
+credentials in `secrets/dotfiles.json` and has no SOPS identity, tailnet route
+or YubiKey enrolment.
 
 The environments are picked from the machine (see the table above); set
 `DOTFILES_ENVS` to override them. `scripts/detect-envs.sh --save` records the set
@@ -125,7 +108,7 @@ Everything builds on the base; each environment only adds.
 | base | fish, helix, zellij, yazi, lazygit, gh, `sdlc`, the shared env, global mise config |
 | `identity` | personal git identity and `gc`, the tailnet `smortress` SSH route, the `r` picker and `gc` clone helper |
 | `desktop` | Zellij terminal settings, fonts, clipboard and trash helpers, Flatpaks or casks, wallpapers |
-| `work` | work env and git identity, work remotes over https, the userspace `tailscale`, Claude Code (rules, settings, skills, `ccstatusline`), macOS defaults and casks |
+| `work` | work env and git identity, work remotes over https, AeroSpace, Claude Code (rules, settings, skills, `ccstatusline`), macOS defaults and casks; no personal secrets |
 
 fish is the interactive shell. Login shells stay the system's own (bash on
 Fedora, zsh on macOS) and only load `~/.config/shell/env.sh`, which fish
@@ -145,7 +128,8 @@ them into mode-600 files that only their one consumer reads.
 
 | Key | What it is | Lands in |
 | --- | --- | --- |
-| `NEURALWATT_API_KEY`, `TINYFISH_API_KEY` | from Bitwarden | `~/.config/maki/.env`, read by Maki itself |
+| `NEURALWATT_API_KEY` | from Bitwarden | `~/.local/state/maki/auth/neuralwatt.json`, the same file `maki auth login neuralwatt` writes |
+| `TINYFISH_API_KEY` | from Bitwarden | `~/.config/maki/.env`, read by Maki's MCP config |
 | `GITHUB_PERSONAL_PAT` | fine-grained: Contents read/write on my repos, Issues read/write on `smores56/sdlc` | `~/.config/gh/token` on personal machines |
 | `SMORTRESS_SSH_KEY` | one ed25519 private key for `ssh smortress`; revoking a laptop is a tailnet change, rotating the key one sops edit | `~/.ssh/id_smortress`, mode 600 |
 | `ZELLIJ_WEB_TOKEN` | the smortress web terminal's login token (`zellij web --create-token`); it never expires, so this file is the one credential a machine keeps | `~/.config/zellij/web-token`, mode 600, read by `zellij-remote` |
@@ -154,8 +138,10 @@ them into mode-600 files that only their one consumer reads.
 `zellij-remote` says so, rather than failing a bootstrap for a machine that
 never attaches to the terminal.
 
-`NEURALWATT_API_KEY`, `TINYFISH_API_KEY` and `SMORTRESS_SSH_KEY` are required:
-a cipher without one of them fails the run and leaves the files alone.
+On a personal machine, `NEURALWATT_API_KEY`, `TINYFISH_API_KEY` and
+`SMORTRESS_SSH_KEY` are required: a cipher without one of them fails the run
+and leaves the files alone. A work machine installs none of them, and
+`decrypt-secrets.sh` removes any copy an older run left behind.
 
 Decrypting uses any enrolled YubiKey (`~/.config/sops/fido2-identity.txt`): sops
 asks the identity command for each stanza's recipient, so one matching key costs
@@ -167,7 +153,7 @@ derive that key for as long as the attacker keeps it. Keep the tokens with you
 and treat the handle file as sensitive metadata. It holds one block per key, a
 `# public key: age1…` comment followed by its `AGE-PLUGIN-FIDO2-HMAC-1…` line.
 
-`SOPS_CONFIG` points at `~/.config/sops/sops.yaml`, the one canonical reader set
+`SOPS_CONFIG` points at `~/.config/sops/sops.yaml` on personal machines, the one canonical reader set
 (admin, the shared machine key, and the three YubiKeys). A repository needs no
 `.sops.yaml` of its own; a copy there is only a fallback for a shell that does
 not source the dotfiles env. `mise run check:sops` checks every tracked
@@ -220,30 +206,6 @@ A few things are set once per host, outside the repository:
 - smortress: `sudo tailscale serve --bg --set-path /wallpapers /srv/wallpapers`
 - smorespro: `noctalia msg color-scheme-set community "Rose Pine Moon"`, since
   Noctalia's GUI state overrides its config file
-- the work Mac: no admin, so `tailscaled` is an unprivileged, userspace daemon
-  from `~/Library/LaunchAgents/dev.sammohr.tailscaled.plist` (the bootstrap
-  loads it), and the one login is
-  `tailscale --socket=$HOME/.local/state/tailscale/tailscaled.sock up`
-- `tailscale` and `tailscaled` are mise tools in `mise.work.toml`, and a mise
-  shim resolves a version only from a cwd inside this checkout, which launchd
-  (`/`) and ssh's ProxyCommand never have. The bootstrap therefore writes
-  `~/.local/bin/tailscale` and `~/.local/bin/tailscaled`, each a wrapper that
-  execs the binary `MISE_ENV=work mise which` resolved; the plist and the work
-  `ProxyCommand` both exec those
-- the work Mac runs an OpenSSH agent the same way:
-  `~/Library/LaunchAgents/dev.sammohr.ssh-agent.plist` binds
-  `~/.local/state/ssh/agent.sock`, the bootstrap loads it and adds every
-  `~/.ssh/id_smortress_sudo*` handle — enrolment mints one per YubiKey
-  (`_1`, `_2`, `_3`), and the agent must hold each, or a spare key's tap falls
-  through to the password — and both shells export `SSH_AUTH_SOCK` to that
-  socket. `ssh smortress` then forwards it, and `pam_rssh` signs the sudo tap
-  through it. Both agents load the handles themselves at start-up — the Linux
-  unit with `ExecStartPost`, the Mac's plist by exec'ing
-  `scripts/ssh-agent-serve.sh` — so a reboot needs nothing. `ssh-add
-  ~/.ssh/id_smortress_sudo_[0-9]*` is only for a host that has not bootstrapped
-  since a handle was minted (the `_*` glob would also match the `.pub` halves
-  and warn on each); loading asks for no touch, and the touch happens at the
-  next `sudo`
 - smortress authorizes root only for the keys pinned in homelab-platform's
   `hosts/server/rootfs/etc/ssh/sudo_authorized_keys`, and the bootstrap's
   `scripts/check-sudo-pins.sh` compares them with this machine's handles and
@@ -251,8 +213,7 @@ A few things are set once per host, outside the repository:
   nothing, and a pin no handle answers leaves a retired key authorized, so
   drift is a bootstrap line naming the key: fetch a resident handle with
   `ssh-keygen -K` and rename it `id_smortress_sudo_<n>`, or pin or retire it in
-  that file (fetch that checkout first). The work Mac has no homelab-platform
-  checkout, so it says it cannot check and continues
+  that file (fetch that checkout first)
 
 ## Maintenance
 
@@ -263,12 +224,11 @@ one at a time, then relock:
 mise lock --global --platform linux-x64,linux-arm64,macos-arm64
 ```
 
-The work-only tools (the Go toolchain that builds `tailscale`, and `tailscale`
-itself) are pinned in `mise.work.toml` and lock at the repository root, on the
-Mac's platform alone:
+The work-only tool (`ccstatusline`) is pinned in `mise.work.toml` and locks in
+the global config on the Mac's platform alone:
 
 ```sh
-MISE_ENV=work mise lock --platform macos-arm64
+MISE_ENV=work mise lock --global --platform macos-arm64
 ```
 
 The `go:` backend builds from source, so its lock entries carry the version and
