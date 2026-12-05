@@ -1,6 +1,6 @@
 ---
 name: research
-description: Ground a design or decision in evidence — breadth-first codebase and web research with parallel read-only subagents, then depth on the candidates that matter. Triggers "research this", "look up prior art", "what are the options for", "how does X work".
+description: Ground a decision in evidence with parallel read-only codebase and web research, then depth. Triggers research this, look up prior art.
 ---
 
 # Research

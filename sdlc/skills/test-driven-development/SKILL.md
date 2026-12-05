@@ -1,6 +1,6 @@
 ---
 name: test-driven-development
-description: Drive development with tests — failing test, minimal code, refactor. Use when implementing logic, fixing a bug, or changing behavior; reproduce bugs with a test before fixing.
+description: Failing test, minimal code, refactor. Use for new logic, bug fixes, or behavior changes.
 ---
 
 # Test-Driven Development

@@ -1,6 +1,6 @@
 ---
 name: resolve-pr
-description: Resolve a GitHub PR — merge conflicts, unresolved review threads, actionable CI failures — until ready to merge. Run it on every PR you open.
+description: Resolve a GitHub PR (conflicts, review threads, CI failures) until ready to merge. Run on every PR you open.
 argument-hint: [pr-number]
 ---
 

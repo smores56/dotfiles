@@ -1,6 +1,6 @@
 ---
 name: grill-me
-description: Interrogate a plan or design one decision at a time until aligned. Use to stress-test a plan before building. Triggers "grill me", "interrogate this plan", "stress-test this design".
+description: Stress-test a plan or design one decision at a time until aligned. Triggers grill me, interrogate this plan.
 ---
 
 # Grill Me

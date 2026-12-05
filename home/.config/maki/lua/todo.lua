@@ -258,14 +258,6 @@ end
 
 local DESCRIPTION = [[Update this session's plan in place. Send only the changes, never the whole list.
 
-Ops:
-- { op = "add", content, priority?, detail? }
-- { op = "update", id, content?, status?, priority?, detail? }
-- { op = "remove", id }
-- { op = "move", id, before? }
-- { op = "clear" }
-- { op = "list" }
-
 Use after EACH completed step: mark it completed and the next one in_progress in one batch. Keep at most one in_progress; setting a new one demotes the old one. detail is an optional extended body for a non-obvious step; leave it out for short steps. A batch is atomic: one invalid op rejects all of it. list returns the ids and statuses if you lost them.]]
 
 maki.api.register_prompt_hint({

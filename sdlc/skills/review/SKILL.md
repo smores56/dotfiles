@@ -1,6 +1,6 @@
 ---
 name: review
-description: Deep review of a diff, branch, or plan — adversarial lenses with cross-validation, then fix what survives; also the discipline for simplification passes. Triggers "review this", "big code review", "red-team this", "simplify this", before merging high-stakes changes.
+description: Adversarial review of a diff, branch, or plan with cross-validation, then fix; also simplification passes. Use before merging high-stakes changes.
 ---
 
 # Review

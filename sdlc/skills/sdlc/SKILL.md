@@ -1,6 +1,6 @@
 ---
 name: sdlc
-description: Full-lifecycle feature work for personal repos — research, brainstorm, grill by default, human-gated plan, build, and mandatory review & fix, with the design and tasks in the private GitHub Issues registry. Triggers "begin SDLC", "kick off a new feature", "run the SDLC on X", "charter X".
+description: Full-lifecycle feature work for personal repos — research, brainstorm, grill, gated plan, build, review, in the private Issues registry. Triggers begin SDLC, charter X.
 ---
 
 # SDLC

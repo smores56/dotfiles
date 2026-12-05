@@ -1,6 +1,6 @@
 ---
 name: design-brainstorm
-description: Explore a wide set of options, then rigorously compare them. Use for open-ended design, weighing approaches, or refining a vague idea — breadth first, then comparison.
+description: Explore options broadly, then compare them rigorously for open-ended design or a vague idea.
 ---
 
 # Design Brainstorm
