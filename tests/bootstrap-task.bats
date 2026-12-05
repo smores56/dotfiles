@@ -971,15 +971,16 @@ mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
 }
 
 # `enable` rewrites the wants symlink and `start` is a bus round trip, so a run
-# on an already-running unit must not repeat either.
+# on an already-running unit must not repeat either. The units are checked one by
+# one: git maintenance starts its own timers from the same shim.
 @test "the bootstrap leaves already-running user units alone" {
     task_home units-up Linux
     printf '%s\n' ssh-agent.service yubikey-touch-detector.service wallpapers.timer agents-mcp.service git-fetch.timer >"$h/systemd-state"
     run run_task
     assert_success
-    run grep -E '^systemctl --user (enable|start)' "$calls"
-    assert_failure
     for unit in ssh-agent.service yubikey-touch-detector.service wallpapers.timer agents-mcp.service git-fetch.timer; do
+        run grep -E "^systemctl --user (enable|start)( [^ ]+)* $unit$" "$calls"
+        assert_failure
         run grep -qx "systemctl --user is-enabled --quiet $unit" "$calls"
         assert_success
         run grep -qx "systemctl --user is-active --quiet $unit" "$calls"
@@ -1656,11 +1657,12 @@ push_dotfiles_files() {
     assert_success
     run env -i HOME="$h" PATH=/usr/bin:/bin \
         git config --file "$h/.config/git/local.inc" --get-all maintenance.repo
-    assert_failure
+    assert_output "$dotfiles_root"
 }
 
-# A depth no walker implements must fail loudly in the bootstrap, not half-work.
-@test "a depth no layout implements registers nothing" {
+# A depth no walker implements must fail loudly, not half-work: only the
+# checkout itself, registered wherever it sits, reaches the list.
+@test "a depth no layout implements registers only the checkout" {
     task_home bogus-depth FreeBSD
     root=$BATS_TEST_TMPDIR/bogus-depth
     git init -q "$root/github.com/me/plain"
@@ -1668,7 +1670,7 @@ push_dotfiles_files() {
     assert_success
     run env -i HOME="$h" PATH=/usr/bin:/bin \
         git config --file "$h/.config/git/local.inc" --get-all maintenance.repo
-    assert_failure
+    assert_output "$dotfiles_root"
 }
 
 # Google Sans Code carries no emoji, so the terminal falls back to Noto's, which is
