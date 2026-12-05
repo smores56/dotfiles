@@ -24,40 +24,36 @@ if flatpak info org.kde.dolphin >/dev/null 2>&1; then
         --filesystem=/srv:rw \
         org.kde.dolphin
 
-    # Dolphin has no declarative shortcut for service menus: it keys one in its
-    # own config by the action's object name, so write the Space binding once.
-    # Space is also toggle_selection_mode's default, which would collide, so
-    # move that one unless the user already chose a chord. A binding the user
-    # already set for the preview is left alone.
-    rc=$HOME/.var/app/org.kde.dolphin/config/dolphinrc
+    # Dolphin is an XMLGUI client: its shortcuts live in the kxmlgui state
+    # document, not dolphinrc (KActionCollection::readSettings only runs for
+    # clients without an XML file). A local dolphinui.rc carrying only
+    # ActionProperties is merged into the built-in UI document at startup.
+    # Space opens Sushi; toggle_selection_mode owns Space by default, so move
+    # it unless the user already chose a chord.
+    xrc=$HOME/.var/app/org.kde.dolphin/data/kxmlgui5/dolphin/dolphinui.rc
     key=servicemenu_sushi-preview.desktop::Preview
-    if [ -f "$rc" ] && grep -qF "$key=" "$rc"; then
+    if [ -f "$xrc" ] && grep -qF "name=\"$key\"" "$xrc"; then
         :
     else
-        mkdir -p "${rc%/*}"
-        [ -f "$rc" ] || : >"$rc"
-        extra=
-        grep -q '^toggle_selection_mode=' "$rc" || extra=toggle_selection_mode=Shift+Space
-        awk -v key="$key" -v extra="$extra" '
-            { print }
-            $0 == "[Shortcuts]" && !added {
-                print key "=Space"
-                if (extra != "") print extra
-                added = 1
-            }
-            END {
-                if (!added) {
-                    print "[Shortcuts]"
-                    print key "=Space"
-                    if (extra != "") print extra
-                }
-            }
-        ' "$rc" >"$rc.new"
-        sed 's/^toggle_selection_mode=Space$/toggle_selection_mode=Shift+Space/' \
-            "$rc.new" >"$rc.newer"
-        mv "$rc.newer" "$rc"
-        rm -f "$rc.new"
-        chmod 600 "$rc"
+        mkdir -p "${xrc%/*}"
+        actions="    <Action name=\"$key\" shortcut=\"Space\"/>"
+        grep -qF 'name="toggle_selection_mode"' "$xrc" 2>/dev/null \
+            || actions="$actions
+    <Action name=\"toggle_selection_mode\" shortcut=\"Shift+Space\"/>"
+        if [ ! -f "$xrc" ]; then
+            printf '<gui version="1" name="dolphin">\n  <ActionProperties scheme="Default">\n%s\n  </ActionProperties>\n</gui>\n' "$actions" >"$xrc"
+        elif grep -qF '</ActionProperties>' "$xrc"; then
+            awk -v actions="$actions" '
+                { print }
+                /<\/ActionProperties>/ && !added { print actions; added = 1 }
+            ' "$xrc" >"$xrc.new" && mv "$xrc.new" "$xrc"
+        else
+            awk -v actions="$actions" '
+                { print }
+                /<gui/ && !added { print "  <ActionProperties scheme=\"Default\">"; print actions; print "  </ActionProperties>"; added = 1 }
+            ' "$xrc" >"$xrc.new" && mv "$xrc.new" "$xrc"
+        fi
+        chmod 600 "$xrc"
     fi
 fi
 
