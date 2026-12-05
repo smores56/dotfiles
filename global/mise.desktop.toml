@@ -47,6 +47,9 @@ rp_iris = "196,167,231"
 # leaner-base rule keeps desktop apps here.
 "flatpak-user:org.kde.dolphin" = { version = "latest", os = ["linux"] }
 "flatpak-user:org.gnome.NautilusPreviewer" = { version = "latest", os = ["linux"] }
+# The GTK3 dark base the GTK3 CSS recolors; as a Flatpak extension it is also
+# visible inside GTK3 sandboxes.
+"flatpak-user:org.gtk.Gtk3theme.adw-gtk3-dark" = { version = "latest", os = ["linux"] }
 
 [bootstrap.hooks.pre-packages]
 description = "add the user Flathub remote"
@@ -62,8 +65,11 @@ run = '''if [ "$(uname -s)" = Linux ] && [ -d "$HOME/.local/share/fonts" ] \
 fi'''
 
 # Two host hand-offs after packages: the desktop's flatpak wiring (theme mounts
-# and gsettings, in scripts/desktop-theme.sh) and the Waterfox speech library.
-# The script runs first, so a host without Waterfox still gets the theme.
+# and gsettings, in scripts/install-desktop-theme.sh) and the Waterfox speech
+# library. The script runs first, so a host without Waterfox still gets the
+# theme. On a first bootstrap it runs before the dotfiles, so the mounted paths
+# do not exist yet; flatpak skips absent export paths and resolves them at
+# launch.
 #
 # Flatpak reserves /usr, so the Waterfox sandbox cannot see the host's
 # libspeechd even though its metadata bind-mounts the daemon's socket directory

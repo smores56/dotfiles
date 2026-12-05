@@ -82,10 +82,11 @@ setup_file() {
 fakes() {
     fake=$BATS_TEST_TMPDIR/bin
     mkdir -p "$fake"
-    printf '#!/bin/sh\nprintf "flatpak %%s\\n" "$*" >>"$FAKE_LOG"\n' >"$fake/flatpak"
+    printf '#!/bin/sh\nprintf "flatpak %%s\\n" "$*" >>"$FAKE_LOG"\nif [ "$1" = info ]; then for id in ${FAKE_ABSENT:-}; do [ "$2" = "$id" ] && exit 1; done; fi\nexit 0\n' >"$fake/flatpak"
     printf '#!/bin/sh\nprintf "gsettings %%s\\n" "$*" >>"$FAKE_LOG"\n' >"$fake/gsettings"
     printf '#!/bin/sh\nprintf "Linux\\n"\n' >"$fake/uname"
-    chmod +x "$fake/flatpak" "$fake/gsettings" "$fake/uname"
+    printf '#!/bin/sh\nprintf "sha256sum\\n" >>"$FAKE_LOG"\ncat >/dev/null\n[ "${FAKE_DIGEST_BAD:-}" = 1 ] && exit 1\nexit 0\n' >"$fake/sha256sum"
+    chmod +x "$fake/flatpak" "$fake/gsettings" "$fake/uname" "$fake/sha256sum"
     FAKE_LOG=$BATS_TEST_TMPDIR/argv
     : >"$FAKE_LOG"
     export FAKE_LOG
@@ -176,14 +177,31 @@ run_theme() {
     [ -L "$home/.local/share/kio/servicemenus/sushi-preview.desktop" ]
 }
 
+# The key Dolphin derives from the deployed menu: servicemenu_<file>::<Actions>.
+preview_key() {
+    local menu=$dotfiles_root/desktop/.local/share/kio/servicemenus/sushi-preview.desktop
+    local action
+    action=$(sed -n 's/^Actions=\([^;]*\);.*/\1/p' "$menu")
+    printf 'servicemenu_%s::%s\n' "${menu##*/}" "$action"
+}
+
 @test "the script writes the Space binding for the preview action" {
     fakes
     run_theme
     assert_success
     rc=$home/.var/app/org.kde.dolphin/config/dolphinrc
+    key=$(preview_key)
     run grep -qx '\[Shortcuts\]' "$rc"
     assert_success
-    run grep -qx 'servicemenu_sushi-preview.desktop::Preview=Space' "$rc"
+    run grep -qx "$key=Space" "$rc"
+    assert_success
+}
+
+@test "Space is freed from Dolphin's selection toggle" {
+    fakes
+    run_theme
+    assert_success
+    run grep -qx 'toggle_selection_mode=Shift+Space' "$home/.var/app/org.kde.dolphin/config/dolphinrc"
     assert_success
 }
 
@@ -194,7 +212,7 @@ run_theme() {
     printf '[General]\nVersion=202\n\n[Shortcuts]\nother=Ctrl+O\n' >"$rc"
     run_theme
     assert_success
-    run grep -qx 'servicemenu_sushi-preview.desktop::Preview=Space' "$rc"
+    run grep -qx "$(preview_key)=Space" "$rc"
     assert_success
     run grep -qx 'other=Ctrl+O' "$rc"
     assert_success
@@ -209,16 +227,17 @@ run_theme() {
     run_theme
     assert_success
     rc=$home/.var/app/org.kde.dolphin/config/dolphinrc
-    run grep -c '^servicemenu_sushi-preview.desktop::Preview=' "$rc"
+    key=$(preview_key)
+    run grep -c "^$key=" "$rc"
     assert_output 1
 
     rm -rf "$home"
     fakes
     mkdir -p "${rc%/*}"
-    printf '[Shortcuts]\nservicemenu_sushi-preview.desktop::Preview=Ctrl+Space\n' >"$rc"
+    printf '[Shortcuts]\n%s=Ctrl+Space\n' "$key" >"$rc"
     run_theme
     assert_success
-    run grep -qx 'servicemenu_sushi-preview.desktop::Preview=Ctrl+Space' "$rc"
+    run grep -qx "$key=Ctrl+Space" "$rc"
     assert_success
     run grep -c '=Space$' "$rc"
     assert_output 0
@@ -234,8 +253,7 @@ icon_fixture() {
     FAKE_ICONS=$BATS_TEST_TMPDIR/icons.tar.gz
     export FAKE_ICONS
     printf '#!/bin/sh\nprintf "curl\\n" >>"$FAKE_LOG"\nout=\nwhile [ $# -gt 0 ]; do case $1 in -o) out=$2; shift 2 ;; *) shift ;; esac; done\ncp "$FAKE_ICONS" "$out"\n' >"$fake/curl"
-    printf '#!/bin/sh\nprintf "sha256sum\\n" >>"$FAKE_LOG"\ncat >/dev/null\nexit 0\n' >"$fake/sha256sum"
-    chmod +x "$fake/curl" "$fake/sha256sum"
+    chmod +x "$fake/curl"
 }
 
 @test "the script installs the pinned icon pack once" {
@@ -266,6 +284,29 @@ icon_fixture() {
     assert_success
     [ ! -e "$home/.local/share/icons/rose-pine-moon-icons" ]
     run grep -qx 'gsettings set org.gnome.desktop.interface icon-theme rose-pine-moon-icons' "$FAKE_LOG"
+    assert_failure
+}
+
+@test "a digest mismatch installs no icons" {
+    fakes
+    icon_fixture
+    export FAKE_DIGEST_BAD=1
+    run_theme
+    assert_success
+    [ ! -e "$home/.local/share/icons/rose-pine-moon-icons" ]
+    run grep -qx 'gsettings set org.gnome.desktop.interface icon-theme rose-pine-moon-icons' "$FAKE_LOG"
+    assert_failure
+}
+
+@test "an uninstalled Dolphin gets no overrides and no binding" {
+    fakes
+    export FAKE_ABSENT=org.kde.dolphin
+    run_theme
+    assert_success
+    run grep -q 'override.*org.kde.dolphin' "$FAKE_LOG"
+    assert_failure
+    [ ! -e "$home/.var/app/org.kde.dolphin" ]
+    run grep -q 'override.*org.gnome.NautilusPreviewer' "$FAKE_LOG"
     assert_success
 }
 

@@ -15,7 +15,7 @@ flatpak override --user --filesystem=xdg-config/gtk-4.0:ro
 flatpak override --user --filesystem=xdg-data/icons:ro
 
 # Dolphin is Qt: it reads kdeglobals, the scheme directory, and the service
-# menus; /srv holds the checkouts, and the file manager must write there.
+# menus; /srv holds the checkouts and /srv/files, and it must write there.
 if flatpak info org.kde.dolphin >/dev/null 2>&1; then
     flatpak override --user \
         --filesystem=xdg-config/kdeglobals:ro \
@@ -26,21 +26,38 @@ if flatpak info org.kde.dolphin >/dev/null 2>&1; then
 
     # Dolphin has no declarative shortcut for service menus: it keys one in its
     # own config by the action's object name, so write the Space binding once.
-    # A binding the user already set is left alone.
+    # Space is also toggle_selection_mode's default, which would collide, so
+    # move that one unless the user already chose a chord. A binding the user
+    # already set for the preview is left alone.
     rc=$HOME/.var/app/org.kde.dolphin/config/dolphinrc
     key=servicemenu_sushi-preview.desktop::Preview
     if [ -f "$rc" ] && grep -qF "$key=" "$rc"; then
         :
-    elif [ -f "$rc" ]; then
-        awk -v key="$key" '
-            { print }
-            $0 == "[Shortcuts]" && !added { print key "=Space"; added = 1 }
-            END { if (!added) print "[Shortcuts]\n" key "=Space" }
-        ' "$rc" >"$rc.new"
-        mv "$rc.new" "$rc"
     else
         mkdir -p "${rc%/*}"
-        printf '[Shortcuts]\n%s=Space\n' "$key" >"$rc"
+        [ -f "$rc" ] || : >"$rc"
+        extra=
+        grep -q '^toggle_selection_mode=' "$rc" || extra=toggle_selection_mode=Shift+Space
+        awk -v key="$key" -v extra="$extra" '
+            { print }
+            $0 == "[Shortcuts]" && !added {
+                print key "=Space"
+                if (extra != "") print extra
+                added = 1
+            }
+            END {
+                if (!added) {
+                    print "[Shortcuts]"
+                    print key "=Space"
+                    if (extra != "") print extra
+                }
+            }
+        ' "$rc" >"$rc.new"
+        sed 's/^toggle_selection_mode=Space$/toggle_selection_mode=Shift+Space/' \
+            "$rc.new" >"$rc.newer"
+        mv "$rc.newer" "$rc"
+        rm -f "$rc.new"
+        chmod 600 "$rc"
     fi
 fi
 
@@ -78,9 +95,11 @@ if [ "$(cat "$icon_stamp" 2>/dev/null)" != "$icon_sha" ] \
     rm -rf "$tmp"
 fi
 
-# GTK3 ignores color-scheme. adw-gtk3-dark is its dark base, and flatpak pulls
-# the matching org.gtk.Gtk3theme extension for sandboxed apps.
+# GTK3 ignores color-scheme. adw-gtk3-dark is its dark base and the extension
+# that provides it is a declared package, so sandboxed GTK3 apps find it too.
 if command -v gsettings >/dev/null 2>&1; then
-    gsettings set org.gnome.desktop.interface gtk-theme adw-gtk3-dark
-    gsettings set org.gnome.desktop.interface icon-theme rose-pine-moon-icons
+    gsettings set org.gnome.desktop.interface gtk-theme adw-gtk3-dark || true
+    if [ -f "$icon_dir/rose-pine-moon-icons/index.theme" ]; then
+        gsettings set org.gnome.desktop.interface icon-theme rose-pine-moon-icons || true
+    fi
 fi

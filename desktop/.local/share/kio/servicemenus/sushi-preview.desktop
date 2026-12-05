@@ -4,6 +4,7 @@ ServiceTypes=KonqPopupMenu/Plugin
 MimeType=all/allfiles;
 Actions=Preview;
 X-KDE-Priority=TopLevel
+X-KDE-RequiredNumberOfUrls=1
 
 [Desktop Action Preview]
 Name=Preview
