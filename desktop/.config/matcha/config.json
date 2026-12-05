@@ -6,6 +6,7 @@
       "email": "smores@thundermail.com",
       "service_provider": "custom",
       "fetch_email": "smores@thundermail.com",
+      "catch_all": true,
       "imap_server": "mail.thundermail.com",
       "imap_port": 993,
       "smtp_server": "mail.thundermail.com",
