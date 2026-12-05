@@ -39,7 +39,7 @@ outer.bottom = [{ monitor.built-in = 6 }, 12]
 [mode.main.binding]
 # Apps: Act is cmd-ctrl because ctrl-letter belongs to readline and the apps.
 cmd-ctrl-t = 'exec-and-forget "$HOME/.local/bin/zellij-terminal" {{ vars.hostname }}'
-cmd-ctrl-a = 'exec-and-forget "$HOME/.local/bin/agents-tab"'
+cmd-ctrl-i = 'exec-and-forget "$HOME/.local/bin/zellij-inbox"'
 cmd-ctrl-b = "exec-and-forget /usr/bin/open -b com.google.Chrome"
 cmd-ctrl-o = "exec-and-forget /usr/bin/open -b com.apple.finder"
 cmd-ctrl-comma = "exec-and-forget /usr/bin/open -b com.apple.systempreferences"

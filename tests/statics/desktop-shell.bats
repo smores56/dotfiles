@@ -78,6 +78,24 @@ load ../helpers
     assert_success
 }
 
+# The inbox is a panel window the desktop app toggles, so the chord is an Act
+# letter on both platforms and the agents tab it replaced is gone.
+@test "the inbox opens from Mod+I and no longer from Mod+A" {
+    run grep -qxF '"Mod+I" = { action = "spawn zellij-inbox", repeat = false }' \
+        "$dotfiles_root/desktop/.config/umbriel/config.toml.tera"
+    assert_success
+    launcher="cmd-ctrl-i = 'exec-and-forget \"\$HOME/.local/bin/zellij-inbox\"'"
+    run grep -qxF "$launcher" "$dotfiles_root/work/.config/aerospace/aerospace.toml.tera"
+    assert_success
+    run grep -qF '"Mod+A"' "$dotfiles_root/desktop/.config/umbriel/config.toml.tera"
+    assert_failure
+    run grep -qE '^[[:space:]]*cmd-ctrl-a[[:space:]]*=' \
+        "$dotfiles_root/work/.config/aerospace/aerospace.toml.tera"
+    assert_failure
+    run test -x "$dotfiles_root/home/.local/bin/zellij-inbox"
+    assert_success
+}
+
 # Without decorations the macOS window is borderless: it cannot be dragged or
 # resized, and AeroSpace's dialog heuristic floats it.
 @test "the zellij window keeps its title bar" {

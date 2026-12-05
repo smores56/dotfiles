@@ -66,7 +66,7 @@ one.
 | close | `Mod+Q` | `cmd-q` |
 | switcher | `Mod+Tab` | `Cmd+Tab` (native) |
 | terminal | `Mod+T` | `cmd-ctrl-t` |
-| agents | `Mod+A` | `cmd-ctrl-a` |
+| inbox | `Mod+I` | `cmd-ctrl-i` |
 | browser | `Mod+B` | `cmd-ctrl-b` |
 | files | `Mod+O` | `cmd-ctrl-o` |
 | launcher | `Mod+Space` | `Cmd+Space` (native) |
@@ -81,12 +81,13 @@ browser it installs.
 
 `Mod+T` and the app-menu Zellij entry run `zellij-terminal <hostname>`: it
 attaches the machine's one session, whose window the desktop app reuses, or
-creates it when it is absent. `Mod+A` focuses the orchestrator tab in that
-session, creating the tab when it is absent.
+creates it when it is absent. `Mod+I` runs `zellij-inbox`: it toggles the inbox
+panel over that session and maximizes it when the toggle opened it.
 Closing a window keeps the session running; the tray or `zellij terminal
---sessions` reopens it. `Ctrl Alt i` opens the inbox. A remote `zellij-remote` window is a separate
-session and is left alone. The app-menu entry keeps the `-e` command contract,
-and `terminal_requests "existing_session"` lands such a command as a tab in the
+--sessions` reopens it. `Ctrl Alt i` toggles the same panel from inside a pane.
+A remote `zellij-remote` window is a separate session and is left alone. The
+app-menu entry keeps the `-e` command contract, and
+`terminal_requests "existing_session"` lands such a command as a tab in the
 focused session.
 
 ## Linux-only
@@ -133,6 +134,12 @@ action, so Noctalia's portal-backed commands or `grim` are the way.
   resolve globally, so `Mod+Page_*` reaches the other monitor; numeric
   positions past the sole workspace clamp to it. Update the connectors if the
   monitor moves to a different port.
+- `zellij-inbox` decides from the focused window, because the toggle is one
+  call: Umbriel reports `dev.zellij.Zellij` for the session and the panel alike,
+  so the title (`.zj-panel`, `Inbox`, `Zellij`) says which one has the focus, and
+  only a focused panel is widened to extent 1.0. The AeroSpace branch
+  (`list-windows --focused`, then `fullscreen`) is unverified: whether the
+  macOS app imports the panel as a window at all is untested.
 - `tests/statics/keybinds.bats` checks the invariants: named workspaces, no old
   `Mod+Ctrl` move layer, Shift only on movement/escalation keys, no bare
   `ctrl+letter` on macOS, the shared action letters, the `Cmd+Q` exception, and

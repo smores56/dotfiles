@@ -1,0 +1,74 @@
+#!/bin/sh
+# Toggle the Zellij inbox panel, and maximize it when the toggle opened it.
+#
+# `zellij terminal --inbox` is a request to the desktop app, which owns the
+# panel: the first call opens it as its own window (half width and focused), the
+# second closes it and gives the focus back to the session. So the focused
+# window after the call says which one happened, and only a focused panel is
+# maximized. A keybind has no pane or client context, so nothing here reads one.
+set -eu
+
+zellij=${ZELLIJ_BIN:-$(command -v zellij || true)}
+# A GUI-launched caller has no mise shims on PATH; macOS keeps the binary in
+# the app bundle.
+[ -n "$zellij" ] || zellij=$HOME/Applications/Zellij.app/Contents/MacOS/zellij
+[ -x "$zellij" ] || {
+    printf 'zellij-inbox: zellij not found\n' >&2
+    exit 127
+}
+
+"$zellij" terminal --inbox
+
+# The panel states its purpose in the title and shares the app id with the
+# session window, so the title is what tells the two apart.
+panel_focused() {
+    if command -v umbriel >/dev/null 2>&1; then
+        umbriel focused-window 2>/dev/null
+    elif command -v aerospace >/dev/null 2>&1; then
+        # Unverified on macOS: AeroSpace reports the bundle name "Zellij" for
+        # the session window and the panel alike, so only the title decides,
+        # and whether the app even imports the panel as a window is untested.
+        aerospace list-windows --focused --format '%{app-name} %{window-title}' 2>/dev/null
+    else
+        return 1
+    fi | awk '
+        {
+            window = $0
+            sub(/^[* ]+/, "", window)
+            app = window
+            sub(/[\t ].*/, "", app)
+            title = window
+            sub(/^[^\t ]*[\t ]/, "", title)
+            # Umbriel appends the layout state as a third field.
+            sub(/\t\[.*$/, "", title)
+            if (app ~ /^(dev[.]zellij[.])?Zellij$/ &&
+                title ~ /[.]zj-panel|Inbox|Zellij/)
+                found = 1
+        }
+        END { exit !found }'
+}
+
+maximize() {
+    if command -v umbriel >/dev/null 2>&1; then
+        umbriel msg window-set-primary-extent 1.0
+    elif command -v aerospace >/dev/null 2>&1; then
+        # AeroSpace's fullscreen is a toggle over a zoom, the closest thing to
+        # Umbriel's extent 1.0; a closed panel never reaches it.
+        aerospace fullscreen
+    fi
+}
+
+# The app builds the panel after the request returns, so poll for it: about a
+# second of grace, well past the observed open, and a close simply never
+# matches.
+attempt=0
+while [ "$attempt" -lt 10 ]; do
+    if panel_focused; then
+        maximize || printf 'zellij-inbox: maximize failed\n' >&2
+        break
+    fi
+    attempt=$((attempt + 1))
+    if [ "$attempt" -lt 10 ]; then
+        sleep 0.1
+    fi
+done
