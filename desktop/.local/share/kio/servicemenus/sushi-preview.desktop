@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Service
+ServiceTypes=KonqPopupMenu/Plugin
+MimeType=all/allfiles;
+Actions=Preview;
+X-KDE-Priority=TopLevel
+X-KDE-RequiredNumberOfUrls=1
+
+[Desktop Action Preview]
+Name=Preview
+Icon=view-preview
+Exec=/usr/bin/flatpak-spawn --host /usr/bin/flatpak run org.gnome.NautilusPreviewer %f

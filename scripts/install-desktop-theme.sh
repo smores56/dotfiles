@@ -1,0 +1,105 @@
+#!/bin/sh
+# The non-dotfile half of the Rosé Pine Moon desktop. A sandbox cannot read the
+# host's theme files, so flatpak needs overrides for the rendered CSS, the KDE
+# scheme and the icons; GTK3 has no color-scheme, so gsettings picks its dark
+# base. Runs after packages from mise.desktop.toml and is idempotent.
+set -eu
+
+[ "$(uname -s)" = Linux ] || exit 0
+command -v flatpak >/dev/null 2>&1 || exit 0
+
+# Every flatpak reads the GTK CSS and the icon pack at its own XDG paths, so
+# mount the host directories there instead of copying them in.
+flatpak override --user --filesystem=xdg-config/gtk-3.0:ro
+flatpak override --user --filesystem=xdg-config/gtk-4.0:ro
+flatpak override --user --filesystem=xdg-data/icons:ro
+
+# Dolphin is Qt: it reads kdeglobals, the scheme directory, and the service
+# menus; /srv holds the checkouts and /srv/files, and it must write there.
+if flatpak info org.kde.dolphin >/dev/null 2>&1; then
+    flatpak override --user \
+        --filesystem=xdg-config/kdeglobals:ro \
+        --filesystem=xdg-data/color-schemes:ro \
+        --filesystem=xdg-data/kio/servicemenus:ro \
+        --filesystem=/srv:rw \
+        org.kde.dolphin
+
+    # Dolphin has no declarative shortcut for service menus: it keys one in its
+    # own config by the action's object name, so write the Space binding once.
+    # Space is also toggle_selection_mode's default, which would collide, so
+    # move that one unless the user already chose a chord. A binding the user
+    # already set for the preview is left alone.
+    rc=$HOME/.var/app/org.kde.dolphin/config/dolphinrc
+    key=servicemenu_sushi-preview.desktop::Preview
+    if [ -f "$rc" ] && grep -qF "$key=" "$rc"; then
+        :
+    else
+        mkdir -p "${rc%/*}"
+        [ -f "$rc" ] || : >"$rc"
+        extra=
+        grep -q '^toggle_selection_mode=' "$rc" || extra=toggle_selection_mode=Shift+Space
+        awk -v key="$key" -v extra="$extra" '
+            { print }
+            $0 == "[Shortcuts]" && !added {
+                print key "=Space"
+                if (extra != "") print extra
+                added = 1
+            }
+            END {
+                if (!added) {
+                    print "[Shortcuts]"
+                    print key "=Space"
+                    if (extra != "") print extra
+                }
+            }
+        ' "$rc" >"$rc.new"
+        sed 's/^toggle_selection_mode=Space$/toggle_selection_mode=Shift+Space/' \
+            "$rc.new" >"$rc.newer"
+        mv "$rc.newer" "$rc"
+        rm -f "$rc.new"
+        chmod 600 "$rc"
+    fi
+fi
+
+# Sushi previews whatever Dolphin shows, so it needs the same paths read-only.
+if flatpak info org.gnome.NautilusPreviewer >/dev/null 2>&1; then
+    flatpak override --user \
+        --filesystem=/srv:ro \
+        --filesystem=/media:ro \
+        --filesystem=/run/media:ro \
+        org.gnome.NautilusPreviewer
+fi
+
+# The icon pack is a 33 MB release tarball (189 MB extracted) and its sha256 is
+# pinned; a stamp in the state dir keeps a bootstrap from refetching it. The
+# macOS packaging leaves AppleDouble files, which are junk to an icon theme.
+icon_url=https://github.com/rose-pine/gtk/releases/download/v2.2.0/rose-pine-moon-icons.tar.gz
+icon_sha=2953cecf761814cb429921f09832f32f38d80f5ee40acfd7bca5422979b44d40
+icon_dir=$HOME/.local/share/icons
+icon_stamp=${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles/icons.sha256
+if [ "$(cat "$icon_stamp" 2>/dev/null)" != "$icon_sha" ] \
+        || [ ! -f "$icon_dir/rose-pine-moon-icons/index.theme" ]; then
+    tmp=$(mktemp -d)
+    if command -v curl >/dev/null 2>&1 \
+            && curl -fsSL "$icon_url" -o "$tmp/icons.tar.gz" 2>/dev/null \
+            && printf '%s  %s\n' "$icon_sha" "$tmp/icons.tar.gz" | sha256sum -c - >/dev/null 2>&1; then
+        mkdir -p "$icon_dir"
+        rm -rf "$icon_dir/rose-pine-moon-icons"
+        tar --warning=no-unknown-keyword -xzf "$tmp/icons.tar.gz" \
+            -C "$icon_dir" --strip-components=1 --exclude='*/._*' --exclude='._*'
+        mkdir -p "${icon_stamp%/*}"
+        printf '%s\n' "$icon_sha" >"$icon_stamp"
+    else
+        printf '%s\n' "the Rosé Pine icon pack is unavailable; GTK icons stay Adwaita" >&2
+    fi
+    rm -rf "$tmp"
+fi
+
+# GTK3 ignores color-scheme. adw-gtk3-dark is its dark base and the extension
+# that provides it is a declared package, so sandboxed GTK3 apps find it too.
+if command -v gsettings >/dev/null 2>&1; then
+    gsettings set org.gnome.desktop.interface gtk-theme adw-gtk3-dark || true
+    if [ -f "$icon_dir/rose-pine-moon-icons/index.theme" ]; then
+        gsettings set org.gnome.desktop.interface icon-theme rose-pine-moon-icons || true
+    fi
+fi
