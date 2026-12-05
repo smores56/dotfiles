@@ -74,7 +74,11 @@ fakes() {
     export FAKE_LOG
 }
 
-run_theme() { run env PATH="$fake" /bin/sh "$dotfiles_root/scripts/install-desktop-theme.sh"; }
+run_theme() {
+    home=$BATS_TEST_TMPDIR/home
+    mkdir -p "$home"
+    run env HOME="$home" PATH="$fake:$PATH" /bin/sh "$dotfiles_root/scripts/install-desktop-theme.sh"
+}
 
 @test "the script mounts the GTK CSS and icons into every flatpak" {
     fakes
@@ -127,7 +131,9 @@ run_theme() { run env PATH="$fake" /bin/sh "$dotfiles_root/scripts/install-deskt
 @test "the script is silent without flatpak" {
     fakes
     rm "$fake/flatpak"
-    run_theme
+    mkdir -p "$BATS_TEST_TMPDIR/home"
+    run env HOME="$BATS_TEST_TMPDIR/home" PATH="$fake" \
+        /bin/sh "$dotfiles_root/scripts/install-desktop-theme.sh"
     assert_success
     [ ! -s "$FAKE_LOG" ]
 }
@@ -151,4 +157,52 @@ run_theme() { run env PATH="$fake" /bin/sh "$dotfiles_root/scripts/install-deskt
     run grep -qx 'Exec=/usr/bin/flatpak-spawn --host /usr/bin/flatpak run org.gnome.NautilusPreviewer %f' "$menu"
     assert_success
     [ -L "$home/.local/share/kio/servicemenus/sushi-preview.desktop" ]
+}
+
+@test "the script writes the Space binding for the preview action" {
+    fakes
+    run_theme
+    assert_success
+    rc=$home/.var/app/org.kde.dolphin/config/dolphinrc
+    run grep -qx '\[Shortcuts\]' "$rc"
+    assert_success
+    run grep -qx 'servicemenu_sushi-preview.desktop::Preview=Space' "$rc"
+    assert_success
+}
+
+@test "the binding lands in an existing group without duplicating it" {
+    fakes
+    rc=$BATS_TEST_TMPDIR/home/.var/app/org.kde.dolphin/config/dolphinrc
+    mkdir -p "${rc%/*}"
+    printf '[General]\nVersion=202\n\n[Shortcuts]\nother=Ctrl+O\n' >"$rc"
+    run_theme
+    assert_success
+    run grep -qx 'servicemenu_sushi-preview.desktop::Preview=Space' "$rc"
+    assert_success
+    run grep -qx 'other=Ctrl+O' "$rc"
+    assert_success
+    run grep -c '^\[Shortcuts\]$' "$rc"
+    assert_output 1
+}
+
+@test "a second run leaves one binding and a user's binding alone" {
+    fakes
+    run_theme
+    assert_success
+    run_theme
+    assert_success
+    rc=$home/.var/app/org.kde.dolphin/config/dolphinrc
+    run grep -c '^servicemenu_sushi-preview.desktop::Preview=' "$rc"
+    assert_output 1
+
+    rm -rf "$home"
+    fakes
+    mkdir -p "${rc%/*}"
+    printf '[Shortcuts]\nservicemenu_sushi-preview.desktop::Preview=Ctrl+Space\n' >"$rc"
+    run_theme
+    assert_success
+    run grep -qx 'servicemenu_sushi-preview.desktop::Preview=Ctrl+Space' "$rc"
+    assert_success
+    run grep -c '=Space$' "$rc"
+    assert_output 0
 }

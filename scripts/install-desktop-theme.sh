@@ -23,6 +23,25 @@ if flatpak info org.kde.dolphin >/dev/null 2>&1; then
         --filesystem=xdg-data/kio/servicemenus:ro \
         --filesystem=/srv:rw \
         org.kde.dolphin
+
+    # Dolphin has no declarative shortcut for service menus: it keys one in its
+    # own config by the action's object name, so write the Space binding once.
+    # A binding the user already set is left alone.
+    rc=$HOME/.var/app/org.kde.dolphin/config/dolphinrc
+    key=servicemenu_sushi-preview.desktop::Preview
+    if [ -f "$rc" ] && grep -qF "$key=" "$rc"; then
+        :
+    elif [ -f "$rc" ]; then
+        awk -v key="$key" '
+            { print }
+            $0 == "[Shortcuts]" && !added { print key "=Space"; added = 1 }
+            END { if (!added) print "[Shortcuts]\n" key "=Space" }
+        ' "$rc" >"$rc.new"
+        mv "$rc.new" "$rc"
+    else
+        mkdir -p "${rc%/*}"
+        printf '[Shortcuts]\n%s=Space\n' "$key" >"$rc"
+    fi
 fi
 
 # Sushi previews whatever Dolphin shows, so it needs the same paths read-only.
