@@ -30,13 +30,6 @@ done
 [ -S "$sock" ] || exit 0
 SSH_AUTH_SOCK=$sock
 export SSH_AUTH_SOCK
-# Apple's OpenSSH refuses an sk handle without a FIDO provider; the Linux
-# builds find libfido2 on their own.
-if [ "$(uname -s)" = Darwin ]; then
-    SSH_SK_PROVIDER=/usr/lib/ssh-keychain.dylib
-    export SSH_SK_PROVIDER
-fi
-
 # Skip only the handles already in the agent, not the whole loop: a key enrolled
 # after the first bootstrap has to be added on the next one, and asking "is any
 # sk key loaded" answers a different question -- it would leave every spare key

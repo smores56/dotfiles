@@ -38,7 +38,7 @@ exclude = ["/*"]
 "~/.local/bin/sdlc" = { source = "sdlc_issues.py" }
 "~/.agents/skills" = { source = "skills", mode = "symlink-each" }
 
-# Personal machines. Its git identity, SSH routes and maki profile.
+# Personal machines. Its git identity and the smortress SSH routes.
 [dotfile_groups.identity]
 root = "identity"
 

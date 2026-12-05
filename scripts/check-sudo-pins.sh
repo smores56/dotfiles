@@ -9,18 +9,11 @@ set -eu
 log() { printf 'check-sudo-pins: %s\n' "$*" >&2; }
 
 # The image is the authority for who may sudo, so the check reads it from the
-# homelab-platform checkout through the knob the SOPS audit already uses. The
-# work Mac has none: work access there is https, and its own handles arrive
-# with enrollment.
+# homelab-platform checkout through the knob the SOPS audit already uses. Only
+# the Linux machines run this check, and a missing checkout or a moved path
+# fails rather than passes.
 pins=${SUDO_PINS_FILE:-${HOMELAB_REPO:-/srv/git/github.com/smores56/homelab-platform}/hosts/server/rootfs/etc/ssh/sudo_authorized_keys}
 if [ ! -f "$pins" ]; then
-    # The work Mac has no platform checkout: work access is https, and its own
-    # handles arrive with enrollment. Every Linux host must name the authority it
-    # checked, so a missing checkout or a moved path fails instead of passing.
-    if [ "$(uname -s)" = Darwin ]; then
-        log "no pins at $pins; no platform checkout on macOS, not checking"
-        exit 0
-    fi
     log "no pins at $pins; the platform checkout is missing or the path is wrong"
     exit 2
 fi
@@ -85,10 +78,6 @@ done
 served=$tmp/served
 : >"$served"
 if [ -S "$HOME/.local/state/ssh/agent.sock" ]; then
-    if [ "$(uname -s)" = Darwin ]; then
-        SSH_SK_PROVIDER=${SSH_SK_PROVIDER:-/usr/lib/ssh-keychain.dylib}
-        export SSH_SK_PROVIDER
-    fi
     if out=$(SSH_AUTH_SOCK=$HOME/.local/state/ssh/agent.sock ssh-add -L 2>"$tmp/add.err"); then
         printf '%s\n' "$out" |
             awk 'NF >= 2 { print $1 " " $2 "\t" (NF >= 3 ? $3 : "key " substr($2, 1, 20)) }' >"$served"

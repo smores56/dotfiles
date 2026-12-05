@@ -121,18 +121,6 @@ agent_home() {
     assert_stderr --partial 'no handle'
 }
 
-# The work Mac has no homelab-platform checkout; macOS is the one platform that
-# skips rather than fails, because work access there is https and its handles
-# arrive with enrollment. Every Linux host must name the authority it checked.
-@test "a macOS machine without the pinned file exits 0" {
-    home=$(new_home mac)
-    handle "$home" 1
-    run --separate-stderr route "$home" "$BATS_TEST_TMPDIR/absent.pins" \
-        PATH="$bin:/usr/bin:/bin" SSH_TEST_OS=Darwin
-    assert_success
-    assert_stderr --partial 'not checking'
-}
-
 @test "a Linux machine without the pinned file fails" {
     home=$(new_home linux)
     handle "$home" 1
@@ -285,18 +273,14 @@ agent_home() {
     assert_stderr --partial 'did not answer'
 }
 
-# Apple's OpenSSH needs its own FIDO middleware for the sk handles.
-@test "a served set exits 0 on Darwin" {
+@test "a served set exits 0" {
     agent_home
     p=$(pins "$BATS_TEST_TMPDIR/agent.pins" 1 2 3)
     cat "$agent"/.ssh/id_smortress_sudo_*.pub >"$BATS_TEST_TMPDIR/loaded-all"
     log=$BATS_TEST_TMPDIR/agent.log
     run --separate-stderr route "$agent" "$p" PATH="$bin:/usr/bin:/bin" \
-        SSH_ADD_KEYS="$BATS_TEST_TMPDIR/loaded-all" SSH_TEST_OS=Darwin SSH_ADD_LOG="$log"
+        SSH_ADD_KEYS="$BATS_TEST_TMPDIR/loaded-all" SSH_ADD_LOG="$log"
     assert_success
-    run --separate-stderr cat "$log"
-    assert_success
-    assert_output --partial '/usr/lib/ssh-keychain.dylib'
 }
 
 # The checkout is found through the same knob the SOPS audit uses, so a moved

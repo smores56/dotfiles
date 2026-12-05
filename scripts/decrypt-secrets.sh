@@ -50,14 +50,22 @@ if [ -z "${MISE_ENV+x}" ]; then
     }
 fi
 
-# The employer's machine installs none of the personal credentials. Remove what
-# an older run left behind; the hand-set GitHub token is not ours to touch.
+# The employer's machine installs none of the personal credentials. The only Mac
+# this repository provisions is the work laptop, so Darwin fails closed even when
+# the environment set is missing or stale. The hand-set GitHub token is not ours
+# to touch.
+work=
 case ",${MISE_ENV-}," in
-    *,work,*)
-        rm -f "$secrets" "$neuralwatt_auth" "$ssh_key" "$zellij_token" "$matcha_pass" "$state"
-        log "work machine: removed the cipher's secrets and installed none"
-        exit 0 ;;
+    *,work,*) work=1 ;;
 esac
+if [ "$(uname -s)" = Darwin ]; then work=1; fi
+if [ -n "$work" ]; then
+    rm -f "$secrets" "$neuralwatt_auth" "$ssh_key" "$zellij_token" "$matcha_pass" "$state"
+    rm -f "$config/sops/fido2-identity.txt" "$config/sops/keys.age" "$config/sops/age/keys.txt"
+    rm -f "$HOME"/.ssh/id_smortress_sudo*
+    log "work machine: removed the cipher's secrets and installed none"
+    exit 0
+fi
 pat_name=GITHUB_PERSONAL_PAT
 
 keycmd=$HOME/.local/bin/sops-age-key
@@ -100,7 +108,6 @@ if ! $prune && [ "$want" = "$have" ] && [ -s "$secrets" ]; then
     chmod 600 "$secrets"
     token_ok=no
     case $token_marker in
-        hand) [ -z "$pat_name" ] && token_ok=yes ;;
         "$pat_name:none") token_ok=yes ;;
         "$pat_name") [ -s "$token" ] && { chmod 600 "$token"; token_ok=yes; } ;;
     esac
@@ -155,13 +162,18 @@ tinyfish=$(value_of TINYFISH_API_KEY)
 # escapes; ssh needs the real newlines back.
 ssh_key_value=$(printf '%b' "$(value_of SMORTRESS_SSH_KEY)")
 zellij_value=$(value_of ZELLIJ_WEB_TOKEN)
-pat=
-[ -z "$pat_name" ] || pat=$(value_of "$pat_name")
+pat=$(value_of "$pat_name")
 
 if [ -z "$neuralwatt" ] || [ -z "$tinyfish" ] || [ -z "$ssh_key_value" ]; then
     log "$cipher needs NEURALWATT_API_KEY, TINYFISH_API_KEY and SMORTRESS_SSH_KEY; leaving the secrets alone"
     exit 1
 fi
+# The auth file is JSON; anything outside a key's alphabet could inject fields.
+case $neuralwatt in
+    *[!A-Za-z0-9._-]*)
+        log "NEURALWATT_API_KEY has unexpected characters; leaving the secrets alone"
+        exit 1 ;;
+esac
 
 umask 077
 write_private() {  # write_private <path> <line>...: atomic, mode 600
@@ -190,7 +202,11 @@ fi
 # One file for every account: matcha-pass picks its key out by name, and a
 # cipher with no MATCHA_PASS_* key leaves no file behind.
 matcha_marker=none
-matcha_keys=$(sed -n 's/^\(MATCHA_PASS_[A-Za-z0-9_]*\)=.*/\1/p' "$tmp" | sort -u)
+matcha_keys=
+# matcha is a desktop app; a headless identity host has no config to read.
+case ",${MISE_ENV-}," in
+    *,desktop,*) matcha_keys=$(sed -n 's/^\(MATCHA_PASS_[A-Za-z0-9_]*\)=.*/\1/p' "$tmp" | sort -u) ;;
+esac
 if [ -n "$matcha_keys" ]; then
     mkdir -p "$(dirname "$matcha_pass")"
     rm -f "$matcha_pass.tmp.$$"
@@ -213,9 +229,7 @@ if [ "$matcha_marker" = none ] && $prune; then
 fi
 
 token_marker=$pat_name:none
-if [ -z "$pat_name" ]; then
-    token_marker=hand
-elif [ -n "$pat" ]; then
+if [ -n "$pat" ]; then
     write_private "$token" "$pat"
     token_marker=$pat_name
 elif $prune; then

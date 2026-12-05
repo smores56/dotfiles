@@ -72,9 +72,9 @@ that list deploys nothing and says to run `sh scripts/detect-envs.sh --save`.
 ```sh
 d                    # apply the dotfiles (mise dot apply --prune)
 dc                   # jump to the checkout
-td                   # edit the shared todo list in tuxedo
+td                   # edit the shared todo list in tuxedo (personal)
 mise dot diff        # preview what an apply would change
-gc owner/repo        # clone a repository under /srv/git
+gc owner/repo        # clone a repository under /srv/git (personal)
 ```
 
 `d` is `mise dot apply --prune`: the dotfiles are global mise config, so it
@@ -105,8 +105,8 @@ Everything builds on the base; each environment only adds.
 
 | Environment | Adds |
 | --- | --- |
-| base | fish, helix, zellij, yazi, lazygit, gh, `sdlc`, the shared env, global mise config |
-| `identity` | personal git identity and `gc`, the tailnet `smortress` SSH route, the `r` picker and `gc` clone helper |
+| base | fish, helix, zellij, yazi, lazygit, gh, maki, `sdlc`, the shared env, global mise config |
+| `identity` | personal git identity, the tailnet `smortress` route, and the `r`/`gc`/`td`/`sm`/`sn` helpers |
 | `desktop` | Zellij terminal settings, fonts, clipboard and trash helpers, Flatpaks or casks, wallpapers |
 | `work` | work env and git identity, work remotes over https, AeroSpace, Claude Code (rules, settings, skills, `ccstatusline`), macOS defaults and casks; no personal secrets |
 
@@ -230,9 +230,6 @@ the global config on the Mac's platform alone:
 ```sh
 MISE_ENV=work mise lock --global --platform macos-arm64
 ```
-
-The `go:` backend builds from source, so its lock entries carry the version and
-no checksum; the toolchain it builds with is the tool that does.
 
 Maki installs the latest release from `tontinton/maki` into `~/.local/bin`; re-run
 `scripts/install-maki.sh` to update it.

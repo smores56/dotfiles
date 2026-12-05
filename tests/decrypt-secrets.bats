@@ -42,7 +42,11 @@ shift 2
 [ -z "${FAKE_MISE_ENV-}" ] || { MISE_ENV=$FAKE_MISE_ENV; export MISE_ENV; }
 exec "$@"
 EOF
-    chmod +x "$bin/sops" "$bin/gh" "$bin/mise"
+    cat >"$bin/uname" <<'EOF'
+#!/bin/sh
+[ -n "${FAKE_UNAME-}" ] && printf '%s\n' "$FAKE_UNAME" || exec /usr/bin/uname "$@"
+EOF
+    chmod +x "$bin/sops" "$bin/gh" "$bin/mise" "$bin/uname"
 
     # What a test overrides before calling secrets(); an empty fake_* is a value
     # the cipher does not carry, not a smaller default.
@@ -57,6 +61,7 @@ EOF
     fake_key=ssh-key-test
     fake_zellij=
     fake_matcha=
+    fake_uname=
 
     secrets_env=$home/.config/maki/.env
     auth_file=$home/.local/state/maki/auth/neuralwatt.json
@@ -78,7 +83,7 @@ secrets() {
         FAKE_NEURALWATT="$fake_neuralwatt" FAKE_TINYFISH="$fake_tinyfish" \
         FAKE_PAT="$fake_pat" FAKE_WORK_PAT="$fake_work_pat" \
         FAKE_SMORTRESS_SSH_KEY="$fake_key" FAKE_ZELLIJ_TOKEN="$fake_zellij" \
-        FAKE_MATCHA_PASS="$fake_matcha" \
+        FAKE_MATCHA_PASS="$fake_matcha" FAKE_UNAME="$fake_uname" \
         DOTFILES_SECRETS="$cipher" \
         sh "$dotfiles_root/scripts/decrypt-secrets.sh" "$@"
 }
@@ -90,7 +95,7 @@ secrets_default() {
         FAKE_NEURALWATT="$fake_neuralwatt" FAKE_TINYFISH="$fake_tinyfish" \
         FAKE_PAT="$fake_pat" FAKE_WORK_PAT="$fake_work_pat" \
         FAKE_SMORTRESS_SSH_KEY="$fake_key" FAKE_ZELLIJ_TOKEN="$fake_zellij" \
-        FAKE_MATCHA_PASS="$fake_matcha" \
+        FAKE_MATCHA_PASS="$fake_matcha" FAKE_UNAME="$fake_uname" \
         sh "$dotfiles_root/scripts/decrypt-secrets.sh" "$@"
 }
 
@@ -160,6 +165,7 @@ mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
 # matcha's pass_cmd reads this file, so a launch never decrypts inside the TUI.
 @test "the mail password is written for matcha-pass, mode 600" {
     fake_matcha=tb-secret
+    mise_env=desktop,identity
     run secrets
     assert_success
     run grep -qx 'MATCHA_PASS_THUNDERMAIL=tb-secret' "$matcha_pass"
@@ -169,10 +175,20 @@ mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
 
 @test "the mail password stays out of the Maki cache and the output" {
     fake_matcha=tb-secret
+    mise_env=desktop,identity
     run secrets
     assert_success
     refute_output --partial 'tb-secret'
     run grep -q tb-secret "$secrets_env"
+    assert_failure
+}
+
+@test "a headless machine writes no mail password" {
+    fake_matcha=tb-secret
+    mise_env=identity
+    run secrets
+    assert_success
+    run test -e "$matcha_pass"
     assert_failure
 }
 
@@ -185,6 +201,7 @@ mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
 
 @test "a deleted mail password is restored without a changed file" {
     fake_matcha=tb-secret
+    mise_env=desktop,identity
     run secrets
     assert_success
     rm "$matcha_pass"
@@ -196,6 +213,7 @@ mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
 
 @test "--prune removes the mail password file" {
     fake_matcha=tb-secret
+    mise_env=desktop,identity
     run secrets
     assert_success
     printf 'changed\n' >"$cipher"
@@ -296,6 +314,19 @@ mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
     assert_equal "$(cat "$token")" ghp_hand
 }
 
+@test "a Darwin machine installs nothing even with no environment set" {
+    run secrets
+    assert_success
+    assert [ -e "$secrets_env" ]
+    fake_uname=Darwin
+    mise_env=
+    run secrets
+    assert_success
+    refute [ -e "$secrets_env" ]
+    refute [ -e "$auth_file" ]
+    refute [ -e "$ssh_key" ]
+}
+
 @test "a work machine keeps a token set by hand" {
     mkdir -p "$(dirname "$token")"
     printf 'ghp_hand\n' >"$token"
@@ -393,6 +424,8 @@ mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
     mise_env=work
     run secrets
     assert_success
+    # The work branch removes the SOPS identity; a personal run needs it back.
+    : >"$home/.config/sops/keys.age"
     mise_env=
     run secrets
     assert_success

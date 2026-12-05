@@ -36,6 +36,24 @@ remove_zellij_copy() {
     log "removed the setup screen's zellij copy from ~/.local/bin"
 }
 
+# The work Mac's personal tailscale and ssh-agent route is retired. Its jobs and
+# wrappers live outside the checkout, so a prune cannot remove them.
+remove_old_work_route() {
+    [ "$(uname -s)" = Darwin ] || return 0
+    removed=
+    for f in "$HOME/.local/bin/tailscale" "$HOME/.local/bin/tailscaled" \
+            "$HOME/.local/bin/ssh-agent-smortress" \
+            "$HOME/Library/LaunchAgents/dev.sammohr.tailscaled.plist" \
+            "$HOME/Library/LaunchAgents/dev.sammohr.ssh-agent.plist"; do
+        [ -e "$f" ] && { rm -f "$f"; removed=1; }
+    done
+    [ -d "$HOME/.local/state/tailscale" ] && { rm -rf "$HOME/.local/state/tailscale"; removed=1; }
+    launchctl bootout "gui/$(id -u)" dev.sammohr.tailscaled 2>/dev/null || true
+    launchctl bootout "gui/$(id -u)" dev.sammohr.ssh-agent 2>/dev/null || true
+    [ -z "$removed" ] || log "removed the retired personal tailscale and ssh-agent route"
+    return 0
+}
+
 # load_launch_agent <label> <failure message>: boot out whatever the label was
 # running and bootstrap the linked plist. No plist means the lane did not apply
 # it, which is not a failure.
@@ -286,6 +304,7 @@ sh "$(dirname "$0")/decrypt-secrets.sh" || {
     log "secrets refresh failed; run scripts/decrypt-secrets.sh by hand to see why"
 }
 load_ssh_agent_linux
+remove_old_work_route
 load_yubikey_touch_detector_linux
 load_wallpapers_linux
 load_agents_mcp_linux

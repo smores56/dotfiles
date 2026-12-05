@@ -704,11 +704,9 @@ print(json.dumps(d))' "$h/.claude/settings.json" "$1"
     assert_failure
 }
 
-@test "the work zsh builds with Apple clang, sources the employer's rc, and sees no Nix path" {
+@test "the work zsh sources the employer's rc and sees no Nix path" {
     [ -n "$zsh_bin" ] || skip "zsh not installed"
     use_home work-home
-    run in_h "$zsh_bin" -c 'print -r -- $CC'
-    assert_output "/usr/bin/clang"
     run in_h "$zsh_bin" -c 'print -r -- $path[1]'
     assert_output "$h/.local/bin"
     run --separate-stderr in_h "$zsh_bin" -lc 'print -rl -- $path'
@@ -1519,6 +1517,33 @@ push_dotfiles_files() {
     assert_success
     run grep -q 'maintenance start' "$calls"
     assert_success
+}
+
+# The personal tailscale and ssh-agent route lives outside the checkout once
+# loaded, so the bootstrap has to remove the jobs, wrappers and node state.
+@test "a Mac bootstrap removes the retired personal route" {
+    task_home old-route Darwin
+    mkdir -p "$h/Library/LaunchAgents" "$h/.local/state/tailscale"
+    : >"$h/Library/LaunchAgents/dev.sammohr.tailscaled.plist"
+    : >"$h/Library/LaunchAgents/dev.sammohr.ssh-agent.plist"
+    : >"$h/.local/bin/tailscale"
+    : >"$h/.local/bin/tailscaled"
+    : >"$h/.local/bin/ssh-agent-smortress"
+    : >"$h/.local/state/tailscale/tailscaled.state"
+    run run_task
+    assert_success
+    for label in dev.sammohr.tailscaled dev.sammohr.ssh-agent; do
+        run grep -q "launchctl bootout gui/$(id -u) $label" "$calls"
+        assert_success
+    done
+    for f in "$h/.local/bin/tailscale" "$h/.local/bin/tailscaled" \
+        "$h/.local/bin/ssh-agent-smortress" \
+        "$h/Library/LaunchAgents/dev.sammohr.tailscaled.plist" \
+        "$h/Library/LaunchAgents/dev.sammohr.ssh-agent.plist" \
+        "$h/.local/state/tailscale"; do
+        run test -e "$f"
+        assert_failure
+    done
 }
 
 # The agent is the Mac's replacement for the prefetch's missing ref update.

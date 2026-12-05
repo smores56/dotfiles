@@ -148,18 +148,6 @@ run_loader() {
     assert_failure
 }
 
-# The same home and socket with the platform as the only difference: macOS needs
-# the FIDO provider that OpenSSH on Linux finds on its own.
-@test "the macOS provider is set on macOS" {
-    new_home macos
-    handle id_smortress_sudo_1
-    handle id_smortress_sudo_2
-    run run_loader
-    assert_success
-    run cat "$log"
-    assert_output --partial 'provider=/usr/lib/ssh-keychain.dylib'
-}
-
 # No agent is the condition that matters, not the platform: a host whose unit
 # has not started yet is a no-op rather than a failure.
 @test "no agent socket is a no-op on another platform too" {
