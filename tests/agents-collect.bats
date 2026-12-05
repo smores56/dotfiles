@@ -115,16 +115,25 @@ watch() {
     refute_log 'agents-run collect'
 }
 
-@test "a failing collect is logged and the loop keeps watching" {
+@test "a failing collect is retried with backoff" {
     export COLLECT_EXIT=1
+    export AGENTS_COLLECT_RETRY_S=0.1
     worker w1 run1 task1 terminal_7
     task_dir run1 task1
-    watch 'agents-collect: collect run1/task1 exited 1'
-    assert_equal "$daemon_status" 0
+    "$collector" --session host >"$OUT" 2>&1 &
+    pid=$!
+    i=0
+    while [ "$i" -lt 100 ]; do
+        [ "$(grep -c '^agents-run collect' "$LOG" 2>/dev/null || echo 0)" -ge 2 ] && break
+        sleep 0.1
+        i=$((i + 1))
+    done
+    kill -TERM "$pid" 2>/dev/null
+    wait "$pid"
+    assert_equal "$?" 0
     [[ $(cat "$OUT") == *'agents-collect: collect run1/task1 exited 1: the gate could not run'* ]]
-    # One attempt: a replayed event must not re-run a failed collect either.
     run grep -c '^agents-run collect' "$LOG"
-    assert_output 1
+    [ "$output" -ge 2 ]
 }
 
 @test "an exit of another pane collects nothing" {

@@ -137,9 +137,11 @@ action, so Noctalia's portal-backed commands or `grim` are the way.
 - `zellij-inbox` decides from the focused window, because the toggle is one
   call: Umbriel reports `dev.zellij.Zellij` for the session and the panel alike,
   so the title (`.zj-panel`, `Inbox`, `Zellij`) says which one has the focus, and
-  only a focused panel is widened to extent 1.0. The AeroSpace branch
-  (`list-windows --focused`, then `fullscreen`) is unverified: whether the
-  macOS app imports the panel as a window at all is untested.
+  only a focused panel is widened to extent 1.0. The AeroSpace branch uses
+  `list-windows --focused --format '%{app-name} %{window-title}'` and then
+  `fullscreen on --no-outer-gaps`; the command forms are verified against the
+  AeroSpace docs, but whether the macOS app imports the panel as a window is
+  still untested on the Mac.
 - `tests/statics/keybinds.bats` checks the invariants: named workspaces, no old
   `Mod+Ctrl` move layer, Shift only on movement/escalation keys, no bare
   `ctrl+letter` on macOS, the shared action letters, the `Cmd+Q` exception, and

@@ -41,7 +41,7 @@ panel_focused() {
             sub(/^[^\t ]*[\t ]/, "", title)
             # Umbriel appends the layout state as a third field.
             sub(/\t\[.*$/, "", title)
-            if (app ~ /^(dev[.]zellij[.])?Zellij$/ &&
+            if (app ~ /^(dev[.]zellij[.])?[Zz]ellij$/ &&
                 title ~ /[.]zj-panel|Inbox|Zellij/)
                 found = 1
         }
@@ -52,9 +52,9 @@ maximize() {
     if command -v umbriel >/dev/null 2>&1; then
         umbriel msg window-set-primary-extent 1.0
     elif command -v aerospace >/dev/null 2>&1; then
-        # AeroSpace's fullscreen is a toggle over a zoom, the closest thing to
-        # Umbriel's extent 1.0; a closed panel never reaches it.
-        aerospace fullscreen
+        # `fullscreen on` is idempotent (a toggle could shrink an already full
+        # panel), and --no-outer-gaps matches Umbriel's extent 1.0.
+        aerospace fullscreen on --no-outer-gaps
     fi
 }
 

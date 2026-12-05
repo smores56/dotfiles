@@ -24,6 +24,7 @@ import signal
 import socket
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -42,11 +43,21 @@ VERDICTS = ("green", "red", "blocked", "killed", "unverified")
 
 BACKOFF_FIRST_S = 1
 BACKOFF_MAX_S = 30
+# A collect that cannot run (or exits non-zero without writing a verdict) is
+# retried, doubling up to the cap; a task with a verdict is never retried.
+RETRY_FIRST_S = float(os.environ.get("AGENTS_COLLECT_RETRY_S", "5"))
+RETRY_MAX_S = float(os.environ.get("AGENTS_COLLECT_RETRY_MAX_S", "60"))
 
 # Set by the signal handler; the loop and its sleeps read it.
 running = [True]
 # The live `zellij events` child, so a stop does not wait for an EOF.
 stream = [None]
+# Shared by the event reader and the retry thread.
+worker_lock = threading.Lock()
+collect_lock = threading.Lock()
+active = set()
+failures = {}
+retry = {}
 
 
 def log(message):
@@ -108,27 +119,60 @@ def collected(task_dir):
 
 
 def collect(record, done):
-    """Collect one task at most once per daemon lifetime; report whether it ran."""
+    """Collect one task; a collect that fails without a verdict is retried.
+
+    A green/red verdict on disk ends the task for good, even when the collect
+    command itself exited non-zero (a red gate does that). Only a run that
+    could not produce a verdict is retried, with a doubling backoff.
+    """
     key = (record["run"], record["task"])
-    if key in done:
-        return False
     task_dir = RUNS / record["run"] / "tasks" / record["task"]
-    # Marked before the run, not after: a collect that died before writing a
-    # verdict must not be retried by the next replayed event.
-    done.add(key)
-    if collected(task_dir):
-        return False
+    with worker_lock:
+        if key in done or key in active:
+            return False
+        if collected(task_dir):
+            done.add(key)
+            return False
+        active.add(key)
     try:
-        result = subprocess.run([AGENTS_RUN, "collect", "--task-dir", str(task_dir)],
-                                capture_output=True, text=True, env=env())
+        with collect_lock:
+            result = subprocess.run([AGENTS_RUN, "collect", "--task-dir", str(task_dir)],
+                                    capture_output=True, text=True, env=env())
     except OSError as error:
+        result = None
         log("cannot run %s for %s/%s: %s" % (AGENTS_RUN, record["run"], record["task"], error))
-        return True
-    if result.returncode != 0:
-        detail = (result.stdout + result.stderr).strip() or "no output"
-        log("collect %s/%s exited %d: %s" % (record["run"], record["task"],
-                                             result.returncode, detail))
-    return True
+    with worker_lock:
+        active.discard(key)
+        if result is not None and (result.returncode == 0 or collected(task_dir)):
+            done.add(key)
+            failures.pop(key, None)
+            retry.pop(key, None)
+            if result.returncode != 0:
+                detail = (result.stdout + result.stderr).strip() or "no output"
+                log("collect %s/%s exited %d: %s" % (record["run"], record["task"],
+                                                     result.returncode, detail))
+            return True
+        delay = min(RETRY_MAX_S, RETRY_FIRST_S * (2 ** failures.get(key, 0)))
+        failures[key] = failures.get(key, 0) + 1
+        retry[key] = (record, time.monotonic() + delay)
+        if result is not None:
+            detail = (result.stdout + result.stderr).strip() or "no output"
+            log("collect %s/%s exited %d: %s; retrying in %.1fs"
+                % (record["run"], record["task"], result.returncode, detail, delay))
+        return False
+
+
+def retry_loop(done):
+    """Retry failed collects when their backoff expires."""
+    while running[0]:
+        now = time.monotonic()
+        with worker_lock:
+            due = [record for _, (record, at) in retry.items() if at <= now]
+        for record in due:
+            if not running[0]:
+                return
+            collect(record, done)
+        time.sleep(0.5)
 
 
 def live_panes(session):
@@ -232,6 +276,7 @@ def main(argv=None):
     signal.signal(signal.SIGINT, stop)
 
     done = set()
+    threading.Thread(target=retry_loop, args=(done,), daemon=True).start()
     backoff = BACKOFF_FIRST_S
     while running[0]:
         sweep(session, done)
