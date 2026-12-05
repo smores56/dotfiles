@@ -42,19 +42,22 @@ if [ "$EUID" -eq 0 ]; then
             exit 1
         fi
         # age-keygen writes "# created:" and "# public key:" headers above the
-        # identity, so the first line is not the key.
-        keyline=
+        # identity, so the first line is not the key. Every identity line has to
+        # validate: a malformed second line makes age reject the whole file.
+        prefix='AGE-SECRET-'
+        found=0 bad=0
         while IFS= read -r line || [ -n "$line" ]; do
             case $line in
                 '' | '#'*) continue ;;
             esac
-            keyline=$line
-            break
+            case $line in
+                "${prefix}KEY-1"* | "${prefix}KEY-PQ-1"*) found=1 ;;
+                *) bad=1 ;;
+            esac
         done <"$legacy"
-        prefix='AGE-SECRET-'
-        case $keyline in
-            "${prefix}KEY-1"* | "${prefix}KEY-PQ-1"*) exit 0 ;;
-        esac
+        if [ "$bad" -eq 0 ] && [ "$found" -eq 1 ]; then
+            exit 0
+        fi
         printf 'sops-age-key: %s is not a plaintext age identity\n' "$legacy" >&2
         exit 1
     fi
@@ -118,10 +121,11 @@ identity_for() {
         BEGIN { r = ENVIRON["RECIPIENT"] }
         { sub(/\r$/, "") }
         /^# public key: / { pk = $4; next }
+        /^# public key \(pq safe\): / { pq = $NF; next }
         /^AGE-PLUGIN-/ {
-            if (pk == "") { bad = 1; exit }
-            if (pk == r) { print; n++ }
-            pk = ""
+            if (pk == "" && pq == "") { bad = 1; exit }
+            if (pk == r || pq == r) { print; n++ }
+            pk = ""; pq = ""
         }
         END { if (bad) exit 3; if (n > 1) exit 2; if (n == 0) exit 1 }
     ' "$fido2") || return $?
@@ -136,10 +140,11 @@ all_handles() {
     awk '
         { sub(/\r$/, "") }
         /^# public key: / { pk = $4; next }
+        /^# public key \(pq safe\): / { pq = $NF; next }
         /^AGE-PLUGIN-/ {
-            if (pk == "") { bad = 1; exit }
+            if (pk == "" && pq == "") { bad = 1; exit }
             if ($0 !~ /^AGE-PLUGIN-FIDO2-HMAC-1[0-9A-Za-z]+$/) { bad = 1; exit }
-            print; n++; pk = ""
+            print; n++; pk = ""; pq = ""
         }
         END { if (bad) exit 2; if (n == 0) exit 1 }
     ' "$fido2"
@@ -187,7 +192,7 @@ case $status in
         ;;
     1) ;;
     2) fail "$fido2 has a malformed or duplicated identity for $(safe "$recipient")" ;;
-    3) fail "$fido2 has an AGE-PLUGIN line with no # public key: comment" ;;
+    3) fail "$fido2 has an AGE-PLUGIN line with no public-key comment" ;;
     *) fail "identity lookup failed with status $status for $(safe "$recipient")" ;;
 esac
 

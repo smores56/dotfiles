@@ -355,3 +355,82 @@ EOF
         bash "$root_script" --check
     assert_failure
 }
+
+# 17. A PQ recipient maps to the same FIDO2 handle as its classic recipient.
+@test "the pq recipient selects its identity" {
+    write_handles
+    RECIP=age1pqone FIDO=1
+    run --separate-stderr key
+    assert_success
+    assert_output 'AGE-PLUGIN-FIDO2-HMAC-1ONE'
+    assert_equal "$(age_calls)" 0
+}
+
+# 18. A block that carries only the PQ public key is still a valid handle.
+@test "a pq-only block exports its handle" {
+    cat >"$fido2" <<'EOF'
+# created: test
+# public key (pq safe): age1pqonly
+AGE-PLUGIN-FIDO2-HMAC-1ONLY
+EOF
+    chmod 600 "$fido2"
+
+    RECIP=age1pqonly FIDO=1
+    run --separate-stderr key
+    assert_success
+    assert_output 'AGE-PLUGIN-FIDO2-HMAC-1ONLY'
+
+    FIDO=1
+    run --separate-stderr key
+    assert_success
+    assert_output 'AGE-PLUGIN-FIDO2-HMAC-1ONLY'
+}
+
+# 19. A handle with neither public-key comment is still rejected.
+@test "a handle without any public key is rejected" {
+    cat >"$fido2" <<'EOF'
+AGE-PLUGIN-FIDO2-HMAC-1ORPHAN
+EOF
+    chmod 600 "$fido2"
+
+    RECIP=age1pqonly FIDO=1
+    run --separate-stderr key
+    assert_failure
+    assert_stderr --partial "$fido2"
+}
+
+# 21. A root identity file with a valid first line and an invalid second line
+#     must fail: age parses every line, so the check must too.
+@test "a root identity with an invalid second line fails" {
+    root_script=$BATS_TEST_TMPDIR/sops-age-key-root
+    sed -e 's/^if \[ "\$EUID" -eq 0 \]; then$/if true; then/' \
+        -e "s#^    legacy=/root/.config/sops/age/keys.txt\$#    legacy=$config/sops/age/keys.txt#" \
+        "$script" >"$root_script"
+    mkdir -p "$config/sops/age"
+    {
+        printf '%s%s\n' 'AGE-SECRET-' 'KEY-1TEST'
+        printf 'not-a-key\n'
+    } >"$config/sops/age/keys.txt"
+    chmod 600 "$config/sops/age/keys.txt"
+    run env -i HOME="$home" XDG_CONFIG_HOME="$config" PATH=/usr/bin:/bin \
+        bash "$root_script" --check
+    assert_failure
+}
+
+# 22. Classic and PQ identities are both valid, and both may coexist while a
+#     rotation is in progress.
+@test "a root identity with classic and pq lines passes" {
+    root_script=$BATS_TEST_TMPDIR/sops-age-key-root
+    sed -e 's/^if \[ "\$EUID" -eq 0 \]; then$/if true; then/' \
+        -e "s#^    legacy=/root/.config/sops/age/keys.txt\$#    legacy=$config/sops/age/keys.txt#" \
+        "$script" >"$root_script"
+    mkdir -p "$config/sops/age"
+    {
+        printf '%s%s\n' 'AGE-SECRET-' 'KEY-1TEST'
+        printf '%s%s\n' 'AGE-SECRET-' 'KEY-PQ-1TEST'
+    } >"$config/sops/age/keys.txt"
+    chmod 600 "$config/sops/age/keys.txt"
+    run env -i HOME="$home" XDG_CONFIG_HOME="$config" PATH=/usr/bin:/bin \
+        bash "$root_script" --check
+    assert_success
+}
