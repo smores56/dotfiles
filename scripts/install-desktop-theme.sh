@@ -9,12 +9,12 @@ set -eu
 command -v flatpak >/dev/null 2>&1 || exit 0
 
 # Thunderbird is Gecko: the GTK files below never reach its chrome, and its
-# Dark theme is Mozilla grey. The palette is the dotfiles' userChrome.css plus a
-# local start page; each profile gets a symlink so an edit is one `d` away, and
-# user.js carries the start page because its URL needs the absolute home path.
-# The mount lets the sandbox follow the link into ~/.config. Thunderbird only
-# creates its profile on first launch, so the post-dotfiles hook reruns this
-# mode: a bootstrap before that launch adds the mount and stops.
+# Dark theme is Mozilla grey. The palette is the dotfiles' userChrome.css; each
+# profile gets a symlink so an edit is one `d` away, and user.js points the start
+# page at the desktop's Glance dashboard on loopback. The mount lets the sandbox
+# follow the link into ~/.config. Thunderbird only creates its profile on first
+# launch, so the post-dotfiles hook reruns this mode: a bootstrap before that
+# launch adds the mount and stops.
 wire_thunderbird() {
     tb_dir=$HOME/.var/app/org.mozilla.thunderbird_esr/.thunderbird
     flatpak override --user --filesystem=xdg-config/thunderbird:ro \
@@ -31,15 +31,18 @@ wire_thunderbird() {
                 "$link" >&2
         fi
         # Append once instead of rewriting: user.js is where hand-written prefs
-        # live, and Thunderbird reads it on every start.
+        # live, and Thunderbird reads it on every start. The URL is rewritten in
+        # place so an existing block moves off the old file start page.
         user_js=$tb_dir/$profile/user.js
-        if ! grep -qF '// dotfiles: Thunderbird theme' "$user_js" 2>/dev/null; then
+        if grep -qF '// dotfiles: Thunderbird theme' "$user_js" 2>/dev/null; then
+            sed -i 's#^user_pref("mailnews.start_page.url", .*$#user_pref("mailnews.start_page.url", "http://127.0.0.1:8099/");#' \
+                "$user_js"
+        else
             {
                 printf '\n// dotfiles: Thunderbird theme; leave this block in place.\n'
                 printf '%s\n' 'user_pref("toolkit.legacyUserProfileCustomizations.stylesheets", true);'
                 printf '%s\n' 'user_pref("mailnews.start_page.enabled", true);'
-                printf 'user_pref("mailnews.start_page.url", "file://%s/.config/thunderbird/home.html");\n' \
-                    "$HOME"
+                printf '%s\n' 'user_pref("mailnews.start_page.url", "http://127.0.0.1:8099/");'
             } >>"$user_js"
         fi
     done

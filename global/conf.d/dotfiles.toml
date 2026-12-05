@@ -95,10 +95,11 @@ exclude = ["/*"]
 "~/.config/kdeglobals" = { mode = "template", variants = [{ os = "linux" }] }
 "~/.local/share/color-schemes/RosePineMoon.colors" = { mode = "template", variants = [{ os = "linux" }] }
 # Thunderbird is Gecko, so GTK CSS never reaches its chrome: its palette is a
-# userChrome stylesheet plus a local start page, shared into the flatpak profile
-# by scripts/install-desktop-theme.sh.
+# userChrome stylesheet. Its start page is the desktop's Glance container, so
+# only the dashboard config is a dotfile here.
 "~/.config/thunderbird/userChrome.css" = { mode = "template", variants = [{ os = "linux" }] }
-"~/.config/thunderbird/home.html" = { mode = "template", variants = [{ os = "linux" }] }
+# The quadlet in containers/systemd mounts this directory read-only.
+"~/.config/glance/glance.yml" = { variants = [{ os = "linux" }] }
 # Google Sans Code v7.001 (googlefonts/googlesans-code, GoogleSansCode-v7.001.zip
 # sha256 eebba2a438882396e8530cad6d6cb80182b0afb6e9e0ad07b7340359a53ba2e9),
 # renamed because mise reads "[MONO,wght]" as a glob. macOS does not reliably

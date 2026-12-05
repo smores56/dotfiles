@@ -62,8 +62,6 @@ setup_file() {
     assert_success
     run grep -qx -- '  --layout-background-0: var(--rp-base);' "$css"
     assert_success
-    run grep -q 'rgba(196,167,231, 0.14)' "$home/.config/thunderbird/home.html"
-    assert_success
     # An unrendered template would still be a readable stylesheet.
     run grep -q '{{' "$css"
     assert_failure
@@ -141,7 +139,7 @@ run_theme() {
         assert_success
         run grep -qx 'user_pref("mailnews.start_page.enabled", true);' "$tb/$profile/user.js"
         assert_success
-        run grep -qx "user_pref(\"mailnews.start_page.url\", \"file://$home/.config/thunderbird/home.html\");" "$tb/$profile/user.js"
+        run grep -qx "user_pref(\"mailnews.start_page.url\", \"http://127.0.0.1:8099/\");" "$tb/$profile/user.js"
         assert_success
     done
 }
@@ -192,6 +190,62 @@ run_theme() {
     run grep -q 'sh "$checkout/scripts/install-desktop-theme.sh" --thunderbird' \
         "$dotfiles_root/global/mise.desktop.toml"
     assert_success
+}
+
+@test "an existing Thunderbird block gets the Glance start page URL" {
+    fakes
+    tb=$BATS_TEST_TMPDIR/home/.var/app/org.mozilla.thunderbird_esr/.thunderbird
+    mkdir -p "$tb/abc.default-esr/chrome"
+    printf '[Profile0]\nPath=abc.default-esr\n' >"$tb/profiles.ini"
+    cat >"$tb/abc.default-esr/user.js" <<'EOF'
+// dotfiles: Thunderbird theme; leave this block in place.
+user_pref("toolkit.legacyUserProfileCustomizations.stylesheets", true);
+user_pref("mailnews.start_page.enabled", true);
+user_pref("mailnews.start_page.url", "file:///home/example/.config/thunderbird/home.html");
+user_pref("mail.server.server1.hostname", "mail.example");
+EOF
+    run_theme
+    assert_success
+    run grep -qx 'user_pref("mailnews.start_page.url", "http://127.0.0.1:8099/");' "$tb/abc.default-esr/user.js"
+    assert_success
+    run grep -q 'file:///home/example' "$tb/abc.default-esr/user.js"
+    assert_failure
+    run grep -qx 'user_pref("mail.server.server1.hostname", "mail.example");' "$tb/abc.default-esr/user.js"
+    assert_success
+    run grep -cx '// dotfiles: Thunderbird theme; leave this block in place.' "$tb/abc.default-esr/user.js"
+    assert_output 1
+}
+
+@test "the Glance quadlet is user-level, loopback-only and pinned" {
+    unit=$dotfiles_root/desktop/.config/containers/systemd/glance.container
+    [ -f "$unit" ]
+    run grep -qx 'Image=docker.io/glanceapp/glance:v0.8.8' "$unit"
+    assert_success
+    run grep -qx 'PublishPort=127.0.0.1:8099:8080' "$unit"
+    assert_success
+    run grep -qx 'Volume=%h/.config/glance:/app/config:ro,Z' "$unit"
+    assert_success
+    run grep -qx 'WantedBy=default.target' "$unit"
+    assert_success
+    run grep -q '^PublishPort=.*0\.0\.0\.0' "$unit"
+    assert_failure
+}
+
+@test "the Glance page is the clock and is deployed" {
+    cfg=$dotfiles_root/desktop/.config/glance/glance.yml
+    [ -f "$cfg" ]
+    run grep -qx '          - type: clock' "$cfg"
+    assert_success
+    run grep -qx '            hour-format: 24h' "$cfg"
+    assert_success
+    [ -f "$home/.config/glance/glance.yml" ]
+    [ -f "$home/.config/containers/systemd/glance.container" ]
+}
+
+@test "the custom start page is gone" {
+    [ ! -e "$dotfiles_root/desktop/.config/thunderbird/home.html.tera" ]
+    run grep -q 'home.html' "$dotfiles_root/global/conf.d/dotfiles.toml"
+    assert_failure
 }
 
 @test "the script gives Dolphin its KDE files and the checkouts" {
