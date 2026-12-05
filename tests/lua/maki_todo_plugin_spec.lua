@@ -1,0 +1,193 @@
+-- Plugin wiring tests: load todo.lua against a stubbed maki host and drive the
+-- registered handler. The state machine itself is covered by
+-- maki_todo_spec.lua.
+local script = (arg and arg[0]) or ""
+local dir = script:match("^(.*)[/\\][^/\\]+$") or "."
+package.path = dir .. "/../../home/.config/maki/lua/?.lua;" .. package.path
+
+local root = os.tmpname()
+os.remove(root)
+os.execute("mkdir -p '" .. root .. "'")
+
+local registered = {}
+local warnings = {}
+local data_dir_sessions = {}
+
+maki = {
+  api = {
+    register_tool = function(spec)
+      registered.tool = spec
+    end,
+    register_prompt_hint = function(spec)
+      registered.hint = spec
+    end,
+    create_autocmd = function() end,
+  },
+  async = {
+    semaphore = function()
+      return {
+        acquire = function()
+          return { release = function() end }
+        end,
+      }
+    end,
+  },
+  session = {
+    data_dir = function(opts)
+      data_dir_sessions[#data_dir_sessions + 1] = opts and opts.session
+      return root, nil
+    end,
+  },
+  fs = {
+    mkdir = function(path)
+      os.execute("mkdir -p '" .. path .. "'")
+      return true, nil
+    end,
+    joinpath = function(a, b)
+      return a .. "/" .. b
+    end,
+    read = function(path)
+      if path:find("plan%-sub1%-") then
+        return "seeded", nil
+      end
+      local file = io.open(path, "r")
+      if not file then
+        return nil, "not found"
+      end
+      local text = file:read("*a")
+      file:close()
+      return text, nil
+    end,
+    metadata = function(path)
+      local file = io.open(path, "r")
+      if not file then
+        return nil, nil
+      end
+      file:close()
+      return {}, nil
+    end,
+    rename = function(from, to)
+      local ok, err = os.rename(from, to)
+      return ok, err
+    end,
+    atomic_write = function(path, content)
+      local file = io.open(path, "w")
+      if not file then
+        return nil, "write failed"
+      end
+      file:write(content)
+      file:close()
+      return true, nil
+    end,
+  },
+  json = {
+    decode = function(text)
+      if text == "seeded" then
+        return {
+          version = 1,
+          next_id = 2,
+          items = { { id = "t1", content = "loaded step", status = "pending" } },
+        }
+      end
+      error("unexpected decode: " .. tostring(text))
+    end,
+  },
+  log = {
+    warn = function(message)
+      warnings[#warnings + 1] = message
+    end,
+  },
+}
+
+require("todo")
+
+local passed, failed = 0, 0
+local function check(name, fn)
+  local ok, err = pcall(fn)
+  if ok then
+    passed = passed + 1
+  else
+    failed = failed + 1
+    io.stderr:write("FAIL " .. name .. ": " .. tostring(err) .. "\n")
+  end
+end
+local function truthy(value, what)
+  if not value then
+    error(what .. ": expected a truthy value", 2)
+  end
+end
+local function eq(actual, expected, what)
+  if actual ~= expected then
+    error(string.format("%s: expected %q, got %q", what, tostring(expected), tostring(actual)), 2)
+  end
+end
+
+local function ctx_for(task)
+  return {
+    session_id = function()
+      return "S1"
+    end,
+    task_id = function()
+      return task
+    end,
+  }
+end
+
+local function read_plan()
+  local file = io.open(root .. "/todo/plan.json", "r")
+  assert(file, "plan.json was not written")
+  local text = file:read("*a")
+  file:close()
+  return text
+end
+
+check("the tool registers with the freed name", function()
+  truthy(registered.tool, "tool")
+  eq(registered.tool.name, "todo_write", "name")
+  truthy(registered.hint, "prompt hint")
+end)
+
+check("a handler call writes the plan and returns a terse ack", function()
+  local result = registered.tool.handler({
+    ops = {
+      { op = "add", content = "first" },
+      { op = "add", content = "second" },
+    },
+  }, ctx_for("main"))
+  truthy(not result.is_error, result.llm_output)
+  truthy(result.llm_output:find("Added t1, t2", 1, true), "ack names ids")
+  local json = read_plan()
+  truthy(json:find('"content":"first"', 1, true), "first step in the file")
+  truthy(json:find('"content":"second"', 1, true), "second step in the file")
+end)
+
+check("an invalid batch leaves the file unchanged", function()
+  local before = read_plan()
+  local result = registered.tool.handler({
+    ops = { { op = "update", id = "t9", status = "completed" } },
+  }, ctx_for("main"))
+  truthy(result.is_error, "error result")
+  truthy(result.llm_output:find("t9", 1, true), "error names the id")
+  eq(read_plan(), before, "file bytes")
+end)
+
+check("a task loads its own plan from disk", function()
+  local result = registered.tool.handler({
+    ops = { { op = "update", id = "t1", status = "completed" } },
+  }, ctx_for("sub1"))
+  truthy(not result.is_error, result.llm_output)
+  truthy(result.llm_output:find("1/1 done", 1, true), "loaded state was used")
+  for _, session in ipairs(data_dir_sessions) do
+    eq(session, "S1", "data_dir session argument")
+  end
+end)
+
+check("no warnings were logged", function()
+  eq(#warnings, 0, "warnings: " .. table.concat(warnings, "; "))
+end)
+
+os.execute("rm -rf '" .. root .. "'")
+io.write(string.format("%d passed, %d failed\n", passed, failed))
+if failed > 0 then
+  os.exit(1)
+end
