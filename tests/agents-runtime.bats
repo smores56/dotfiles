@@ -29,7 +29,7 @@ load helpers
 }
 
 @test "the macOS hotkey reaches the orchestrator" {
-    run grep -q 'cmd-ctrl-a.*zellij-terminal.*agents' "$dotfiles_root/desktop/.config/aerospace/aerospace.toml"
+    run grep -q 'cmd-ctrl-a.*zellij-terminal.*agents' "$dotfiles_root/work/.config/aerospace/aerospace.toml"
     assert_success
 }
 

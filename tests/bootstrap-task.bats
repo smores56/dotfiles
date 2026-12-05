@@ -426,8 +426,9 @@ setup_file() {
 @test "desktop links what the platform uses" {
     use_home desktop-home
     if [ "$os" = Darwin ]; then
-        run links_into_repo "$h/.config/aerospace/aerospace.toml"
-        assert_success
+        # AeroSpace belongs to the work profile, not the desktop one.
+        run test -e "$h/.config/aerospace/aerospace.toml"
+        assert_failure
         run test -f "$h/Library/Fonts/GoogleSansCode-MONO-VF.ttf"
         assert_success
         run test -f "$h/Library/Fonts/GoogleSansCode-Italic-MONO-VF.ttf"
@@ -630,6 +631,8 @@ EOF
 
 @test "work links the shared route and its own additions" {
     use_home work-home
+    run links_into_repo "$h/.config/aerospace/aerospace.toml"
+    assert_success
     run links_into_repo "$h/.ssh/smortress.conf"
     assert_success
     run links_into_repo "$h/.config/shell/env.d/30-work.sh"

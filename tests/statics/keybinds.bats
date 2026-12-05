@@ -5,7 +5,7 @@ load ../helpers
 
 setup() {
     umbriel=$dotfiles_root/desktop/.config/umbriel/config.toml
-    aero=$dotfiles_root/desktop/.config/aerospace/aerospace.toml
+    aero=$dotfiles_root/work/.config/aerospace/aerospace.toml
 }
 
 @test "workspaces are the two named monitors, not numbers" {

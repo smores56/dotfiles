@@ -82,6 +82,7 @@ case $env_set in
     *work*)
         present "$HOME/.claude/work.md"
         link "$HOME/.claude/CLAUDE.md"
+        [ "$(uname -s)" != Darwin ] || present "$HOME/.config/aerospace/aerospace.toml"
         ;;
 esac
 
@@ -97,7 +98,6 @@ case $(uname -s) in
     Darwin)
         present "$HOME/Library/Fonts/GoogleSansCode-MONO-VF.ttf"
         absent "$HOME/.local/share/fonts/GoogleSansCode-MONO-VF.ttf"
-        present "$HOME/.config/aerospace/aerospace.toml"
         ;;
 esac
 

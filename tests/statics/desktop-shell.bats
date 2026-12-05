@@ -58,7 +58,7 @@ load ../helpers
         "$dotfiles_root/desktop/.config/umbriel/config.toml"
     assert_success
     launcher='exec-and-forget "$HOME/.local/bin/zellij-terminal" main'
-    run grep -qF "$launcher" "$dotfiles_root/desktop/.config/aerospace/aerospace.toml"
+    run grep -qF "$launcher" "$dotfiles_root/work/.config/aerospace/aerospace.toml"
     assert_success
     run grep -qx 'application/x-terminal-emulator=dev.zellij.Zellij.desktop' \
         "$dotfiles_root/desktop/.config/mimeapps.list"

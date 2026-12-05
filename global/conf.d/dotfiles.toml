@@ -62,7 +62,6 @@ root = "desktop"
 exclude = ["/*"]
 
 [dotfile_groups.desktop.entries]
-"~/.config/aerospace/aerospace.toml" = { variants = [{ os = "macos" }] }
 "~/.local/bin/wallpapers" = { variants = [{ os = "linux" }] }
 "~/.config/systemd/user" = { mode = "symlink-each", variants = [{ os = "linux" }] }
 # Quadlet units: the Stremio server builds its image from the Containerfile in

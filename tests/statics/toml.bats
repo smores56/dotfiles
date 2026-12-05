@@ -16,7 +16,7 @@ noctalia_config_ok() {
     python3 -c 'import tomllib' >/dev/null 2>&1 || skip "python3 tomllib missing"
     for cfg in "$dotfiles_root"/mise.toml "$dotfiles_root"/mise.*.toml "$dotfiles_root"/mise.*.lock \
             "$dotfiles_root"/global/*.toml "$dotfiles_root"/global/*.lock \
-            "$dotfiles_root"/desktop/.config/aerospace/aerospace.toml \
+            "$dotfiles_root"/work/.config/aerospace/aerospace.toml \
             "$dotfiles_root"/desktop/.config/noctalia/config.toml \
             "$dotfiles_root"/desktop/.config/umbriel/config.toml \
             "$dotfiles_root"/home/.config/maki/*.toml \
