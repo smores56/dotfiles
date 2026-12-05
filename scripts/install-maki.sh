@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Install the latest Maki release into ~/.local/bin. Maki reads its provider
-# keys from ~/.config/maki/.env itself, so it is the only `maki` on PATH. The
-# release's sha256sums.txt must name the asset, and the tarball must match it,
-# or nothing is installed.
+# Install the latest Maki release into ~/.local/bin. Maki reads its TinyFish key
+# from ~/.config/maki/.env and its provider auth from the state directory itself,
+# so it is the only `maki` on PATH. The release's sha256sums.txt must name the
+# asset, and the tarball must match it, or nothing is installed.
 set -euo pipefail
 
 prefix=${HOME:+$HOME/.local}

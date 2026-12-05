@@ -1,6 +1,3 @@
--- Custom providers carry no curated tiers, so tier("weak") resolves to nil.
-local WEAK_MODEL = "neuralwatt/qwen-3.8-27b"
-
 maki.setup({
   always_yolo = true,
   always_thinking = "max",
@@ -10,11 +7,7 @@ maki.setup({
   -- allowed_models also bounds CLI/API model changes and delegation.
   provider = {
     default_model = "neuralwatt/deepseek-v4.1-flash",
-    allowed_models = {
-      "neuralwatt/deepseek-v4.1-flash",
-      WEAK_MODEL,
-      "neuralwatt/kimi-k3.1-pro",
-    },
+    allowed_models = { "neuralwatt/*" },
   },
   plugins = {
     -- The bundled websearch cannot speak TinyFish, which mcp.toml provides.

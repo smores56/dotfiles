@@ -268,10 +268,26 @@ local SYSTEM = "You title coding sessions. Reply with only a URL slug: 2 to 4 "
   .. "newest message only says \"continue\". Reuse the current slug "
   .. "when it already fits. No quotes, punctuation, or explanation."
 
+-- The key `maki auth login neuralwatt` stored, or the env var for a machine
+-- that has not logged in.
+local function neuralwatt_key()
+  local state = maki.uv.os_getenv("XDG_STATE_HOME")
+    or (maki.uv.os_homedir() .. "/.local/state")
+  local stored = maki.fs.read(state .. "/maki/auth/neuralwatt.json")
+  if stored then
+    local creds = maki.json.decode(stored)
+    if type(creds) == "table" and type(creds.api_key) == "string"
+        and creds.api_key ~= "" then
+      return creds.api_key
+    end
+  end
+  return maki.uv.os_getenv("NEURALWATT_API_KEY")
+end
+
 -- The completion text, or nil plus a reason the title could not be had.
 local function name_it(request)
-  local key = maki.uv.os_getenv("NEURALWATT_API_KEY")
-  if not key or key == "" then return nil, "NEURALWATT_API_KEY is unset" end
+  local key = neuralwatt_key()
+  if not key or key == "" then return nil, "no Neuralwatt key" end
   local body = maki.json.encode({
     model = MODEL,
     reasoning_effort = "none",

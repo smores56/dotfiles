@@ -59,6 +59,7 @@ EOF
     fake_matcha=
 
     secrets_env=$home/.config/maki/.env
+    auth_file=$home/.local/state/maki/auth/neuralwatt.json
     token=$home/.config/gh/token
     ssh_key=$home/.ssh/id_smortress
     zellij_token=$home/.config/zellij/web-token
@@ -100,14 +101,24 @@ mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
 
 # --- the first decrypt on a personal machine
 
-@test "decrypt exits 0, writes the provider keys, and the token is mode 600" {
+@test "decrypt writes the TinyFish key, the Neuralwatt auth, and the token, all mode 600" {
     run secrets
     assert_success
-    run grep -qx 'NEURALWATT_API_KEY=nw-test' "$secrets_env"
+    run grep -qx 'TINYFISH_API_KEY=tf-test' "$secrets_env"
     assert_success
     assert_equal "$(mode_of "$secrets_env")" 600
+    # The same shape `maki auth login neuralwatt` writes.
+    assert_equal "$(cat "$auth_file" 2>/dev/null)" '{"api_key":"nw-test"}'
+    assert_equal "$(mode_of "$auth_file" 2>/dev/null)" 600
     assert_equal "$(cat "$token" 2>/dev/null)" ghp_test
     assert_equal "$(mode_of "$token" 2>/dev/null)" 600
+}
+
+@test "the Neuralwatt key is not duplicated into the Maki env" {
+    run secrets
+    assert_success
+    run grep -q NEURALWATT "$secrets_env"
+    assert_failure
 }
 
 @test "the PATs stay out of the Maki cache, the output, and gh" {
@@ -230,6 +241,28 @@ mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
     assert_success
     assert_equal "$(cat "$token" 2>/dev/null)" ghp_test
     assert_equal "$(decrypts)" 2
+}
+
+@test "a deleted Neuralwatt auth is restored without a changed file" {
+    run secrets
+    assert_success
+    rm "$auth_file"
+    before=$(decrypts)
+    run secrets
+    assert_success
+    assert_equal "$(cat "$auth_file" 2>/dev/null)" '{"api_key":"nw-test"}'
+    assert_equal "$(decrypts)" "$((before + 1))"
+}
+
+@test "a loosened Neuralwatt auth is tightened without decrypting" {
+    run secrets
+    assert_success
+    chmod 644 "$auth_file"
+    before=$(decrypts)
+    run secrets
+    assert_success
+    assert_equal "$(mode_of "$auth_file")" 600
+    assert_equal "$(decrypts)" "$before"
 }
 
 # The work token is set by hand (gh auth login or the token file), never from the
@@ -528,6 +561,7 @@ mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
     assert_success
     run decrypts
     assert_output 1
-    run grep -qx 'NEURALWATT_API_KEY=nw-test' "$secrets_env"
+    run grep -qx 'TINYFISH_API_KEY=tf-test' "$secrets_env"
     assert_success
+    assert_equal "$(cat "$auth_file" 2>/dev/null)" '{"api_key":"nw-test"}'
 }

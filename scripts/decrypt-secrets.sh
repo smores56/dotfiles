@@ -1,14 +1,19 @@
 #!/bin/sh
-# Decrypt secrets/dotfiles.json once (one passphrase prompt) into four
-# mode-600 files: the Maki provider keys, a personal machine's GitHub token, the
-# smortress ssh key, and the web terminal's login token. A work machine's token
-# is set by hand and never touched.
+# Decrypt secrets/dotfiles.json once (one passphrase prompt) into the mode-600
+# files their consumers read: Maki's Neuralwatt auth, the TinyFish key, a personal
+# machine's GitHub token, the smortress ssh key, the web terminal's login token,
+# and the matcha password. A work machine's token is set by hand and never
+# touched.
 set -eu
 
 root=$(cd -- "$(dirname -- "$0")/.." && pwd)
 cipher=${DOTFILES_SECRETS:-$root/secrets/dotfiles.json}
 config=${XDG_CONFIG_HOME:-$HOME/.config}
 secrets=$config/maki/.env
+# `maki auth login neuralwatt` stores the key here; writing the same shape lets
+# the bootstrap provision it without an interactive login.
+state_dir=${XDG_STATE_HOME:-$HOME/.local/state}
+neuralwatt_auth=$state_dir/maki/auth/neuralwatt.json
 token=$config/gh/token
 ssh_key=$HOME/.ssh/id_smortress
 # One decrypt at bootstrap rather than one YubiKey touch per attach: the token
@@ -18,7 +23,7 @@ zellij_token=$config/zellij/web-token
 # for the age identity inside the TUI.
 matcha_pass=$config/matcha/passwords.env
 key=$config/sops/keys.age
-state=${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles/secrets.sha256
+state=$state_dir/dotfiles/secrets.sha256
 
 log() { printf 'secrets: %s\n' "$*" >&2; }
 
@@ -73,11 +78,12 @@ token_marker=
 ssh_key_marker=
 zellij_marker=
 matcha_marker=
+auth_marker=
 if [ -n "$state_line" ]; then
     # <cipher sha> <token marker> <ssh key marker> <zellij marker> <matcha
-    # marker>; a missing marker forces a decrypt, so a state from an older
-    # script still settles.
-    read -r have token_marker ssh_key_marker zellij_marker matcha_marker _rest <<EOF
+    # marker> <auth marker>; a missing marker forces a decrypt, so a state from
+    # an older script still settles.
+    read -r have token_marker ssh_key_marker zellij_marker matcha_marker auth_marker _rest <<EOF
 $state_line
 EOF
 fi
@@ -91,6 +97,10 @@ if ! $prune && [ "$want" = "$have" ] && [ -s "$secrets" ]; then
         hand) [ -z "$pat_name" ] && token_ok=yes ;;
         "$pat_name:none") token_ok=yes ;;
         "$pat_name") [ -s "$token" ] && { chmod 600 "$token"; token_ok=yes; } ;;
+    esac
+    auth_ok=no
+    case $auth_marker in
+        yes) [ -s "$neuralwatt_auth" ] && { chmod 600 "$neuralwatt_auth"; auth_ok=yes; } ;;
     esac
     ssh_key_ok=no
     case $ssh_key_marker in
@@ -108,8 +118,8 @@ if ! $prune && [ "$want" = "$have" ] && [ -s "$secrets" ]; then
         none) matcha_ok=yes ;;
         yes) [ -s "$matcha_pass" ] && { chmod 600 "$matcha_pass"; matcha_ok=yes; } ;;
     esac
-    if [ "$token_ok" = yes ] && [ "$ssh_key_ok" = yes ] && [ "$zellij_ok" = yes ] \
-            && [ "$matcha_ok" = yes ]; then
+    if [ "$token_ok" = yes ] && [ "$auth_ok" = yes ] && [ "$ssh_key_ok" = yes ] \
+            && [ "$zellij_ok" = yes ] && [ "$matcha_ok" = yes ]; then
         exit 0
     fi
 fi
@@ -157,7 +167,9 @@ write_private() {  # write_private <path> <line>...: atomic, mode 600
     chmod 600 "$f"
 }
 
-write_private "$secrets" "NEURALWATT_API_KEY=$neuralwatt" "TINYFISH_API_KEY=$tinyfish"
+write_private "$secrets" "TINYFISH_API_KEY=$tinyfish"
+write_private "$neuralwatt_auth" "{\"api_key\":\"$neuralwatt\"}"
+auth_marker=yes
 write_private "$ssh_key" "$ssh_key_value"
 ssh_key_marker=yes
 zellij_marker=none
@@ -208,5 +220,5 @@ else
 fi
 
 mkdir -p "$(dirname "$state")"
-printf '%s %s %s %s %s\n' "$want" "$token_marker" "$ssh_key_marker" "$zellij_marker" "$matcha_marker" >"$state"
-log "wrote $secrets"
+printf '%s %s %s %s %s %s\n' "$want" "$token_marker" "$ssh_key_marker" "$zellij_marker" "$matcha_marker" "$auth_marker" >"$state"
+log "wrote $secrets and the Neuralwatt auth"
