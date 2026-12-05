@@ -26,7 +26,7 @@ setup() {
 line=maki
 for arg in "$@"; do line="$line $arg"; done
 printf '%s\n' "$line" >> "$LOG"
-printf 'cwd=%s worker=%s\n' "$PWD" "${MAKI_WORKER_SESSION:-}" >> "$LOG"
+printf 'cwd=%s\n' "$PWD" >> "$LOG"
 case " $* " in
     *" session list "*) cat "$SESSIONS" ;;
 esac
@@ -108,7 +108,7 @@ PY
     assert_success
     refute_log 'focus-pane-id'
     assert_log 'maki -r D8ji69XbVZJDpber7Mt5G1'
-    assert_log "cwd=$BATS_TEST_TMPDIR/repo worker=D8ji69XbVZJDpber7Mt5G1"
+    assert_log "cwd=$BATS_TEST_TMPDIR/repo"
 }
 
 @test "a stored id resumes in the cwd it was recorded with" {

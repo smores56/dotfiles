@@ -5,9 +5,9 @@
 --
 -- One file per live session at <state>/agents/sessions/<id>.json, written on
 -- every host event that changes what the record says and on a 30s heartbeat.
--- Only a session that was deleted or reset loses its file: a reload or a
--- shutdown keeps the last write, so a crashed process still shows up until the
--- panel's staleness rule drops it.
+-- A session that leaves its pane (load, replaced), finishes, or is deleted or
+-- reset loses its file. A reload or shutdown keeps the last write, so a crashed
+-- process still shows up until the reader's staleness rule drops it.
 
 local M = {}
 
@@ -56,11 +56,14 @@ function M.enabled(env)
     and type(pane) == "string" and pane ~= ""
 end
 
--- The event that ended a session also says whether the session still exists.
--- `load` swapped another session into the tab and `replaced` is an ACP claim,
--- so neither proves the transcript is gone; only delete and reset do.
+-- The record names a session in a pane, not a transcript. `load` swapped
+-- another session into the tab and `replaced` is an ACP claim, so the pane no
+-- longer runs this id; `completed` means the turn loop is gone. A reload or a
+-- shutdown keeps the session in the process, so the record stays until the
+-- next heartbeat.
 function M.removes(reason)
-  return reason == "delete" or reason == "reset"
+  return reason == "delete" or reason == "reset" or reason == "load"
+    or reason == "replaced" or reason == "completed"
 end
 
 -- {id, row} = one entry of maki.session.live(), {cwd, zellij_session, pane,

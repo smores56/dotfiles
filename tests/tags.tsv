@@ -30,10 +30,11 @@ bootstrap-task	mise.toml mise.lock mise.*.toml mise.*.lock global/* desktop/* id
 agents-mcp	home/.local/bin/agents-mcp identity/.config/maki/mcp.toml desktop/.config/systemd/user/agents-mcp.service tests/agents-mcp/* tests/agents-mcp/fake_zellij/* tests/agents-mcp.bats
 install-claude-mcp	scripts/install-claude-mcp.sh tests/install-claude-mcp.bats home/.local/bin/agents-mcp
 maki-todo	home/.config/maki/lua/todo.lua home/.config/maki/lua/todo_state.lua home/.config/maki/init.lua tests/lua/* home/.config/maki/README.md
-agents-runtime	home/.local/bin/agents-orchestrator home/.local/bin/agents-tab home/.local/bin/agents-pane home/.local/bin/agents-session home/.local/bin/agents-mcp scripts/install-claude-mcp.sh desktop/.config/systemd/user/agents-mcp.service desktop/.config/umbriel/config.toml.tera work/.config/aerospace/aerospace.toml.tera scripts/bootstrap-task.sh tests/agents-runtime.bats home/.config/maki/lua/* home/.config/maki/init.lua identity/.config/maki/lua/* work/.config/maki/lua/*
+agents-runtime	home/.local/bin/agents-orchestrator home/.local/bin/agents-tab home/.local/bin/agents-session home/.local/bin/agents-mcp scripts/install-claude-mcp.sh desktop/.config/systemd/user/agents-mcp.service desktop/.config/umbriel/config.toml.tera work/.config/aerospace/aerospace.toml.tera scripts/bootstrap-task.sh tests/agents-runtime.bats home/.config/maki/lua/* home/.config/maki/init.lua identity/.config/maki/lua/* work/.config/maki/lua/*
 agents-run	home/.local/bin/agents-run tests/agents-run.bats
-agents-dispatch	home/.local/bin/agents-dispatch home/.local/bin/agents-pane tests/agents-dispatch.bats
+agents-dispatch	home/.local/bin/agents-dispatch tests/agents-dispatch.bats
 agents-inbox	home/.config/maki/lua/inbox.lua home/.config/maki/init.lua home/.local/bin/agents-worker tests/lua/inbox_spec.lua tests/agents-inbox.bats
-agents-panel	home/.config/maki/lua/panel.lua home/.config/maki/lua/panel_view.lua home/.config/maki/init.lua tests/lua/panel_spec.lua tests/agents-panel.bats
 agents-presence	home/.config/maki/lua/presence.lua home/.config/maki/init.lua tests/lua/presence_spec.lua tests/agents-presence.bats
 agents-session	home/.local/bin/agents-session home/.local/bin/agents-worker tests/agents-session.bats
+zellij-inbox	home/.local/bin/zellij-inbox desktop/.config/umbriel/config.toml.tera work/.config/aerospace/aerospace.toml.tera desktop/KEYBINDS.md tests/zellij-inbox.bats
+agents-collect	home/.local/bin/agents-collect desktop/.config/systemd/user/agents-collect.service scripts/bootstrap-task.sh tests/agents-collect.bats

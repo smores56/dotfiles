@@ -79,6 +79,12 @@ end
 -- and the tree, which is how the spec reads the file back.
 function M.enqueue(opts)
   assert(opts.id and opts.id ~= "", "inbox.enqueue needs an id")
+  local id = tostring(opts.id)
+  -- The id becomes a directory name, so a model-supplied id must not climb out
+  -- of the queue tree.
+  if not id:match("^[%w][%w._-]*$") or id:find("%.%.") then
+    return nil, "bad session id"
+  end
   local op = opts.op or "prompt"
   if not OPS[op] then return nil, "unknown inbox op: " .. tostring(op) end
   local body
@@ -92,7 +98,7 @@ function M.enqueue(opts)
     body = '{"op":"focus"}'
   end
   local io = opts.io or M.io()
-  local dir = M.dir(opts.root or M.root(), opts.id)
+  local dir = M.dir(opts.root or M.root(), id)
   local ok, err = io.mkdir(dir)
   if not ok then return nil, err end
   local path = string.format("%s/%d.json", dir, opts.now or stamp())

@@ -87,16 +87,19 @@ if orchestrator_session and orchestrator_session ~= "" then
     else
       maki.api.register_tool({
         name = "send_message",
-        description = "Queue a message for a worker session. The worker reads it at its next turn; this returns once the message is on disk.",
+        description = "Queue a message for a maki session. It reads the message at its next turn end; this returns once the message is on disk.",
         schema = {
           type = "object",
           properties = {
-            id = { type = "string", description = "The worker session id a dispatch reported." },
+            id = { type = "string", description = "The maki session id the inbox or a dispatch reported." },
             text = { type = "string", description = "What to tell the worker." },
           },
           required = { "id", "text" },
         },
         handler = function(input)
+          if input.id == orchestrator_session then
+            return { is_error = true, llm_output = "refusing to queue for the orchestrator itself" }
+          end
           local path, err = inbox.enqueue({ id = input.id, text = input.text })
           if not path then
             return { is_error = true, llm_output = "could not queue: " .. tostring(err) }
@@ -104,18 +107,6 @@ if orchestrator_session and orchestrator_session ~= "" then
           return "queued for " .. input.id
         end,
       })
-    end
-    -- The panel: a projection of registry, panes, and attention, which also
-    -- collects a run when a worker's tab disappears.
-    local pok, panel_view = pcall(require, "panel_view")
-    if not pok then
-      maki.log.warn("panel: load: " .. tostring(panel_view))
-    else
-      -- ui.buf cannot be created while the config loads.
-      maki.defer_fn(function()
-        local vok, verr = pcall(panel_view.setup, { session = orchestrator_session })
-        if not vok then maki.log.warn("panel: setup: " .. tostring(verr)) end
-      end, 0)
     end
   end
 end

@@ -12,6 +12,7 @@ step has to be safe to repeat: a session that exists is never restarted.
 
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -90,10 +91,9 @@ def main(argv):
         usage(sys.stderr)
         return 2
     session_id, rest = argv[1], argv[2:]
-
-    # init.lua starts the inbox drainer only in a worker, so one maki process
-    # cannot deliver into another's event loop.
-    os.environ["MAKI_WORKER_SESSION"] = session_id
+    if not re.fullmatch(r"[A-Za-z0-9._-]+", session_id) or ".." in session_id:
+        sys.stderr.write("agents-session: invalid session id\n")
+        return 2
 
     record = presence(session_id)
     if record and focus(*record):

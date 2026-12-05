@@ -78,11 +78,11 @@ setup() {
 }
 
 @test "both platforms bind the same action letters" {
-    for pair in T:t A:a B:b O:o E:e W:w V:v F:f L:l Comma:comma; do
+    for pair in T:t I:i B:b O:o E:e W:w V:v F:f L:l Comma:comma; do
         nkey=${pair%%:*}
         akey=${pair##*:}
-        run grep -qF "\"Mod+$nkey\"" "$umbriel" || break
-        run grep -qE "^[[:space:]]*cmd-ctrl-$akey[[:space:]]*=" "$aero" || break
+        run -1 grep -qF "\"Mod+$nkey\"" "$umbriel" || break
+        run -1 grep -qE "^[[:space:]]*cmd-ctrl-$akey[[:space:]]*=" "$aero" || break
     done
     assert_success
 }

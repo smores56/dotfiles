@@ -111,19 +111,9 @@ setup() {
     assert_failure
 }
 
-@test "Zellij's own keybind returns to the orchestrator" {
-    run python3 - "$dotfiles_root/home/.config/zellij/config.kdl.tera" <<'PY'
-import re, sys
-text = open(sys.argv[1]).read()
-block = re.search(r'bind "Ctrl Alt a" \{(.*?)\n        \}', text, re.S)
-assert block, "no Ctrl Alt a bind in the normal keybinds"
-body = block.group(1)
-# Run is exact argv, so the helper resolves through PATH; a foreground run
-# would open a pane instead of returning to the orchestrator's.
-assert 'Run "agents-tab"' in body, body
-assert "background true" in body, body
-PY
-    assert_success
+@test "the retired orchestrator tab bind is gone" {
+    run grep -q 'Ctrl Alt a' "$dotfiles_root/home/.config/zellij/config.kdl.tera"
+    assert_failure
 }
 
 @test "the tab helper parses" {
