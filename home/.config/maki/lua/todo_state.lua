@@ -38,11 +38,29 @@ local function find(state, id)
   return nil, nil
 end
 
+-- Never cut a multi-byte UTF-8 character in half: mlua rejects invalid UTF-8
+-- when the value crosses back into Rust.
+local function safe_sub(text, width)
+  if #text <= width then
+    return text
+  end
+  local cut = width
+  while cut > 0 do
+    local byte = text:byte(cut + 1)
+    if byte and byte >= 0x80 and byte < 0xC0 then
+      cut = cut - 1
+    else
+      break
+    end
+  end
+  return text:sub(1, cut)
+end
+
 local function truncate(text, width)
   if #text <= width then
     return text
   end
-  return text:sub(1, width - 3) .. "..."
+  return safe_sub(text, width - 3) .. "..."
 end
 
 local function valid_ids(state)
@@ -56,12 +74,28 @@ local function valid_ids(state)
   return table.concat(ids, ", ")
 end
 
+local function has_control(text, allow_newlines)
+  for index = 1, #text do
+    local byte = text:byte(index)
+    if byte == 127 then
+      return true
+    end
+    if byte < 32 and not (allow_newlines and (byte == 9 or byte == 10 or byte == 13)) then
+      return true
+    end
+  end
+  return false
+end
+
 local function valid_content(value)
-  return type(value) == "string" and value:match("%S") ~= nil and #value <= M.MAX_CONTENT
+  return type(value) == "string"
+    and value:match("%S") ~= nil
+    and #value <= M.MAX_CONTENT
+    and not has_control(value, false)
 end
 
 local function valid_detail(value)
-  return type(value) == "string" and #value <= M.MAX_DETAIL
+  return type(value) == "string" and #value <= M.MAX_DETAIL and not has_control(value, true)
 end
 
 local function valid_priority(value)
@@ -109,6 +143,147 @@ function M.list_text(state)
     lines[#lines + 1] = string.format("%s [%s] %s", item.id, item.status, item.content)
   end
   return table.concat(lines, "\n")
+end
+
+local MARKERS = { pending = "[ ]", in_progress = "[>]", completed = "[x]", cancelled = "[-]" }
+local STATUS_WORDS = {
+  pending = "pending",
+  in_progress = "in progress",
+  completed = "completed",
+  cancelled = "cancelled",
+}
+
+function M.pointer(state)
+  if #state.items == 0 then
+    return nil
+  end
+  local done, total = M.counts(state)
+  local current = M.current(state)
+  if current then
+    return string.format("%d/%d · %s", done, total, truncate(current.content, 24))
+  end
+  return string.format("%d/%d · done", done, total)
+end
+
+-- Returns { {text, style}, ... }; style is a kind the plugin maps to the theme.
+-- The current step is first so a capped panel can never hide it.
+function M.panel_lines(state, opts)
+  opts = opts or {}
+  local show_details = opts.show_details or false
+  local visible = {}
+  for _, item in ipairs(state.items) do
+    if item.status == "pending" or item.status == "in_progress" then
+      visible[#visible + 1] = item
+    end
+  end
+
+  local current = M.current(state)
+  local ordered = {}
+  if current then
+    ordered[1] = current
+  end
+  for _, item in ipairs(visible) do
+    if not current or item.id ~= current.id then
+      ordered[#ordered + 1] = item
+    end
+  end
+
+  local function detail_lines(item)
+    local lines = {}
+    for detail_line in item.detail:gmatch("[^\n]+") do
+      lines[#lines + 1] = detail_line
+    end
+    if not show_details and #lines > 1 then
+      return { lines[1] .. " ..." }
+    end
+    return lines
+  end
+
+  local lines = {}
+  for _, item in ipairs(ordered) do
+    lines[#lines + 1] = {
+      text = MARKERS[item.status] .. " " .. truncate(item.content, 80),
+      style = item.status == "in_progress" and "current" or "pending",
+    }
+    if (show_details or item.status == "in_progress") and item.detail and item.detail ~= "" then
+      for _, detail_line in ipairs(detail_lines(item)) do
+        lines[#lines + 1] = { text = "    " .. truncate(detail_line, 80), style = "detail" }
+      end
+    end
+  end
+
+  local done, cancelled = 0, 0
+  for _, item in ipairs(state.items) do
+    if item.status == "completed" then
+      done = done + 1
+    elseif item.status == "cancelled" then
+      cancelled = cancelled + 1
+    end
+  end
+  if done > 0 or cancelled > 0 then
+    local parts = {}
+    if done > 0 then
+      parts[#parts + 1] = string.format("%d done", done)
+    end
+    if cancelled > 0 then
+      parts[#parts + 1] = string.format("%d cancelled", cancelled)
+    end
+    lines[#lines + 1] = { text = table.concat(parts, ", "), style = "muted" }
+  end
+  return lines
+end
+
+local function same_order(before, after)
+  if #before.items ~= #after.items then
+    return false
+  end
+  for index = 1, #before.items do
+    if before.items[index].id ~= after.items[index].id then
+      return false
+    end
+  end
+  return true
+end
+
+function M.diff_lines(before, after)
+  local old = {}
+  for _, item in ipairs(before.items) do
+    old[item.id] = item
+  end
+  local lines = {}
+  for _, item in ipairs(after.items) do
+    local previous = old[item.id]
+    if not previous then
+      lines[#lines + 1] = "+ " .. item.id .. " " .. item.content
+    elseif previous.status ~= item.status then
+      lines[#lines + 1] = string.format(
+        "%s %s %s: %s",
+        MARKERS[item.status],
+        item.id,
+        STATUS_WORDS[item.status],
+        item.content
+      )
+    elseif previous.content ~= item.content then
+      lines[#lines + 1] = "~ " .. item.id .. " " .. item.content
+    elseif previous.priority ~= item.priority then
+      lines[#lines + 1] = "~ " .. item.id .. " priority"
+    elseif previous.detail ~= item.detail then
+      lines[#lines + 1] = "~ " .. item.id .. " detail"
+    end
+  end
+  for _, item in ipairs(before.items) do
+    if not find(after, item.id) then
+      lines[#lines + 1] = "- " .. item.id .. " " .. item.content
+    end
+  end
+  if #lines == 0 then
+    if not same_order(before, after) then
+      lines[1] = "~ plan reordered"
+    else
+      lines[1] = "No changes."
+    end
+  end
+  return lines
 end
 
 -- Returns new_state, ack, err. A failed op yields nil, nil, err and the input
@@ -307,6 +482,14 @@ local function json_escape(text)
   return table.concat(out)
 end
 
+local function finite_number(value, default)
+  local number = tonumber(value)
+  if not number or number ~= number or number == math.huge or number == -math.huge then
+    return default
+  end
+  return math.floor(number)
+end
+
 local function encode_item(item)
   local parts = {
     '"id":' .. json_escape(item.id),
@@ -319,8 +502,8 @@ local function encode_item(item)
   if item.detail then
     parts[#parts + 1] = '"detail":' .. json_escape(item.detail)
   end
-  parts[#parts + 1] = '"created_at":' .. tostring(math.floor(item.created_at or 0))
-  parts[#parts + 1] = '"updated_at":' .. tostring(math.floor(item.updated_at or 0))
+  parts[#parts + 1] = '"created_at":' .. tostring(finite_number(item.created_at, 0))
+  parts[#parts + 1] = '"updated_at":' .. tostring(finite_number(item.updated_at, 0))
   return "{" .. table.concat(parts, ",") .. "}"
 end
 
@@ -351,15 +534,15 @@ local function normalize(data)
         local content = type(raw.content) == "string" and raw.content or ""
         if content ~= "" then
           seen[id] = true
-          local detail = type(raw.detail) == "string" and raw.detail:sub(1, M.MAX_DETAIL) or nil
+          local detail = type(raw.detail) == "string" and safe_sub(raw.detail, M.MAX_DETAIL) or nil
           out.items[#out.items + 1] = {
             id = id,
-            content = content:sub(1, M.MAX_CONTENT),
+            content = safe_sub(content, M.MAX_CONTENT),
             status = STATUSES[raw.status] and raw.status or "pending",
             priority = PRIORITIES[raw.priority] and raw.priority or nil,
             detail = detail,
-            created_at = tonumber(raw.created_at) or 0,
-            updated_at = tonumber(raw.updated_at) or 0,
+            created_at = finite_number(raw.created_at, 0),
+            updated_at = finite_number(raw.updated_at, 0),
           }
           local number = tonumber(id:match("^t(%d+)$"))
           if number and number > max_id then
@@ -369,7 +552,11 @@ local function normalize(data)
       end
     end
   end
-  out.next_id = math.max(tonumber(data.next_id) or 1, max_id + 1)
+  local next_id = finite_number(data.next_id, 1)
+  if next_id < 1 or next_id > 1000000000 then
+    next_id = 1
+  end
+  out.next_id = math.max(next_id, max_id + 1)
 
   local saw_current = false
   for _, item in ipairs(out.items) do
