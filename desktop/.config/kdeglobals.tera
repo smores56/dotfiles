@@ -1,0 +1,7 @@
+# Rendered: the Rosé Pine Moon scheme and its icon theme. The flatpak Dolphin
+# reads this through the xdg-config/kdeglobals mount.
+[General]
+ColorScheme=RosePineMoon
+
+[Icons]
+Theme=rose-pine-moon-icons

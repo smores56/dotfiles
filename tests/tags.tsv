@@ -24,6 +24,7 @@ matcha-pass	desktop/.local/bin/matcha-pass desktop/.config/matcha/* tests/matcha
 zellij-remote	identity/.local/bin/zellij-remote
 zellij-terminal	home/.local/bin/zellij-terminal home/.local/bin/agents-attach desktop/.config/umbriel/config.toml work/.config/aerospace/aerospace.toml desktop/.local/share/applications/dev.zellij.Zellij.desktop tests/zellij-terminal.bats
 wallpapers	desktop/.local/bin/wallpapers tests/wallpapers.bats
+desktop-theme	desktop/.config/gtk-4.0/* desktop/.config/gtk-3.0/* desktop/.config/kdeglobals* desktop/.local/share/color-schemes/*
 sdlc	sdlc/*
 bootstrap-task	mise.toml mise.*.toml mise.*.lock global/* desktop/* identity/* work/* scripts/bootstrap-task.sh scripts/install-*.sh home/.local/bin/* home/.config/systemd/user/* home/Library/LaunchAgents/*
 agents-mcp	home/.local/bin/agents-mcp identity/.config/maki/mcp.toml desktop/.config/systemd/user/agents-mcp.service tests/agents-mcp/* tests/agents-mcp/fake_zellij/* tests/agents-mcp.bats
