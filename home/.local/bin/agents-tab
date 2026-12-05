@@ -1,6 +1,10 @@
 #!/bin/sh
 # Focus the orchestrator tab in the machine's host session, creating it when it
 # is absent. One window, one session: the orchestrator is a tab, not a session.
+#
+# Tab actions need a client: a client-less session applies a new tab against an
+# empty layout and closes it again, while `new-pane` still lands. So a session
+# with no client gets an orchestrator pane in its current tab instead.
 set -eu
 
 target=${1:-}
@@ -35,9 +39,41 @@ zellij=${ZELLIJ_BIN:-$(command -v zellij || true)}
     exit 127
 }
 
-if "$zellij" --session "$host_session" action go-to-tab-name agents >/dev/null 2>&1; then
+# `go-to-tab-name` exits 0 for a tab that does not exist, so the tab table is
+# the only way to tell. The name is the last column and may contain spaces.
+tab=$(
+    "$zellij" --session "$host_session" action list-tabs |
+        awk 'NR > 1 { name = $0; sub(/^[^ ]+ +[^ ]+ +/, "", name) }
+            name == "agents" { print $1; exit }'
+)
+if [ -n "$tab" ]; then
+    "$zellij" --session "$host_session" action go-to-tab-by-id "$tab" >/dev/null 2>&1 || true
     exit 0
 fi
 
-exec "$zellij" --session "$host_session" action new-tab --name agents -- \
+# The pane fallback is not idempotent: a second run would stack another
+# orchestrator, maki would refuse the duplicate claim, and the pane it opened
+# would stay behind as an exited command. Focus the live one instead.
+state=${XDG_STATE_HOME:-$HOME/.local/state}/agents-mcp
+id=
+[ ! -r "$state/orchestrator.session" ] || id=$(cat "$state/orchestrator.session")
+if [ -n "$id" ]; then
+    pane=$(
+        "$zellij" --session "$host_session" action list-panes -a 2>/dev/null |
+            awk -v id="$id" 'index($0, id) && $(NF - 4) == "false" {
+                for (i = 1; i <= NF; i++)
+                    if ($i ~ /^terminal_[0-9]+$/) { print $i; exit } }'
+    )
+    if [ -n "$pane" ]; then
+        "$zellij" --session "$host_session" action focus-pane-id "$pane" >/dev/null 2>&1 || true
+        exit 0
+    fi
+fi
+
+clients=$("$zellij" --session "$host_session" action list-clients 2>/dev/null) || clients=
+if printf '%s\n' "$clients" | awk 'NR > 1 && NF { found = 1 } END { exit !found }'; then
+    exec "$zellij" --session "$host_session" action new-tab --name agents -- \
+        "$HOME/.local/bin/agents-orchestrator"
+fi
+exec "$zellij" --session "$host_session" action new-pane -- \
     "$HOME/.local/bin/agents-orchestrator"
