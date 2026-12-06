@@ -1,4 +1,8 @@
 default_shell "fish"
+// Sessions, tabs and panes start in the operator's home instead of the cwd of
+// whatever launched them (Finder, a file manager, an editor, a subdirectory).
+// Tera renders the absolute path from the environment: zellij does not expand ~.
+default_cwd "{{ env.HOME }}"
 // The orchestrator tracks which sessions are live. A resurrected tab would
 // outlive the session that owned it and leave its panes behind.
 session_serialization false

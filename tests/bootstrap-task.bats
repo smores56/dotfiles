@@ -206,6 +206,10 @@ setup_file() {
     assert_failure
     run grep -qx 'default_shell "fish"' "$h/.config/zellij/config.kdl"
     assert_success
+    # default_cwd is the applying machine's home: an absolute path rendered
+    # from env.HOME, because zellij does not expand ~.
+    run grep -qx "default_cwd \"$BATS_FILE_TMPDIR/base-home\"" "$h/.config/zellij/config.kdl"
+    assert_success
     run grep -qx 'git_protocol: https' "$h/.config/gh/config.yml"
     assert_success
     run grep -E 'matched no files|ignoring entry' "$BATS_FILE_TMPDIR/mise.log"
