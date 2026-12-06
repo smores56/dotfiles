@@ -41,11 +41,6 @@ EOF
     session=$'*dev.zellij.Zellij\tsmorespro | Yazi: Documents\t[tile 1420x906+10+44]'
 }
 
-@test "the helper is a valid POSIX script" {
-    run sh -n "$helper"
-    assert_success
-}
-
 @test "the toggle is one desktop-app request" {
     export FAKE_FOCUSED=$session
     run "$helper"

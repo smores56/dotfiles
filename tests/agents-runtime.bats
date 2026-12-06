@@ -99,8 +99,6 @@ setup() {
 }
 
 @test "the orchestrator keeps its stable conversation" {
-    run sh -n "$dotfiles_root/home/.local/bin/agents-orchestrator"
-    assert_success
     run grep -qx 'id=orchestrator' \
         "$dotfiles_root/home/.local/bin/agents-orchestrator"
     assert_success

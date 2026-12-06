@@ -158,8 +158,6 @@ PY
 }
 
 @test "agents-worker is the same launcher under its pinned name" {
-    run sh -n "$worker"
-    assert_success
     stored 3nH4kP2xQ8mZ7wV1cR6yTd "$BATS_TEST_TMPDIR/repo"
     mkdir -p "$BATS_TEST_TMPDIR/repo"
     run "$worker" 3nH4kP2xQ8mZ7wV1cR6yTd

@@ -23,11 +23,6 @@ EOF
     unset ZELLIJ_BIN
 }
 
-@test "the launcher is a valid POSIX script" {
-    run sh -n "$helper"
-    assert_success
-}
-
 @test "an existing session is attached without --create" {
     export FAKE_SESSIONS='box [Created 1m ago]'
     run "$helper" box

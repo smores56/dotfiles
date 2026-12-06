@@ -6,6 +6,39 @@
 # The harness decides what runs, so a change to it changes any result: `all`.
 all	tests/tags.sh tests/tags.tsv tests/tags.bats tests/helpers.bash tests/*-lib.bash .githooks/*
 none	*.md .github/* .gitignore
+# Static-only config and build paths: no suite owns them, so the always-run
+# statics are their whole guard. Each explicit `none` row keeps an edit on the
+# static floor; tags.bats holds this list to its declared allowlist.
+# home/.config/git/config: git config, checked by the statics
+none	home/.config/git/config
+# home/.config/git/ignore: git ignore rules, checked by the statics
+none	home/.config/git/ignore
+# home/.config/git/template/hooks/post-checkout: template hook, checked by the statics
+none	home/.config/git/template/hooks/post-checkout
+# home/.config/helix/config.toml: helix config, parsed by syntax.bats
+none	home/.config/helix/config.toml
+# home/.config/helix/languages.toml: helix languages, parsed by syntax.bats
+none	home/.config/helix/languages.toml
+# home/.config/lazygit/config.yml: lazygit config, checked by the statics
+none	home/.config/lazygit/config.yml
+# home/.config/maki/permissions.toml: maki permissions, parsed by syntax.bats
+none	home/.config/maki/permissions.toml
+# home/.config/maki/plugin.toml: maki plugins, parsed by syntax.bats
+none	home/.config/maki/plugin.toml
+# home/.config/rumdl.toml: rumdl config, parsed by syntax.bats
+none	home/.config/rumdl.toml
+# home/.config/yazi/yazi.toml: yazi config, parsed by syntax.bats
+none	home/.config/yazi/yazi.toml
+# home/.config/zellij/config.kdl.tera: zellij config, checked by the statics
+none	home/.config/zellij/config.kdl.tera
+# scripts/build-cbonsai.sh: build script, syntax-checked by the statics
+none	scripts/build-cbonsai.sh
+# scripts/build-yubikey-touch-detector.sh: build script, syntax-checked by the statics
+none	scripts/build-yubikey-touch-detector.sh
+# scripts/cbonsai-printstdscr.patch: build patch, checked by the statics
+none	scripts/cbonsai-printstdscr.patch
+# scripts/yubikey-touch-detector-nogpg.patch: build patch, checked by the statics
+none	scripts/yubikey-touch-detector-nogpg.patch
 hook-env	tests/hook-env-lib.bash
 check-gate	scripts/check-gate.sh mise.toml tests/check-gate.bats
 tags	tests/tags.bats
@@ -24,7 +57,7 @@ bootstrap-script	scripts/bootstrap.sh
 decrypt-secrets	scripts/decrypt-secrets.sh
 matcha-pass	desktop/.local/bin/matcha-pass desktop/.config/matcha/* tests/matcha-pass.bats
 zellij-remote	identity/.local/bin/zellij-remote
-zellij-terminal	home/.local/bin/zellij-terminal desktop/.config/umbriel/config.toml.tera work/.config/aerospace/aerospace.toml.tera desktop/KEYBINDS.md desktop/.local/share/applications/dev.zellij.Zellij.desktop.tera tests/zellij-terminal.bats
+zellij-terminal	home/.local/bin/zellij-terminal desktop/.local/share/applications/dev.zellij.Zellij.desktop.tera tests/zellij-terminal.bats
 wallpapers	desktop/.local/bin/wallpapers tests/wallpapers.bats
 desktop-theme	desktop/.config/gtk-4.0/* desktop/.config/gtk-3.0/* desktop/.config/kdeglobals* desktop/.config/thunderbird/* desktop/.config/glance/* desktop/.config/containers/systemd/* desktop/.local/share/color-schemes/* desktop/.local/share/kio/servicemenus/* scripts/install-desktop-theme.sh
 sdlc	sdlc/*
@@ -46,7 +79,7 @@ agents-inbox	home/.config/maki/lua/inbox.lua home/.config/maki/init.lua home/.lo
 agents-presence	home/.config/maki/lua/presence.lua home/.config/maki/init.lua tests/lua/presence_spec.lua tests/agents-presence.bats
 maki-sessions	home/.config/maki/lua/sessions.lua home/.config/maki/init.lua tests/lua/sessions_spec.lua tests/maki-sessions.bats
 agents-session	home/.local/bin/agents-session home/.local/bin/agents-worker tests/agents-session.bats
-zellij-inbox	home/.local/bin/zellij-inbox desktop/.config/umbriel/config.toml.tera work/.config/aerospace/aerospace.toml.tera desktop/KEYBINDS.md tests/zellij-inbox.bats
+zellij-inbox	home/.local/bin/zellij-inbox tests/zellij-inbox.bats
 agents-collect	home/.local/bin/agents-collect desktop/.config/systemd/user/agents-collect.service scripts/bootstrap-task.sh tests/agents-collect.bats
 maki-agents-tools	home/.config/maki/lua/agents_tools.lua home/.config/maki/init.lua tests/lua/agents_tools_spec.lua tests/lua/fixtures/agents_read_tools.lua tests/maki-agents-tools.bats tests/agents-mcp/read_tools_fixture.py
 maki-tinyfish	home/.config/maki/lua/tinyfish.lua home/.config/maki/init.lua identity/.config/maki/mcp.toml tests/lua/tinyfish_spec.lua tests/maki-tinyfish.bats

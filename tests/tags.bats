@@ -8,6 +8,28 @@ tags_file=$dotfiles_root/tests/tags.tsv
 tags_sh=$dotfiles_root/tests/tags.sh
 tab=$(printf '\t')
 
+# Static-only paths: config and build files with no suite of their own. Their
+# only guard is the always-run statics, so tests/tags.tsv claims them `none`.
+# Admitting a path here is the deliberate act that keeps `none` from hiding a
+# suite a change needs.
+static_only='
+home/.config/git/config
+home/.config/git/ignore
+home/.config/git/template/hooks/post-checkout
+home/.config/helix/config.toml
+home/.config/helix/languages.toml
+home/.config/lazygit/config.yml
+home/.config/maki/permissions.toml
+home/.config/maki/plugin.toml
+home/.config/rumdl.toml
+home/.config/yazi/yazi.toml
+home/.config/zellij/config.kdl.tera
+scripts/build-cbonsai.sh
+scripts/build-yubikey-touch-detector.sh
+scripts/cbonsai-printstdscr.patch
+scripts/yubikey-touch-detector-nogpg.patch
+'
+
 # Every suite: the top-level .bats files. tests/statics/ always runs and is not
 # tag-selected.
 suites() {
@@ -63,7 +85,7 @@ tag_of() {
     assert_equal "$stale" ""
 }
 
-@test "only documentation paths are claimed by none" {
+@test "only documentation and declared static-only paths are claimed by none" {
     set -f  # the patterns are git pathspecs, not file names to expand
     bad=''
     while IFS=$tab read -r tag patterns || [ -n "$tag" ]; do
@@ -72,7 +94,7 @@ tag_of() {
             for path in $(git -C "$dotfiles_root" ls-files --cached --others --exclude-standard -- "$pattern"); do
                 case $path in
                     *.md | .github/* | .gitignore) ;;
-                    *) bad="$bad $path" ;;
+                    *) printf '%s\n' "$static_only" | grep -qxF -- "$path" || bad="$bad $path" ;;
                 esac
             done
         done
@@ -114,6 +136,18 @@ tests/detect-envs.bats"
 @test "a documentation change selects nothing" {
     run sh "$tags_sh" README.md
     assert_output ""
+}
+
+# `tags.sh --run` always appends the statics glob, so an empty listing is the
+# proof that a static-only edit pays the static floor and nothing else.
+@test "a static-only path selects no suite, so only the statics run" {
+    set -f
+    bad=''
+    for path in $static_only; do
+        selected=$(cd "$dotfiles_root" && sh "$tags_sh" "$path")
+        [ -z "$selected" ] || bad="$bad $path=$selected"
+    done
+    assert_equal "$bad" ""
 }
 
 @test "--changed reads the diff against the base" {
