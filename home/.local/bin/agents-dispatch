@@ -19,9 +19,11 @@ import sys
 import time
 from pathlib import Path
 
+import agents_zellij
+
 ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
-ZELLIJ = os.environ.get("ZELLIJ_BIN") or "zellij"
-STATE = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state") / "agents" / "workers"
+ZELLIJ = agents_zellij.ZELLIJ_BIN
+STATE = agents_zellij.agents_state() / "workers"
 # How long a new pane may take to show up in the pane table.
 SETTLE = 2.0
 POLL = 0.05
@@ -51,46 +53,18 @@ def fail(message):
 
 
 def pane_names(session):
-    result = call([ZELLIJ, "--session", session, "action", "list-panes", "-j", "-a"])
-    try:
-        panes = json.loads(result.stdout or "[]")
-    except ValueError:
-        panes = []
-    return {pane.get("title") for pane in panes}
+    return {pane.get("title") for pane in agents_zellij.cli_panes(session) or []}
 
 
 def active_tab(session):
-    """The id of the tab the client is looking at, or None when nothing reports."""
-    result = call([ZELLIJ, "--session", session, "action", "list-tabs", "-j"])
-    try:
-        tabs = json.loads(result.stdout or "[]")
-    except ValueError:
-        return None
-    for tab in tabs:
-        if tab.get("active") and tab.get("tab_id") is not None:
-            return tab["tab_id"]
-    return None
+    return agents_zellij.active_tab(agents_zellij.cli_tabs(session) or [])
 
 
 def focused_pane(session):
-    """The focused pane of the active tab, or None when nothing reports.
-
-    `is_focused` is per tab, so a pane in another tab can carry it too; only
-    the active tab's answer is the one a restore should return to.
-    """
     tab = active_tab(session)
     if tab is None:
         return None
-    result = call([ZELLIJ, "--session", session, "action", "list-panes", "-j", "-a"])
-    try:
-        panes = json.loads(result.stdout or "[]")
-    except ValueError:
-        return None
-    for pane in panes:
-        if pane.get("tab_id") == tab and pane.get("is_focused") and pane.get("id") is not None:
-            prefix = "plugin_" if pane.get("is_plugin") else "terminal_"
-            return "%s%d" % (prefix, int(pane["id"]))
-    return None
+    return agents_zellij.focused_pane(agents_zellij.cli_panes(session) or [], tab)
 
 
 def restore_focus(session, pane):
@@ -118,16 +92,10 @@ def close_named_pane(session, name):
     """Close the pane titled {name}, for when new-pane's id was unreadable."""
     deadline = time.monotonic() + SETTLE
     while True:
-        result = call([ZELLIJ, "--session", session, "action", "list-panes", "-j", "-a"])
-        try:
-            panes = json.loads(result.stdout or "[]")
-        except ValueError:
-            panes = []
-        for pane in panes:
-            if not pane.get("is_plugin") and pane.get("title") == name \
-                    and pane.get("id") is not None:
-                close_pane(session, "terminal_%d" % int(pane["id"]))
-                return
+        pane = agents_zellij.find_by_title(agents_zellij.cli_panes(session) or [], name)
+        if pane is not None and pane.get("id") is not None:
+            close_pane(session, agents_zellij.pane_id(pane))
+            return
         if time.monotonic() > deadline:
             return
         time.sleep(POLL)
@@ -174,13 +142,9 @@ def open_pane(session, name, cwd, argv):
     pane_id = int(match.group(1))
     deadline = time.monotonic() + SETTLE
     while True:
-        result = call([ZELLIJ, "--session", session, "action", "list-panes", "-j", "-a"])
-        try:
-            panes = json.loads(result.stdout or "[]")
-        except ValueError:
-            panes = []
+        panes = agents_zellij.cli_panes(session) or []
         candidates = [pane for pane in panes
-                      if not pane.get("is_plugin") and pane.get("id") == pane_id]
+                      if agents_zellij.is_live(pane) and pane.get("id") == pane_id]
         if candidates and candidates[0].get("tab_id") is not None:
             clear_pane_name(session, pane)
             restore_focus(session, focus)
@@ -200,14 +164,14 @@ def main():
     parser.add_argument("--gate", help="acceptance command; omit for a read-only investigation")
     parser.add_argument("--slug")
     parser.add_argument("--branch")
-    parser.add_argument("--session", default=os.environ.get("AGENTS_SESSION"))
+    parser.add_argument("--session")
     args = parser.parse_args()
 
     repo = Path(args.repo).resolve()
     if not repo.is_dir():
         return fail("%s is not a directory" % repo)
 
-    session = args.session or os.uname().nodename.split(".")[0]
+    session = agents_zellij.session(args.session)
     slug = args.slug or slugify(args.goal)
     name = unique_name(session, slug)
     orchestrator = os.environ.get("MAKI_ORCHESTRATOR_SESSION")

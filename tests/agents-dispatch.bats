@@ -39,6 +39,7 @@ case " $* " in
     *" list-tabs "*) cat "$TABS" ;;
     *" list-panes "*) cat "$PANES" ;;
     *" new-pane "*)
+        printf 'new-pane-pane-id=%s\n' "${ZELLIJ_PANE_ID:-}" >> "$LOG"
         [ "${FAKE_PANE_FAIL:-}" = "" ] || exit 1
         # The created pane is 9 on the active tab; the poll reads it back.
         if [ "${FAKE_NO_PANE:-}" = "" ]; then
@@ -127,6 +128,13 @@ PY
     assert_success
     refute_log 'git -C'
     refute_log 'agents-run start'
+}
+
+@test "new-pane inherits the caller's pane id" {
+    run env PATH="$fake:$PATH" ZELLIJ_PANE_ID=terminal_42 "$dispatch" --repo "$repo" \
+        --goal "check why the build is slow" --accept "a short answer"
+    assert_success
+    assert_log "new-pane-pane-id=terminal_42"
 }
 
 @test "the brief asks for progress reports when an orchestrator session is set" {
