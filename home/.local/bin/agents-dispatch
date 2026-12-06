@@ -103,6 +103,17 @@ def close_pane(session, pane):
         call([ZELLIJ, "--session", session, "action", "close-pane", "--pane-id", pane])
 
 
+def clear_pane_name(session, pane):
+    """Drop the spawn --name so zellij reports the pane's OSC title.
+
+    The dispatcher keeps --name for the first label and the close fallback, but
+    a custom pane name outranks the OSC title, which would hide the title maki
+    writes. An empty name clears it.
+    """
+    if pane is not None:
+        call([ZELLIJ, "--session", session, "action", "rename-pane", "-p", pane, ""])
+
+
 def close_named_pane(session, name):
     """Close the pane titled {name}, for when new-pane's id was unreadable."""
     deadline = time.monotonic() + SETTLE
@@ -171,6 +182,7 @@ def open_pane(session, name, cwd, argv):
         candidates = [pane for pane in panes
                       if not pane.get("is_plugin") and pane.get("id") == pane_id]
         if candidates and candidates[0].get("tab_id") is not None:
+            clear_pane_name(session, pane)
             restore_focus(session, focus)
             return int(candidates[0]["tab_id"]), pane, None
         if time.monotonic() > deadline:

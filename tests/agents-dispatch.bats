@@ -119,6 +119,9 @@ PY
     assert_log "zellij --session $(hostname -s) action new-pane --stacked --near-current-pane --name check-why-the-build --cwd $repo -- agents-worker $id"
     assert_log "action focus-pane-id terminal_5"
     refute_log "action focus-pane-id terminal_6"
+    assert_log "action rename-pane -p terminal_9"
+    run sh -c 'grep -qE "action rename-pane -p terminal_9 $" "$LOG"'
+    assert_success
     run python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["run"] is None and d["task"] is None and d["tab"] == 1 and d["name"] == "check-why-the-build" and d["pane"] == "terminal_9"' \
         "$XDG_STATE_HOME/agents/workers/$id.json"
     assert_success
@@ -195,6 +198,7 @@ PY
         --goal "fix the flaky test" --accept "the suite passes" --gate "mise run check"
     assert_failure 2
     assert_log "action close-pane --pane-id terminal_9"
+    refute_log "action rename-pane"
     assert_log "action focus-pane-id terminal_5"
     assert_log "git -C $repo worktree remove --force $repo/.worktrees/fix-the-flaky-test"
     assert_log "git -C $repo branch -D smores/fix-the-flaky-test"
@@ -207,6 +211,7 @@ PY
         --goal "fix the flaky test" --accept "the suite passes" --gate "mise run check"
     assert_failure 2
     assert_log "action close-pane --pane-id terminal_9"
+    refute_log "action rename-pane"
     assert_log "git -C $repo worktree remove --force $repo/.worktrees/fix-the-flaky-test"
     run bash -c 'ls "$1"/agents/workers/*.json' _ "$XDG_STATE_HOME"
     assert_failure

@@ -60,78 +60,106 @@ else
   if not ok then maki.log.warn("tinyfish: setup: " .. tostring(err)) end
 end
 
--- The orchestrator session's housekeeping: the sushi tab title.
--- agents-orchestrator exports its id, so every other maki keeps none.
-local orchestrator_session = maki.uv.os_getenv("MAKI_ORCHESTRATOR_SESSION")
-if not orchestrator_session then
-  -- A process that started before agents-orchestrator exported that still knows
-  -- itself by the pane id the script recorded, which is what /reload hits.
-  local pane = maki.uv.os_getenv("ZELLIJ_PANE_ID")
-  local state = maki.uv.os_getenv("XDG_STATE_HOME")
-    or (maki.uv.os_homedir() .. "/.local/state")
-  local recorded = pane and maki.fs.read(state .. "/agents-mcp/orchestrator.pane")
-  if recorded and recorded:gsub("%s+$", "") == pane then
-    local saved = maki.fs.read(state .. "/agents-mcp/orchestrator.session")
-    -- maki.session.current() is nil while the config loads, so the id the
-    -- launcher wrote is the only one available this early.
-    orchestrator_session = saved and saved:gsub("%s+$", "") or nil
-  end
+-- The orchestrator session's housekeeping: the sushi tab title and the worker
+-- watch. Only the process whose pane agents-orchestrator recorded may run it:
+-- agents-dispatch exports MAKI_ORCHESTRATOR_SESSION to workers too, so the env
+-- var alone would let every worker rename the shared tab and speak as the
+-- orchestrator. A missing pane file or an unknown pane id is a no-op.
+local state = maki.uv.os_getenv("XDG_STATE_HOME")
+  or (maki.uv.os_homedir() .. "/.local/state")
+local gok, orchestrator = pcall(require, "orchestrator")
+if not gok then
+  maki.log.warn("orchestrator: load: " .. tostring(orchestrator))
 end
-if orchestrator_session and orchestrator_session ~= "" then
+local orchestrator_session
+if gok then
+  -- maki.session.current() is nil while the config loads, so the pane the
+  -- launcher recorded is the only identity available this early.
+  orchestrator_session = orchestrator.identity({
+    env = {
+      ZELLIJ_PANE_ID = maki.uv.os_getenv("ZELLIJ_PANE_ID"),
+      MAKI_ORCHESTRATOR_SESSION = maki.uv.os_getenv("MAKI_ORCHESTRATOR_SESSION"),
+    },
+    read = function(path) return maki.fs.read(path) end,
+    state = state,
+  })
+end
+if orchestrator_session then
   -- Wrapped so a broken module warns instead of silently leaving the tab
   -- unwatched; this failure mode already cost one afternoon.
-  local ok, orchestrator = pcall(require, "orchestrator")
-  if not ok then
-    maki.log.warn("orchestrator: load: " .. tostring(orchestrator))
+  local sok, serr = pcall(orchestrator.setup, { session = orchestrator_session })
+  if not sok then
+    maki.log.warn("orchestrator: setup: " .. tostring(serr))
+  end
+  -- Turning a worker's Done, Failed, or NeedsYou into the orchestrator's next
+  -- turn; this replaces the bash poll that only a tool result could wake.
+  local wok, watch = pcall(require, "worker_watch")
+  if not wok then
+    maki.log.warn("worker_watch: load: " .. tostring(watch))
   else
-    local sok, serr = pcall(orchestrator.setup, { session = orchestrator_session })
-    if not sok then
-      maki.log.warn("orchestrator: setup: " .. tostring(serr))
+    local wok2, werr = pcall(watch.setup, {
+      session = orchestrator_session,
+      state = state,
+    })
+    if not wok2 then
+      maki.log.warn("worker_watch: setup: " .. tostring(werr))
     end
-    -- Account status is read-only and belongs to the orchestrator alone: the
-    -- same gate as the rest of this block keeps every worker from seeing it.
+  end
+  -- Account status is read-only and belongs to the orchestrator alone: the
+  -- same gate as the rest of this block keeps every worker from seeing it.
+  maki.api.register_tool({
+    name = "neuralwatt_status",
+    description = "Report the Neuralwatt account's quota, rate-limit state and service health. Read-only; the API key is never returned.",
+    schema = { type = "object", properties = {} },
+    permission = "net",
+    handler = function()
+      local out, err = orchestrator.status()
+      if not out then return { is_error = true, llm_output = err } end
+      return out
+    end,
+  })
+  -- Steering a live worker: the message lands on disk and the worker's own
+  -- plugin delivers it, because prompt cannot cross processes.
+  local iok, inbox = pcall(require, "inbox")
+  if not iok then
+    maki.log.warn("inbox: load: " .. tostring(inbox))
+  else
     maki.api.register_tool({
-      name = "neuralwatt_status",
-      description = "Report the Neuralwatt account's quota, rate-limit state and service health. Read-only; the API key is never returned.",
-      schema = { type = "object", properties = {} },
-      permission = "net",
-      handler = function()
-        local out, err = orchestrator.status()
-        if not out then return { is_error = true, llm_output = err } end
-        return out
+      name = "send_message",
+      description = "Queue a message for a maki session. It reads the message at its next turn end; this returns once the message is on disk.",
+      schema = {
+        type = "object",
+        properties = {
+          id = { type = "string", description = "The maki session id the inbox or a dispatch reported." },
+          text = { type = "string", description = "What to tell the worker." },
+        },
+        required = { "id", "text" },
+      },
+      handler = function(input)
+        -- A worker must be able to report to the orchestrator, so only a
+        -- session addressing itself is pointless: its own inbox is its loop.
+        if input.id == maki.session.current() then
+          return { is_error = true, llm_output = "refusing to queue for the current session itself" }
+        end
+        local path, err = inbox.enqueue({ id = input.id, text = input.text })
+        if not path then
+          return { is_error = true, llm_output = "could not queue: " .. tostring(err) }
+        end
+        return "queued for " .. input.id
       end,
     })
-    -- Steering a live worker: the message lands on disk and the worker's own
-    -- plugin delivers it, because prompt cannot cross processes.
-    local iok, inbox = pcall(require, "inbox")
-    if not iok then
-      maki.log.warn("inbox: load: " .. tostring(inbox))
-    else
-      maki.api.register_tool({
-        name = "send_message",
-        description = "Queue a message for a maki session. It reads the message at its next turn end; this returns once the message is on disk.",
-        schema = {
-          type = "object",
-          properties = {
-            id = { type = "string", description = "The maki session id the inbox or a dispatch reported." },
-            text = { type = "string", description = "What to tell the worker." },
-          },
-          required = { "id", "text" },
-        },
-        handler = function(input)
-          -- A worker must be able to report to the orchestrator, so only a
-          -- session addressing itself is pointless: its own inbox is its loop.
-          if input.id == maki.session.current() then
-            return { is_error = true, llm_output = "refusing to queue for the current session itself" }
-          end
-          local path, err = inbox.enqueue({ id = input.id, text = input.text })
-          if not path then
-            return { is_error = true, llm_output = "could not queue: " .. tostring(err) }
-          end
-          return "queued for " .. input.id
-        end,
-      })
-    end
+  end
+else
+  -- Every other maki keeps the auto-titler: it names the session from its
+  -- transcript and sets "🍣 <slug>" as the window title, which the pane's OSC
+  -- title follows now that agents-dispatch clears the spawn name. The
+  -- orchestrator pane registers none of it.
+  local tok, title = pcall(require, "session_title")
+  if not tok then
+    maki.log.warn("session_title: load: " .. tostring(title))
+  else
+    local tok2, terr = pcall(title.setup, {})
+    if not tok2 then maki.log.warn("session_title: setup: " .. tostring(terr)) end
   end
 end
 

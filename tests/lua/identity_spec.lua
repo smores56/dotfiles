@@ -1,0 +1,157 @@
+-- The orchestrator block is identity-gated: agents-dispatch exports
+-- MAKI_ORCHESTRATOR_SESSION to workers too, so only the pane the launcher
+-- recorded may run the block. init.lua is executed with a stubbed host, so the
+-- assertion is about the whole block, not the helper alone.
+local script = (arg and arg[0]) or ""
+local dir = script:match("^(.*)[/\\][^/\\]+$") or "."
+local root = dir .. "/../.."
+package.path = root .. "/home/.config/maki/lua/?.lua;" .. package.path
+
+local passed, failed = 0, 0
+local function test(name, fn)
+    local ok, err = pcall(fn)
+    if ok then
+        passed = passed + 1
+    else
+        failed = failed + 1
+        io.stderr:write("not ok: " .. name .. ": " .. tostring(err) .. "\n")
+    end
+end
+local function eq(got, want)
+    if got ~= want then
+        error(string.format("expected %q, got %q", tostring(want), tostring(got)), 2)
+    end
+end
+
+local real_orchestrator = require("orchestrator")
+
+-- Run init.lua with the given process env and state files, and report which
+-- process-level pieces it started.
+local function run_init(envvars, files)
+    local calls = { setup = {}, watch = {}, titlers = {}, tools = {}, window_titles = {}, session_titles = {} }
+    local env = setmetatable({}, { __index = _G })
+    env.require = function(name)
+        if name == "orchestrator" then
+            return {
+                identity = real_orchestrator.identity,
+                setup = function(opts) calls.setup[#calls.setup + 1] = opts end,
+            }
+        elseif name == "inbox" then
+            return { enqueue = function() return "/x" end }
+        elseif name == "worker_watch" then
+            return { setup = function(opts) calls.watch[#calls.watch + 1] = opts end }
+        elseif name == "session_title" then
+            return { setup = function(opts) calls.titlers[#calls.titlers + 1] = opts end }
+        elseif name == "todo" then
+            return {}
+        elseif name == "auto_compact" then
+            return { setup = function() end }
+        elseif name == "model_choice" then
+            return nil
+        end
+        return _G.require(name)
+    end
+    env.maki = {
+        setup = function() end,
+        keymap = { set = function() end },
+        api = {
+            set_slot = function() end,
+            register_tool = function(spec) calls.tools[#calls.tools + 1] = spec.name end,
+        },
+        defer_fn = function() end,
+        fs = { read = function(path) return files[path] end },
+        session = {
+            set_title = function(opts) calls.session_titles[#calls.session_titles + 1] = opts end,
+        },
+        ui = {
+            set_window_title = function(title) calls.window_titles[#calls.window_titles + 1] = title end,
+        },
+        log = { warn = function() end },
+        uv = {
+            os_getenv = function(name) return envvars[name] end,
+            os_homedir = function() return "/home/s" end,
+        },
+    }
+    local chunk = assert(loadfile(root .. "/home/.config/maki/init.lua", "t", env))
+    chunk()
+    return calls
+end
+
+local orchestrator_id = "D8ji69XbVZJDpber7Mt5G1"
+
+test("a worker keeps maki's auto title and runs no orchestrator block", function()
+    local calls = run_init({
+        ZELLIJ_PANE_ID = "84",
+        MAKI_ORCHESTRATOR_SESSION = orchestrator_id,
+        XDG_STATE_HOME = "/state",
+    }, {
+        ["/state/agents-mcp/orchestrator.pane"] = "45\n",
+        ["/state/agents-mcp/orchestrator.session"] = orchestrator_id .. "\n",
+    })
+    eq(#calls.setup, 0)
+    eq(#calls.watch, 0)
+    eq(#calls.tools, 0)
+    -- A worker keeps the auto-titler; the static orchestrator name never
+    -- reaches it.
+    eq(#calls.titlers, 1)
+    eq(#calls.window_titles, 0)
+    eq(#calls.session_titles, 0)
+end)
+
+test("the recorded pane runs the block, the watcher, and send_message", function()
+    local calls = run_init({
+        ZELLIJ_PANE_ID = "45",
+        MAKI_ORCHESTRATOR_SESSION = orchestrator_id,
+        XDG_STATE_HOME = "/state",
+    }, {
+        ["/state/agents-mcp/orchestrator.pane"] = "45\n",
+        ["/state/agents-mcp/orchestrator.session"] = orchestrator_id .. "\n",
+    })
+    eq(#calls.setup, 1)
+    eq(calls.setup[1].session, orchestrator_id)
+    eq(#calls.watch, 1)
+    eq(calls.watch[1].session, orchestrator_id)
+    eq(#calls.tools, 2)
+    eq(calls.tools[1], "neuralwatt_status")
+    eq(calls.tools[2], "send_message")
+    -- The orchestrator registers none of the auto-titler.
+    eq(#calls.titlers, 0)
+end)
+
+test("a missing pane file is a no-op even when the env is set", function()
+    local calls = run_init({
+        ZELLIJ_PANE_ID = "45",
+        MAKI_ORCHESTRATOR_SESSION = orchestrator_id,
+        XDG_STATE_HOME = "/state",
+    }, {})
+    eq(#calls.setup, 0)
+    eq(#calls.tools, 0)
+end)
+
+test("no pane id is a no-op even when the env and pane file exist", function()
+    local calls = run_init({
+        MAKI_ORCHESTRATOR_SESSION = orchestrator_id,
+        XDG_STATE_HOME = "/state",
+    }, {
+        ["/state/agents-mcp/orchestrator.pane"] = "45\n",
+    })
+    eq(#calls.setup, 0)
+end)
+
+test("a matching pane takes the id from the session file when the env is absent", function()
+    local calls = run_init({
+        ZELLIJ_PANE_ID = "45",
+        XDG_STATE_HOME = "/state",
+    }, {
+        ["/state/agents-mcp/orchestrator.pane"] = "45\n",
+        ["/state/agents-mcp/orchestrator.session"] = "FROM-FILE\n",
+    })
+    eq(#calls.setup, 1)
+    eq(calls.setup[1].session, "FROM-FILE")
+    eq(#calls.watch, 1)
+    eq(calls.watch[1].session, "FROM-FILE")
+    eq(#calls.titlers, 0)
+end)
+
+print(string.format("%d passed, %d failed", passed, failed))
+os.exit(failed == 0 and 0 or 1)

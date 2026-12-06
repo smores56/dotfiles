@@ -1,7 +1,6 @@
--- The orchestrator's title path, driven through the autocmds it installs: the
--- agent tab is pinned once to a fixed name, while the completion names the
--- session and terminal window from the transcript rather than from the first
--- prompt's prefix. A stubbed maki host keeps the spec offline.
+-- The orchestrator keeps one static name. Unlike the auto-titler it replaced,
+-- it never calls the completion or registers TurnStart/TurnEnd handlers; only
+-- the agent tab pin remains. A stubbed maki host keeps the spec offline.
 local script = (arg and arg[0]) or ""
 local dir = script:match("^(.*)[/\\][^/\\]+$") or "."
 package.path = dir .. "/../../home/.config/maki/lua/?.lua;" .. package.path
@@ -32,9 +31,6 @@ end
 
 local host = {}
 
--- A maki host shaped like the one the plugin runs against. Everything the
--- orchestrator touches is observed: the zellij argv, the completion request,
--- the two titles, and the autocmds setup installs.
 local function reset()
     host.autocmds = {}
     host.window_title = nil
@@ -42,6 +38,9 @@ local function reset()
     host.session_title_id = nil
     host.zellij = {}
     host.bodies = {}
+    host.messages_read = 0
+    host.session_reads = 0
+    host.net_calls = 0
     host.encoded = {}
     host.requests = {}
     host.responses = {}
@@ -52,7 +51,7 @@ local function reset()
     host.stored_key = SECRET
     host.reply = "maki-agent-tab-title"
     host.net_error = nil
-    host.pane = "80"
+    host.pane = "45"
 
     maki = {
         api = {
@@ -105,7 +104,7 @@ local function reset()
             end,
             decode = function(raw)
                 if raw == "AUTH" then return { api_key = SECRET } end
-                if raw == "PANES" then return { { id = 80, tab_id = 3 } } end
+                if raw == "PANES" then return { { id = 45, tab_id = 3 } } end
                 if raw == "REPLY" then
                     return { choices = { { message = { content = host.reply } } } }
                 end
@@ -151,6 +150,7 @@ local function reset()
         },
         net = {
             request = function(url, opts)
+                host.net_calls = host.net_calls + 1
                 host.requests[#host.requests + 1] = { url = url, headers = opts and opts.headers }
                 if host.net_error then return nil, host.net_error end
                 local canned = host.responses[url]
@@ -162,8 +162,14 @@ local function reset()
             end,
         },
         session = {
-            read = function() return { id = "S", cwd = host.cwd, title = host.stored_title } end,
-            messages = function() return host.messages end,
+            read = function()
+                host.session_reads = host.session_reads + 1
+                return { id = "D8", title = "old title" }
+            end,
+            messages = function()
+                host.messages_read = host.messages_read + 1
+                return nil
+            end,
             set_title = function(opts)
                 host.session_title = opts.title
                 host.session_title_id = opts.id
@@ -176,121 +182,73 @@ local function reset()
         log = {
             warn = function(msg) host.warnings[#host.warnings + 1] = msg end,
         },
-        text = {
-            to_utf8 = function(s) return s end,
-        },
+        text = { to_utf8 = function(s) return s end },
     }
 
-    -- The module keeps one session's state in locals, so a fresh require is
-    -- what isolates one test from the next.
     package.loaded["orchestrator"] = nil
     return require("orchestrator")
 end
 
-local function turn_start(text)
-    host.autocmds.TurnStart({ data = { session_id = "S", text = text } })
-end
-local function turn_end()
-    host.autocmds.TurnEnd({ data = { session_id = "S", reason = "finished" } })
-end
-local function focus()
-    host.autocmds.SessionFocusChanged({ data = { session_id = "S" } })
-end
-local function user_message(text)
-    return { id = "m1", role = "user", kind = "turn", content = { { type = "text", text = text } } }
-end
 local function zellij_calls()
     local out = {}
     for _, cmd in ipairs(host.zellij) do out[#out + 1] = table.concat(cmd, " ") end
     return table.concat(out, "\n")
 end
 
-local brief = "Goal: Build #1420 (Auto-title and static agent tab in the Lua plugin, " ..
-    "not the maki core). Everything is in home/.config/maki/lua/orchestrator.lua: " ..
-    "it derives a session title today by slugifying the maki session title."
-local prose = "Could you please take a look at why the flaky exporter test fails " ..
-    "on the second run and then make it stop depending on wall-clock time?"
-
-test("the agent tab is pinned once to a fixed name", function()
+test("the tab is pinned once and the session keeps one static name", function()
     local orchestrator = reset()
-    orchestrator.setup({ session = "S" })
+    orchestrator.setup({ session = "D8" })
+
     eq(zellij_calls(),
         "zellij --session smorespro action list-panes -j\n" ..
         "zellij --session smorespro action rename-tab -t 3 agents")
-
-    -- Neither the first turn nor a focus change renames the tab from the
-    -- session's title: the pinned name is the whole behavior.
-    host.messages = { user_message(brief) }
-    turn_start(brief)
-    turn_end()
-    focus()
-    eq(zellij_calls(),
-        "zellij --session smorespro action list-panes -j\n" ..
-        "zellij --session smorespro action rename-tab -t 3 agents")
+    eq(host.window_title, "🪄 orchestrator")
+    eq(host.session_title, "🪄 orchestrator")
+    eq(host.session_title_id, "D8")
 end)
 
-test("the first completion never offers the prompt prefix as the current slug", function()
+test("no completion, transcript read, or autocmd is ever installed", function()
     local orchestrator = reset()
-    orchestrator.setup({ session = "S" })
-    host.messages = { user_message(brief) }
-    turn_start(brief)
+    orchestrator.setup({ session = "D8" })
 
-    eq(#host.bodies, 1)
-    local request = host.bodies[1].messages[2].content
-    eq(request:find("Current slug", 1, true), nil)
-    truthy(request:find(brief, 1, true), "the transcript reaches the model")
-    eq(host.window_title, "🍣: maki-agent-tab-title")
-    eq(host.session_title, "maki-agent-tab-title")
-    eq(host.session_title_id, "S")
+    eq(host.net_calls, 0)
+    eq(host.messages_read, 0)
+    eq(host.session_reads, 0)
+    eq(#host.bodies, 0)
+    eq(host.autocmds.TurnStart, nil)
+    eq(host.autocmds.TurnEnd, nil)
+    eq(host.autocmds.SessionFocusChanged, nil)
 end)
 
-test("a brief and a prose first prompt are both named by the completion", function()
-    for _, prompt in ipairs({ brief, prose }) do
-        local orchestrator = reset()
-        orchestrator.setup({ session = "S" })
-        host.messages = { user_message(prompt) }
-        turn_start(prompt)
-        eq(host.session_title, "maki-agent-tab-title")
-        eq(host.window_title, "🍣: maki-agent-tab-title")
+test("a reload re-pins the same static name without regenerating it", function()
+    local orchestrator = reset()
+    orchestrator.setup({ session = "D8" })
+    local first = zellij_calls()
+    orchestrator.setup({ session = "D8" })
+
+    eq(host.window_title, "🪄 orchestrator")
+    eq(host.session_title, "🪄 orchestrator")
+    eq(zellij_calls(),
+        first .. "\nzellij --session smorespro action rename-tab -t 3 agents")
+    eq(host.net_calls, 0)
+end)
+
+test("the orchestrator never renames its pane", function()
+    local orchestrator = reset()
+    orchestrator.setup({ session = "D8" })
+    for _, cmd in ipairs(host.zellij) do
+        if cmd[5] == "rename-pane" then
+            error("the orchestrator pane must keep its OSC title")
+        end
     end
 end)
 
-test("a bare nudge is still named from the transcript", function()
+test("the account status stays available without a key", function()
     local orchestrator = reset()
-    orchestrator.setup({ session = "S" })
-    host.messages = { user_message(brief) }
-    turn_start("continue")
-    eq(host.session_title, "maki-agent-tab-title")
-end)
-
-test("a failed completion leaves the checkout name, never the prompt prefix", function()
-    local orchestrator = reset()
-    orchestrator.setup({ session = "S" })
-    host.net_error = "offline"
-    host.messages = { user_message(brief) }
-    turn_start(brief)
-    eq(host.window_title, "🍣: dotfiles")
-    eq(host.session_title, nil)
-    eq(#host.warnings, 1)
-    truthy(host.warnings[1]:find("offline", 1, true), "the failure is logged")
-end)
-
-test("a reloaded session keeps its stored slug in the window title", function()
-    local orchestrator = reset()
-    host.stored_title = "maki-agent-tab-title"
-    orchestrator.setup({ session = "S" })
-    eq(host.window_title, "🍣: maki-agent-tab-title")
-end)
-
-test("later completions reuse the generated slug", function()
-    local orchestrator = reset()
-    orchestrator.setup({ session = "S" })
-    host.messages = { user_message(brief) }
-    turn_start(brief)
-    turn_end()
-    eq(#host.bodies, 2)
-    truthy(host.bodies[2].messages[2].content:find(
-        "Current slug: maki-agent-tab-title", 1, true), "the good slug is offered back")
+    host.stored_key = nil
+    local out, err = orchestrator.status()
+    eq(out, nil)
+    truthy(err:find("no Neuralwatt key", 1, true), err)
 end)
 
 local function canned_status()

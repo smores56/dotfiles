@@ -11,6 +11,7 @@ package.path = dir .. "/../../home/.config/maki/lua/?.lua;" .. package.path
 
 local ORCHESTRATOR = "orch1"
 local CURRENT = "worker1"
+local PANE = "45"
 
 local registered = {}
 local writes = {}
@@ -68,6 +69,7 @@ maki = {
   uv = {
     os_getenv = function(name)
       if name == "MAKI_ORCHESTRATOR_SESSION" then return ORCHESTRATOR end
+      if name == "ZELLIJ_PANE_ID" then return PANE end
       if name == "XDG_STATE_HOME" then return root end
       return nil
     end,
@@ -79,7 +81,10 @@ maki = {
       return true, nil
     end,
     joinpath = function(a, b) return a .. "/" .. b end,
-    read = function() return nil, "not found" end,
+    read = function(path)
+      if path == root .. "/agents-mcp/orchestrator.pane" then return PANE .. "\n" end
+      return nil, "not found"
+    end,
     metadata = function() return nil, nil end,
     rename = function(from, to)
       os.remove(to)

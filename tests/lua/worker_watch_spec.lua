@@ -1,0 +1,207 @@
+-- The worker watch is pure: records join panes by pane id, a status transition
+-- decides the notification, and the next state is what a reload reads back.
+package.path = (os.getenv("DOTFILES_ROOT") or ".") .. "/home/.config/maki/lua/?.lua;"
+    .. package.path
+local watch = require("worker_watch")
+
+local passed, failed = 0, 0
+local function test(name, fn)
+    local ok, err = pcall(fn)
+    if ok then
+        passed = passed + 1
+    else
+        failed = failed + 1
+        io.stderr:write("not ok: " .. name .. ": " .. tostring(err) .. "\n")
+    end
+end
+local function eq(got, want)
+    if got ~= want then
+        error(string.format("expected %q, got %q", tostring(want), tostring(got)), 2)
+    end
+end
+local function truthy(got, what)
+    if not got then error("expected " .. (what or "a truthy value"), 2) end
+end
+
+local function pane(id, status, text)
+    return {
+        id = id,
+        is_plugin = false,
+        attention = { status = status, text = text or "" },
+    }
+end
+
+test("session records join panes by their terminal id", function()
+    local workers = watch.workers({
+        { id = "a", title = "worker a", pane = "terminal_80", updated_at = 2 },
+        { id = "b", title = "worker b", pane = "81", updated_at = 1 },
+        { id = "c", title = "no pane" },
+    }, { pane = "45", session = "D8" })
+    eq(workers["80"].name, "worker a")
+    eq(workers["81"].name, "worker b")
+    eq(workers["c"], nil)
+end)
+
+test("the newest record wins when two sessions claim one pane", function()
+    local workers = watch.workers({
+        { id = "old", title = "old", pane = "terminal_80", updated_at = 1 },
+        { id = "new", title = "new", pane = "80", updated_at = 2 },
+    }, { pane = "45", session = "D8" })
+    eq(workers["80"].id, "new")
+end)
+
+test("the orchestrator's own pane and session are never watched", function()
+    local workers = watch.workers({
+        { id = "D8", title = "orchestrator", pane = "terminal_45" },
+        { id = "D8", title = "orchestrator", pane = "80" },
+        { id = "w", title = "worker", pane = "81" },
+    }, { pane = "45", session = "D8" })
+    eq(workers["45"], nil)
+    eq(workers["80"], nil)
+    truthy(workers["81"], "the worker pane")
+end)
+
+test("a tick never notifies for the orchestrator's own pane", function()
+    local workers = watch.workers({
+        { id = "D8", title = "orchestrator", pane = "38" },
+    }, { pane = "38", session = "D8" })
+    local sent = {}
+    local n = watch.tick({
+        prev = { D8 = "Working" },
+        workers = workers,
+        panes = { pane(38, "NeedsYou", "permission: bash") },
+        notify = function(note) sent[#sent + 1] = note; return true end,
+    })
+    eq(n, 0)
+    eq(#sent, 0)
+end)
+
+test("a pane that vanished before the status read is a close, not Done", function()
+    local workers = watch.workers({
+        { id = "w", title = "closed worker", pane = "88" },
+    }, { pane = "38", session = "D8" })
+    local sent = {}
+    local n, prev = watch.tick({
+        prev = { w = "Working" },
+        workers = workers,
+        panes = {},
+        notify = function(note) sent[#sent + 1] = note; return true end,
+    })
+    eq(n, 0)
+    eq(#sent, 0)
+    eq(prev["w"], nil)
+end)
+
+test("only non-plugin panes owned by a session become observations", function()
+    local workers = { ["80"] = { id = "w", name = "worker" } }
+    local rows = watch.current({
+        pane(80, "Done", "finished"),
+        { id = 81, is_plugin = true, attention = { status = "Done" } },
+        pane(82, "Done", "not ours"),
+    }, workers)
+    eq(rows["w"].status, "Done")
+    eq(rows["w"].pane, "80")
+    eq(rows["81"], nil)
+    eq(rows["82"], nil)
+end)
+
+test("the first observation seeds state without notifying", function()
+    local notes, next_prev = watch.diff({}, {
+        w = { status = "Done", worker = { id = "w" } },
+    })
+    eq(#notes, 0)
+    eq(next_prev["w"], "Done")
+end)
+
+test("one Working to Done transition notifies once", function()
+    local workers = { ["80"] = { id = "w", name = "worker w" } }
+    local panes = { pane(80, "Done", "finished") }
+    local sent = {}
+    local function notify(note) sent[#sent + 1] = note; return true end
+
+    local n, prev = watch.tick({
+        prev = { w = "Working" }, workers = workers, panes = panes, notify = notify,
+    })
+    eq(n, 1)
+    eq(#sent, 1)
+    eq(sent[1].status, "Done")
+
+    n, prev = watch.tick({
+        prev = prev, workers = workers, panes = panes, notify = notify,
+    })
+    eq(n, 0)
+    eq(#sent, 1)
+end)
+
+test("Done, Failed, and NeedsYou are watched; Working is not", function()
+    for _, status in ipairs({ "Done", "Failed", "NeedsYou" }) do
+        local notes = watch.diff({ w = "Working" }, {
+            w = { status = status, worker = { id = "w" } },
+        })
+        eq(#notes, 1, status)
+    end
+    local notes = watch.diff({ w = "NeedsYou" }, {
+        w = { status = "Working", worker = { id = "w" } },
+    })
+    eq(#notes, 0)
+end)
+
+test("a failed notification keeps the old status so the tick retries", function()
+    local workers = { ["80"] = { id = "w", name = "worker w" } }
+    local n, prev = watch.tick({
+        prev = { w = "Working" },
+        workers = workers,
+        panes = { pane(80, "Failed", "exit 1") },
+        notify = function() return false, "session not live" end,
+    })
+    eq(n, 0)
+    eq(prev["w"], "Working")
+end)
+
+test("a worker that leaves the pane table drops its state", function()
+    local _, prev = watch.diff({ w1 = "Done", w2 = "Working" }, {
+        w2 = { status = "Working", worker = { id = "w2" } },
+    })
+    eq(prev["w1"], nil)
+    eq(prev["w2"], "Working")
+end)
+
+test("the notice is one line naming the worker, pane, and status", function()
+    local note = watch.notice({
+        pane = "80",
+        status = "NeedsYou",
+        text = "permission:\n  bash",
+        worker = { id = "w", name = "Build #1425" },
+    })
+    eq(note, "[worker-watch] Build #1425 (80) NeedsYou: permission: bash")
+    eq(note:find("\n", 1, true), nil)
+end)
+
+test("the last-status map round-trips through disk", function()
+    local files = {}
+    maki = {
+        fs = {
+            dirname = function(path) return path:match("^(.*)/[^/]+$") end,
+            mkdir = function() return true end,
+            atomic_write = function(path, body) files[path] = body; return true end,
+            read = function(path) return files[path] end,
+        },
+        json = {
+            encode = function() return '{"w":"Done"}' end,
+            decode = function(raw)
+                if raw == '{"w":"Done"}' then return { w = "Done" } end
+                return nil
+            end,
+        },
+        log = { warn = function() end },
+    }
+    watch.save("/state/agents", "S", { w = "Done" })
+    eq(files["/state/agents/watch/S.json"], '{"w":"Done"}')
+    eq(watch.load("/state/agents", "S")["w"], "Done")
+
+    files["/state/agents/watch/S.json"] = "not json"
+    eq(watch.load("/state/agents", "S")["w"], nil)
+end)
+
+print(string.format("%d passed, %d failed", passed, failed))
+os.exit(failed == 0 and 0 or 1)

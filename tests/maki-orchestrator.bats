@@ -9,3 +9,9 @@ load helpers
     assert_success
     assert_output --partial ", 0 failed"
 }
+
+@test "orchestrator identity gate" {
+    run lua "$dotfiles_root/tests/lua/identity_spec.lua"
+    assert_success
+    assert_output --partial ", 0 failed"
+}
