@@ -1,7 +1,7 @@
 #!/bin/sh
 # The stable maki conversation that is the machine's orchestrator. One fixed
-# 16-byte base58 id, so the launcher always resumes the same conversation, and
-# the conversation is an ordinary session in the Zellij inbox like every other.
+# literal id, so the launcher always resumes the same conversation, and the
+# conversation is an ordinary session in the Zellij inbox like every other.
 # The pane id is recorded so a /reload can find this session.
 set -u
 
@@ -11,7 +11,10 @@ mkdir -p "$state"
 # shared root owner-only so message files are not even listable by other users.
 queue=${XDG_STATE_HOME:-$HOME/.local/state}/agents/queue
 mkdir -p "$queue" 2>/dev/null && chmod 700 "$queue" 2>/dev/null || true
-id=D8ji69XbVZJDpber7Mt5G1
+# A readable literal, not a generated base58 id. Switch it only with zero live
+# dispatched workers: a worker inherits MAKI_ORCHESTRATOR_SESSION from this
+# launcher and keeps naming the old id until it exits.
+id=orchestrator
 # The orchestrator map: maki plugins scope their housekeeping to this id. The
 # file is what a reload sees, since init.lua cannot ask for the session then.
 MAKI_ORCHESTRATOR_SESSION=$id

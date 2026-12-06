@@ -127,6 +127,19 @@ test("a presence-only id resolves with no slug", function()
     eq(entry.pane, "59")
 end)
 
+-- The orchestrator id is the literal word, which is neither base58 nor hex. A
+-- live presence record must resolve it by exact id before the shape check.
+local CUSTOM = "/state/custom"
+files[CUSTOM .. "/sessions/orchestrator.json"] =
+    '{"id":"orchestrator","pane":"terminal_7","updated_at":5}'
+
+test("a live id without an id shape resolves as an id", function()
+    local entry = sessions.resolve("orchestrator", { root = CUSTOM })
+    eq(entry.id, "orchestrator")
+    eq(entry.slug, nil)
+    eq(entry.pane, "7")
+end)
+
 test("an unknown slug fails and names the candidates", function()
     local entry, err = sessions.resolve("does-not-exist")
     eq(entry, nil)

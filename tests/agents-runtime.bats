@@ -101,11 +101,55 @@ setup() {
 @test "the orchestrator keeps its stable conversation" {
     run sh -n "$dotfiles_root/home/.local/bin/agents-orchestrator"
     assert_success
-    run grep -q 'D8ji69XbVZJDpber7Mt5G1' \
+    run grep -qx 'id=orchestrator' \
         "$dotfiles_root/home/.local/bin/agents-orchestrator"
     assert_success
     run grep -q 'orchestrator.setup' "$dotfiles_root/home/.config/maki/init.lua"
     assert_success
+}
+
+# fake_maki <session-list-json>: a stand-in that logs its argv and answers the
+# launcher's liveness probe, so the resume and fresh-start paths are observable
+# without a real maki.
+fake_maki() {
+    mkdir -p "$BATS_TEST_TMPDIR/bin"
+    cat >"$BATS_TEST_TMPDIR/bin/maki" <<FAKE
+#!/bin/sh
+printf '%s\n' "\$*" >>"\$MAKI_LOG"
+case " \$* " in
+    *" session list "*) printf '%s\n' '$1' ;;
+esac
+exit 0
+FAKE
+    chmod +x "$BATS_TEST_TMPDIR/bin/maki"
+    export MAKI_LOG=$BATS_TEST_TMPDIR/maki.log
+    : >"$MAKI_LOG"
+}
+
+run_orchestrator() {
+    run env PATH="$BATS_TEST_TMPDIR/bin:$PATH" \
+        XDG_STATE_HOME="$BATS_TEST_TMPDIR/state" \
+        "$dotfiles_root/home/.local/bin/agents-orchestrator"
+}
+
+@test "the orchestrator starts the literal id when no session is live" {
+    fake_maki '[]'
+    run_orchestrator
+    assert_success
+    run grep -q -- '--session-id orchestrator' "$MAKI_LOG"
+    assert_success
+    run grep -qx orchestrator "$BATS_TEST_TMPDIR/state/agents-mcp/orchestrator.session"
+    assert_success
+}
+
+@test "the orchestrator resumes the literal id when it is live" {
+    fake_maki '[{"id":"orchestrator","title":"orchestrator","cwd":"/tmp"}]'
+    run_orchestrator
+    assert_success
+    run grep -qx -- '-r orchestrator' "$MAKI_LOG"
+    assert_success
+    run grep -q -- '--session-id' "$MAKI_LOG"
+    assert_failure
 }
 
 @test "the orchestrator prompt sends the human to the inbox" {
