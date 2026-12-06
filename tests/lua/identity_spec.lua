@@ -90,7 +90,9 @@ test("a worker keeps maki's auto title and runs no orchestrator block", function
     })
     eq(#calls.setup, 0)
     eq(#calls.watch, 0)
-    eq(#calls.tools, 0)
+    -- send_message is not orchestrator-only; it registers in every session.
+    eq(#calls.tools, 1)
+    eq(calls.tools[1], "send_message")
     -- A worker keeps the auto-titler; the static orchestrator name never
     -- reaches it.
     eq(#calls.titlers, 1)
@@ -112,8 +114,8 @@ test("the recorded pane runs the block, the watcher, and send_message", function
     eq(#calls.watch, 1)
     eq(calls.watch[1].session, orchestrator_id)
     eq(#calls.tools, 2)
-    eq(calls.tools[1], "neuralwatt_status")
-    eq(calls.tools[2], "send_message")
+    eq(calls.tools[1], "send_message")
+    eq(calls.tools[2], "neuralwatt_status")
     -- The orchestrator registers none of the auto-titler.
     eq(#calls.titlers, 0)
 end)
@@ -125,7 +127,8 @@ test("a missing pane file is a no-op even when the env is set", function()
         XDG_STATE_HOME = "/state",
     }, {})
     eq(#calls.setup, 0)
-    eq(#calls.tools, 0)
+    eq(#calls.tools, 1)
+    eq(calls.tools[1], "send_message")
 end)
 
 test("no pane id is a no-op even when the env and pane file exist", function()

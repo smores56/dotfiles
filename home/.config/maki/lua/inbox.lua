@@ -1,7 +1,8 @@
 -- Delivery into a live session, from the process that does not own it.
--- maki.session.prompt round-trips to the event loop that owns the session, so
+-- maki.session.notify round-trips to the event loop that owns the session, so
 -- it cannot cross processes: a message waits on disk under the session id and
--- the process running that session drains it.
+-- the process running that session drains it. Delivery is an observation, not
+-- a user prompt, so inter-session traffic never becomes a user turn.
 --
 -- The queue belongs to the id: <state>/agents/queue/<id>/inbox, one JSON
 -- message per file. The rename into delivered/ is the acknowledgement, so a
@@ -171,6 +172,17 @@ function M.drain(opts)
   return done
 end
 
+-- Deliver one drained message. The queue's "prompt" op names a body, not a
+-- user turn: notify reports it as an observation so the receiver can act on it
+-- without the sender speaking as the user. wake starts an idle session so the
+-- orchestrator does not wait for the next turn; it needs the plugin's `agent`
+-- grant, which plugin.toml carries. Without wake an observation only lands at
+-- the session's next turn.
+function M.deliver(msg, id)
+  if msg.op == "focus" then return maki.session.focus(id) end
+  return maki.session.notify(msg.text, { session = id, wake = true })
+end
+
 -- Every session this process runs: the host's own answer, because only the
 -- event loop that owns a session can deliver into it.
 local function live_ids()
@@ -187,7 +199,7 @@ function M.watch(opts)
   opts = opts or {}
   local root = opts.root or M.root()
   local ids = opts.ids or live_ids
-  -- One drain at a time: prompt can yield, and the other tick must not read a
+  -- One drain at a time: delivery can yield, and the other tick must not read a
   -- message this one has delivered but not yet renamed.
   local draining = false
   local function tick()
@@ -196,8 +208,7 @@ function M.watch(opts)
     local ok, err = pcall(function()
       for _, id in ipairs(ids() or {}) do
         local function deliver(msg)
-          if msg.op == "focus" then return maki.session.focus(id) end
-          return maki.session.prompt(msg.text, { session = id })
+          return M.deliver(msg, id)
         end
         local _, derr = M.drain({ dir = M.dir(root, id), deliver = deliver })
         if derr then maki.log.warn("inbox: " .. id .. ": " .. derr) end

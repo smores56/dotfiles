@@ -60,13 +60,66 @@ else
   if not ok then maki.log.warn("tinyfish: setup: " .. tostring(err)) end
 end
 
+-- Every session may message every other, so the tool registers outside the
+-- orchestrator gate. A missing id targets the orchestrator: the env var
+-- agents-dispatch exports, else the session the launcher recorded. With neither
+-- there is no safe target, so refuse instead of guessing.
+local state = maki.uv.os_getenv("XDG_STATE_HOME")
+  or (maki.uv.os_homedir() .. "/.local/state")
+local iok, inbox = pcall(require, "inbox")
+if not iok then
+  maki.log.warn("inbox: load: " .. tostring(inbox))
+else
+  local function orchestrator_target()
+    local from_env = maki.uv.os_getenv("MAKI_ORCHESTRATOR_SESSION")
+    if type(from_env) == "string" and from_env:gsub("%s+$", "") ~= "" then
+      return (from_env:gsub("%s+$", ""))
+    end
+    local saved = maki.fs.read(state .. "/agents-mcp/orchestrator.session")
+    if type(saved) == "string" and saved:gsub("%s+$", "") ~= "" then
+      return (saved:gsub("%s+$", ""))
+    end
+    return nil
+  end
+
+  maki.api.register_tool({
+    name = "send_message",
+    description = "Queue a message for a maki session. The owning session reads it as an observation and an idle one is woken; this returns once the message is on disk. Without an id it targets the orchestrator.",
+    schema = {
+      type = "object",
+      properties = {
+        id = { type = "string", description = "The maki session id; defaults to the orchestrator." },
+        text = { type = "string", description = "What to say." },
+      },
+      required = { "text" },
+    },
+    handler = function(input)
+      local id = input.id
+      if id == nil or id == "" then
+        id = orchestrator_target()
+        if not id then
+          return { is_error = true, llm_output = "no orchestrator session: set MAKI_ORCHESTRATOR_SESSION or record one in <state>/agents-mcp/orchestrator.session" }
+        end
+      end
+      -- A worker must be able to report to the orchestrator, so only a session
+      -- addressing itself is pointless: its own inbox is its loop.
+      if id == maki.session.current() then
+        return { is_error = true, llm_output = "refusing to queue for the current session itself" }
+      end
+      local path, err = inbox.enqueue({ id = id, text = input.text })
+      if not path then
+        return { is_error = true, llm_output = "could not queue: " .. tostring(err) }
+      end
+      return "queued for " .. id
+    end,
+  })
+end
+
 -- The orchestrator session's housekeeping: the sushi tab title and the worker
 -- watch. Only the process whose pane agents-orchestrator recorded may run it:
 -- agents-dispatch exports MAKI_ORCHESTRATOR_SESSION to workers too, so the env
 -- var alone would let every worker rename the shared tab and speak as the
 -- orchestrator. A missing pane file or an unknown pane id is a no-op.
-local state = maki.uv.os_getenv("XDG_STATE_HOME")
-  or (maki.uv.os_homedir() .. "/.local/state")
 local gok, orchestrator = pcall(require, "orchestrator")
 if not gok then
   maki.log.warn("orchestrator: load: " .. tostring(orchestrator))
@@ -118,37 +171,6 @@ if orchestrator_session then
       return out
     end,
   })
-  -- Steering a live worker: the message lands on disk and the worker's own
-  -- plugin delivers it, because prompt cannot cross processes.
-  local iok, inbox = pcall(require, "inbox")
-  if not iok then
-    maki.log.warn("inbox: load: " .. tostring(inbox))
-  else
-    maki.api.register_tool({
-      name = "send_message",
-      description = "Queue a message for a maki session. It reads the message at its next turn end; this returns once the message is on disk.",
-      schema = {
-        type = "object",
-        properties = {
-          id = { type = "string", description = "The maki session id the inbox or a dispatch reported." },
-          text = { type = "string", description = "What to tell the worker." },
-        },
-        required = { "id", "text" },
-      },
-      handler = function(input)
-        -- A worker must be able to report to the orchestrator, so only a
-        -- session addressing itself is pointless: its own inbox is its loop.
-        if input.id == maki.session.current() then
-          return { is_error = true, llm_output = "refusing to queue for the current session itself" }
-        end
-        local path, err = inbox.enqueue({ id = input.id, text = input.text })
-        if not path then
-          return { is_error = true, llm_output = "could not queue: " .. tostring(err) }
-        end
-        return "queued for " .. input.id
-      end,
-    })
-  end
 else
   -- Every other maki keeps the auto-titler: it names the session from its
   -- transcript and sets "🍣 <slug>" as the window title, which the pane's OSC

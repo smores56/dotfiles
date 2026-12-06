@@ -1,13 +1,15 @@
 -- The send_message tool lives in init.lua, so the spec loads that file against a
--- stubbed maki host and drives the registered handler. Both cases are about who
--- may be messaged: a worker reporting to the orchestrator yes, a session
--- messaging itself no.
+-- stubbed maki host and drives the registered handler. The cases are about who
+-- may be messaged (a worker reporting to the orchestrator yes, a session
+-- messaging itself no) and what a queued message becomes on delivery: an
+-- observation that wakes an idle session, never a user prompt.
 local script = (arg and arg[0]) or ""
 local dir = script:match("^(.*)[/\\][^/\\]+$") or "."
 local root = os.tmpname()
 os.remove(root)
 os.execute("mkdir -p '" .. root .. "'")
 package.path = dir .. "/../../home/.config/maki/lua/?.lua;" .. package.path
+local inbox = require("inbox")
 
 local ORCHESTRATOR = "orch1"
 local CURRENT = "worker1"
@@ -130,6 +132,20 @@ local function eq(actual, expected, what)
   end
 end
 
+-- Reload init.lua as another process shape: every session registers the tool,
+-- so a non-orchestrator run is what must expose send_message and default it.
+local function reload(envvars, files)
+  registered = {}
+  maki.uv.os_getenv = function(name) return envvars[name] end
+  maki.fs.read = function(path)
+    if path == root .. "/agents-mcp/orchestrator.pane" then return PANE .. "\n" end
+    if files then return files[path] end
+    return nil, "not found"
+  end
+  dofile(dir .. "/../../home/.config/maki/init.lua")
+  return registered.send_message
+end
+
 local tool = registered.send_message
 
 check("the tool registers", function()
@@ -159,6 +175,62 @@ check("a worker may queue a message to the orchestrator", function()
     "queue path: " .. tostring(writes[1].path)
   )
   eq(writes[1].content, '{"op":"prompt","text":"report"}', "body")
+end)
+
+check("a queued message is delivered as a waking observation", function()
+  local calls = {}
+  maki.session.notify = function(text, opts)
+    calls.notify = { text = text, session = opts.session, wake = opts.wake }
+    return true
+  end
+  maki.session.prompt = function() error("a message must not become a user prompt") end
+  local ok, err = inbox.deliver({ op = "prompt", text = "report" }, ORCHESTRATOR)
+  truthy(ok, tostring(err))
+  eq(calls.notify.text, "report", "notify text")
+  eq(calls.notify.session, ORCHESTRATOR, "notify session")
+  eq(calls.notify.wake, true, "notify wake")
+end)
+
+check("a non-orchestrator session registers send_message and defaults to the orchestrator", function()
+  local worker_tool = reload({
+    MAKI_ORCHESTRATOR_SESSION = ORCHESTRATOR,
+    ZELLIJ_PANE_ID = "99",
+    XDG_STATE_HOME = root,
+  })
+  truthy(worker_tool, "send_message in a worker")
+  writes = {}
+  local result = worker_tool.handler({ text = "status" })
+  truthy(not result.is_error, tostring(result.llm_output))
+  eq(result, "queued for " .. ORCHESTRATOR, "ack")
+  eq(#writes, 1, "files written")
+  truthy(
+    writes[1].path:find("/agents/queue/" .. ORCHESTRATOR .. "/inbox/%d+%.json") ~= nil,
+    "queue path: " .. tostring(writes[1].path)
+  )
+end)
+
+check("without the env, the recorded orchestrator session is the default", function()
+  local worker_tool = reload({
+    ZELLIJ_PANE_ID = "99",
+    XDG_STATE_HOME = root,
+  }, {
+    [root .. "/agents-mcp/orchestrator.session"] = ORCHESTRATOR .. "\n",
+  })
+  truthy(worker_tool, "send_message in a worker")
+  writes = {}
+  local result = worker_tool.handler({ text = "status" })
+  truthy(not result.is_error, tostring(result.llm_output))
+  eq(result, "queued for " .. ORCHESTRATOR, "ack")
+end)
+
+check("no orchestrator record is a clear error, not a wrong target", function()
+  local worker_tool = reload({ ZELLIJ_PANE_ID = "99", XDG_STATE_HOME = root })
+  truthy(worker_tool, "send_message in a worker")
+  writes = {}
+  local result = worker_tool.handler({ text = "status" })
+  truthy(result.is_error, "error result")
+  truthy(result.llm_output:find("no orchestrator session", 1, true), "error names the missing target")
+  eq(#writes, 0, "files written")
 end)
 
 os.execute("rm -rf '" .. shellquote(root) .. "'")

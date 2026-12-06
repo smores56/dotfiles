@@ -233,5 +233,37 @@ test("enqueue refuses an op the drainer would call poison", function()
     eq(err, "unknown inbox op: reboot")
 end)
 
+test("a prompt is delivered as a waking observation, never a user prompt", function()
+    local calls = {}
+    maki = {
+        session = {
+            notify = function(text, opts)
+                calls.notify = { text = text, session = opts.session, wake = opts.wake }
+                return true
+            end,
+            prompt = function() error("a message must not become a user prompt") end,
+            focus = function() error("unexpected focus") end,
+        },
+    }
+    local ok, err = inbox.deliver({ op = "prompt", text = "hello" }, "abc")
+    eq(ok, true)
+    eq(err, nil)
+    eq(calls.notify.text, "hello")
+    eq(calls.notify.session, "abc")
+    eq(calls.notify.wake, true)
+end)
+
+test("a focus message still focuses the session", function()
+    local got
+    maki = {
+        session = {
+            focus = function(id) got = id; return true end,
+            notify = function() error("unexpected notify") end,
+        },
+    }
+    eq(inbox.deliver({ op = "focus" }, "abc"), true)
+    eq(got, "abc")
+end)
+
 print(string.format("%d passed, %d failed", passed, failed))
 os.exit(failed == 0 and 0 or 1)
