@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
-# agents-dispatch opens one stacked pane per worker in the caller's tab through
-# zellij itself, pins the launcher as its resurrect command, and records the run
-# the inbox collector takes over when the pane exits.
+# agents-dispatch opens one stacked pane per worker in the caller's active tab
+# through zellij itself, pins the launcher as its resurrect command, and records
+# the run the inbox collector takes over when the pane exits.
 load helpers
 
 assert_log() { run grep -qF -- "$1" "$LOG"; assert_success; }
@@ -16,8 +16,11 @@ setup() {
     : > "$LOG"
     export XDG_STATE_HOME=$BATS_TEST_TMPDIR/state
     export PANES=$BATS_TEST_TMPDIR/panes
-    # The pane the fake opens is 9, in the caller's tab, 12; pane 5 holds focus.
-    printf '[{"id": 5, "is_plugin": false, "tab_id": 12, "exited": false, "is_held": false, "is_focused": true, "title": "maki"}, {"id": 9, "is_plugin": false, "tab_id": 12, "exited": false, "is_held": false, "is_focused": false, "title": "agents-worker"}]\n' > "$PANES"
+    export TABS=$BATS_TEST_TMPDIR/tabs
+    # Two tabs, each with its own focused pane: 1 is active, 2 is not. The
+    # inactive pane comes first so a naive first-match focus pick fails.
+    printf '[{"tab_id": 1, "name": "main", "active": true}, {"tab_id": 2, "name": "other", "active": false}]\n' > "$TABS"
+    printf '[{"id": 6, "is_plugin": false, "tab_id": 2, "exited": false, "is_held": false, "is_focused": true, "title": "other"}, {"id": 5, "is_plugin": false, "tab_id": 1, "exited": false, "is_held": false, "is_focused": true, "title": "maki"}]\n' > "$PANES"
 
     cat > "$fake/zellij" <<'FAKE'
 #!/bin/sh
@@ -25,10 +28,32 @@ line=zellij
 for arg in "$@"; do line="$line $arg"; done
 printf '%s\n' "$line" >> "$LOG"
 case " $* " in
+    *" list-tabs "*) cat "$TABS" ;;
     *" list-panes "*) cat "$PANES" ;;
     *" new-pane "*)
         [ "${FAKE_PANE_FAIL:-}" = "" ] || exit 1
-        printf '%s\n' "${FAKE_PANE:-terminal_9}"
+        # The created pane is 9 on the active tab; the poll reads it back.
+        if [ "${FAKE_NO_PANE:-}" = "" ]; then
+            name=
+            prev=
+            for arg in "$@"; do
+                [ "$prev" = "--name" ] && name=$arg
+                prev=$arg
+            done
+            python3 - "$PANES" "$name" <<'PY'
+import json, sys
+path, name = sys.argv[1], sys.argv[2]
+panes = json.load(open(path))
+panes.append({"id": 9, "is_plugin": False, "tab_id": 1, "exited": False,
+              "is_held": False, "is_focused": False, "title": name})
+json.dump(panes, open(path, "w"))
+PY
+        fi
+        if [ "${FAKE_PANE_BAD:-}" = "" ]; then
+            printf 'terminal_9\n'
+        else
+            printf 'no-pane-id\n'
+        fi
         ;;
 esac
 exit 0
@@ -59,14 +84,15 @@ FAKE
     mkdir -p "$FAKE_DIR"
 }
 
-# panes_named <name>...: the pane table the dispatcher reads names from. The
-# fake new-pane always creates pane 9 in tab 12; existing panes start at 20.
+# panes_named <name>...: add named terminals on the active tab to the pane
+# table the dispatcher reads names from.
 panes_named() {
     python3 - "$PANES" "$@" <<'PY'
 import json, sys
 path, names = sys.argv[1], sys.argv[2:]
-panes = [{"id": 5, "is_plugin": False, "tab_id": 12, "exited": False, "is_held": False, "is_focused": True, "title": "maki"}, {"id": 9, "is_plugin": False, "tab_id": 12, "exited": False, "is_held": False, "is_focused": False, "title": "agents-worker"}]
-panes += [{"id": n, "is_plugin": False, "tab_id": 12, "exited": False, "is_held": False, "is_focused": False, "title": name}
+panes = json.load(open(path))
+panes += [{"id": n, "is_plugin": False, "tab_id": 1, "exited": False,
+           "is_held": False, "is_focused": False, "title": name}
           for n, name in enumerate(names, 20)]
 json.dump(panes, open(path, "w"))
 PY
@@ -82,9 +108,10 @@ PY
         --goal "check why the build is slow" --accept "a short answer"
     assert_success
     id=$(printf '%s\n' "$output" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
-    assert_log "zellij --session $(hostname -s) action new-pane --stacked --name check-why-the-build --cwd $repo -- agents-worker $id"
+    assert_log "zellij --session $(hostname -s) action new-pane --stacked --near-current-pane --name check-why-the-build --cwd $repo -- agents-worker $id"
     assert_log "action focus-pane-id terminal_5"
-    run python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["run"] is None and d["task"] is None and d["tab"] == 12 and d["name"] == "check-why-the-build" and d["pane"] == "terminal_9"' \
+    refute_log "action focus-pane-id terminal_6"
+    run python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["run"] is None and d["task"] is None and d["tab"] == 1 and d["name"] == "check-why-the-build" and d["pane"] == "terminal_9"' \
         "$XDG_STATE_HOME/agents/workers/$id.json"
     assert_success
     refute_log 'git -C'
@@ -96,6 +123,8 @@ PY
         --goal "check why the build is slow" --accept "a short answer"
     assert_success
     assert_log "Progress: send_message session orch123 at each milestone"
+    assert_log "env MAKI_ORCHESTRATOR_SESSION=orch123 agents-worker"
+    assert_log "action set-resurrect-command --pane-id terminal_9 --cwd $repo -- env MAKI_ORCHESTRATOR_SESSION=orch123 agents-worker"
 }
 
 @test "the brief omits progress reports without an orchestrator session" {
@@ -103,6 +132,7 @@ PY
         --goal "check why the build is slow" --accept "a short answer"
     assert_success
     refute_log "Progress:"
+    refute_log "env MAKI_ORCHESTRATOR_SESSION="
 }
 
 @test "a feature gets a worktree, a run, and a pinned resurrect command" {
@@ -113,12 +143,12 @@ PY
     assert_log "git -C $repo worktree add $repo/.worktrees/fix-the-flaky-test -b smores/fix-the-flaky-test HEAD"
     assert_log "agents-run start --run fix-the-flaky-test --task "
     assert_log "--repo $repo --worktree $repo/.worktrees/fix-the-flaky-test --gate mise run check --goal fix the flaky test --interactive"
-    assert_log "zellij --session $(hostname -s) action new-pane --stacked --name fix-the-flaky-test --cwd $repo/.worktrees/fix-the-flaky-test --"
+    assert_log "zellij --session $(hostname -s) action new-pane --stacked --near-current-pane --name fix-the-flaky-test --cwd $repo/.worktrees/fix-the-flaky-test --"
     assert_log "agents-worker "
     assert_log "fix the flaky test"
     assert_log "action set-resurrect-command --pane-id terminal_9 --cwd $repo/.worktrees/fix-the-flaky-test -- agents-worker"
     assert_log "action focus-pane-id terminal_5"
-    run python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["run"]=="fix-the-flaky-test" and d["task"]=="'$id'" and d["tab"]==12 and d["pane"]=="terminal_9"' \
+    run python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["run"]=="fix-the-flaky-test" and d["task"]=="'$id'" and d["tab"]==1 and d["pane"]=="terminal_9"' \
         "$XDG_STATE_HOME/agents/workers/$id.json"
     assert_success
 }
@@ -128,13 +158,14 @@ PY
     run env PATH="$fake:$PATH" "$dispatch" --repo "$repo" \
         --goal "check why the build is slow" --accept "a short answer" --slug check-why-the-build
     assert_success
-    assert_log "action new-pane --stacked --name check-why-the-build-2 --cwd $repo --"
+    assert_log "action new-pane --stacked --near-current-pane --name check-why-the-build-2 --cwd $repo --"
 }
 
 @test "a pane that cannot be opened rolls the worktree back" {
     run env PATH="$fake:$PATH" FAKE_PANE_FAIL=1 "$dispatch" --repo "$repo" \
         --goal "fix the flaky test" --accept "the suite passes" --gate "mise run check"
     assert_failure 2
+    refute_log 'close-pane'
     refute_log 'set-resurrect-command'
     assert_log "git -C $repo worktree remove --force $repo/.worktrees/fix-the-flaky-test"
     assert_log "git -C $repo branch -D smores/fix-the-flaky-test"
@@ -142,11 +173,23 @@ PY
     assert_failure
 }
 
-@test "a pane that never shows up rolls the worktree back" {
-    printf '[]\n' > "$PANES"
-    run env PATH="$fake:$PATH" "$dispatch" --repo "$repo" \
+@test "a pane that never shows up is closed and the worktree rolled back" {
+    run env PATH="$fake:$PATH" FAKE_NO_PANE=1 "$dispatch" --repo "$repo" \
         --goal "fix the flaky test" --accept "the suite passes" --gate "mise run check"
     assert_failure 2
+    assert_log "action close-pane --pane-id terminal_9"
+    assert_log "action focus-pane-id terminal_5"
+    assert_log "git -C $repo worktree remove --force $repo/.worktrees/fix-the-flaky-test"
+    assert_log "git -C $repo branch -D smores/fix-the-flaky-test"
+    run bash -c 'ls "$1"/agents/workers/*.json' _ "$XDG_STATE_HOME"
+    assert_failure
+}
+
+@test "a pane id that cannot be read is closed and the worktree rolled back" {
+    run env PATH="$fake:$PATH" FAKE_PANE_BAD=1 "$dispatch" --repo "$repo" \
+        --goal "fix the flaky test" --accept "the suite passes" --gate "mise run check"
+    assert_failure 2
+    assert_log "action close-pane --pane-id terminal_9"
     assert_log "git -C $repo worktree remove --force $repo/.worktrees/fix-the-flaky-test"
     run bash -c 'ls "$1"/agents/workers/*.json' _ "$XDG_STATE_HOME"
     assert_failure

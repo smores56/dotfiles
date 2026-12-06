@@ -59,15 +59,35 @@ def pane_names(session):
     return {pane.get("title") for pane in panes}
 
 
+def active_tab(session):
+    """The id of the tab the client is looking at, or None when nothing reports."""
+    result = call([ZELLIJ, "--session", session, "action", "list-tabs", "-j"])
+    try:
+        tabs = json.loads(result.stdout or "[]")
+    except ValueError:
+        return None
+    for tab in tabs:
+        if tab.get("active") and tab.get("tab_id") is not None:
+            return tab["tab_id"]
+    return None
+
+
 def focused_pane(session):
-    """The pane id holding the client's focus, or None when nothing reports."""
+    """The focused pane of the active tab, or None when nothing reports.
+
+    `is_focused` is per tab, so a pane in another tab can carry it too; only
+    the active tab's answer is the one a restore should return to.
+    """
+    tab = active_tab(session)
+    if tab is None:
+        return None
     result = call([ZELLIJ, "--session", session, "action", "list-panes", "-j", "-a"])
     try:
         panes = json.loads(result.stdout or "[]")
     except ValueError:
         return None
     for pane in panes:
-        if pane.get("is_focused") and pane.get("id") is not None:
+        if pane.get("tab_id") == tab and pane.get("is_focused") and pane.get("id") is not None:
             prefix = "plugin_" if pane.get("is_plugin") else "terminal_"
             return "%s%d" % (prefix, int(pane["id"]))
     return None
@@ -76,6 +96,30 @@ def focused_pane(session):
 def restore_focus(session, pane):
     if pane is not None:
         call([ZELLIJ, "--session", session, "action", "focus-pane-id", pane])
+
+
+def close_pane(session, pane):
+    if pane is not None:
+        call([ZELLIJ, "--session", session, "action", "close-pane", "--pane-id", pane])
+
+
+def close_named_pane(session, name):
+    """Close the pane titled {name}, for when new-pane's id was unreadable."""
+    deadline = time.monotonic() + SETTLE
+    while True:
+        result = call([ZELLIJ, "--session", session, "action", "list-panes", "-j", "-a"])
+        try:
+            panes = json.loads(result.stdout or "[]")
+        except ValueError:
+            panes = []
+        for pane in panes:
+            if not pane.get("is_plugin") and pane.get("title") == name \
+                    and pane.get("id") is not None:
+                close_pane(session, "terminal_%d" % int(pane["id"]))
+                return
+        if time.monotonic() > deadline:
+            return
+        time.sleep(POLL)
 
 
 def unique_name(session, slug):
@@ -107,12 +151,13 @@ def open_pane(session, name, cwd, argv):
     """
     focus = focused_pane(session)
     opened = call([ZELLIJ, "--session", session, "action", "new-pane",
-                   "--stacked", "--name", name, "--cwd", cwd, "--"] + argv)
+                   "--stacked", "--near-current-pane", "--name", name, "--cwd", cwd, "--"] + argv)
     if opened.returncode != 0:
         return None, None, "could not open a pane in %s: %s" % (session, opened.stderr.strip())
     pane = opened.stdout.strip()
     match = re.fullmatch(r"terminal_(\d+)", pane)
     if not match:
+        close_named_pane(session, name)
         restore_focus(session, focus)
         return None, None, "new-pane reported no pane id: %r" % opened.stdout.strip()
     pane_id = int(match.group(1))
@@ -129,6 +174,7 @@ def open_pane(session, name, cwd, argv):
             restore_focus(session, focus)
             return int(candidates[0]["tab_id"]), pane, None
         if time.monotonic() > deadline:
+            close_pane(session, pane)
             restore_focus(session, focus)
             return None, None, "no pane %s appeared in %s" % (pane, session)
         time.sleep(POLL)
@@ -209,9 +255,13 @@ def main():
         # stdout for a headless JSON result, so a TUI child would exit before
         # the pane appears; run the launcher directly and let agents-collect
         # judge the commit and gate when the pane exits.
-        argv = ["agents-worker", worker, text]
-    else:
-        argv = ["agents-worker", worker, text]
+
+    worker_cmd = ["agents-worker", worker]
+    if orchestrator:
+        # new-pane does not inherit this process's environment, so the worker
+        # needs the orchestrator id on its own command line.
+        worker_cmd = ["env", "MAKI_ORCHESTRATOR_SESSION=%s" % orchestrator] + worker_cmd
+    argv = worker_cmd + [text]
 
     tab, pane, error = open_pane(session, name, cwd, argv)
     if pane is None:
@@ -226,7 +276,7 @@ def main():
     # The launcher, not the exec contract: a finished task's exec refuses to run
     # again, while the launcher resumes the id that already exists.
     pinned = call([ZELLIJ, "--session", session, "action", "set-resurrect-command",
-                   "--pane-id", pane, "--cwd", cwd, "--", "agents-worker", worker])
+                   "--pane-id", pane, "--cwd", cwd, "--"] + worker_cmd)
     if pinned.returncode != 0:
         sys.stderr.write("agents-dispatch: warning: could not pin the resurrect command: %s\n"
                          % pinned.stderr.strip())
