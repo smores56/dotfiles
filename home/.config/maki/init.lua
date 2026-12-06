@@ -14,14 +14,8 @@ maki.setup({
   plugins = {
     -- lua/tinyfish.lua provides `search`; the bundled tool would duplicate it.
     websearch = { enabled = false },
-    -- lua/todo.lua takes the freed name with incremental ops.
-    todo_write = { enabled = false },
   },
 })
-
--- Incremental plan state; the bundled whole-list tool is off above.
-local todo_ok, todo_err = pcall(require, "todo")
-if not todo_ok then maki.log.warn("todo: load: " .. tostring(todo_err)) end
 
 -- Plan mode is never wanted here, and Tab's default toggles it. Accept a
 -- completion or ghost text as usual, then swallow the key instead of falling

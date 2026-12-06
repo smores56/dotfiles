@@ -42,8 +42,6 @@ local function run_init(envvars, files)
             return { setup = function(opts) calls.watch[#calls.watch + 1] = opts end }
         elseif name == "session_title" then
             return { setup = function(opts) calls.titlers[#calls.titlers + 1] = opts end }
-        elseif name == "todo" then
-            return {}
         elseif name == "auto_compact" then
             return { setup = function(opts) calls.thresholds[#calls.thresholds + 1] = opts.threshold end }
         elseif name == "model_choice" then

@@ -43,15 +43,3 @@ load ../helpers
     run grep -nE -- '^[[:space:]]*"[^"]*/\*\*"' "$perms"
     assert_failure
 }
-
-@test "the plan runbook names the state path, keys, and rollback" {
-    local doc="$dotfiles_root/home/.config/maki/README.md"
-    run grep -Fq 'sessions/data/' "$doc"
-    assert_success
-    run grep -Fq 'Ctrl+T' "$doc"
-    assert_success
-    run grep -Fq 'Alt+E' "$doc"
-    assert_success
-    run grep -Fq 'require("todo")' "$doc"
-    assert_success
-}

@@ -34,7 +34,6 @@ agents-mcp	home/.local/bin/agents-mcp identity/.config/maki/mcp.toml desktop/.co
 agents-env	home/.local/bin/agents_zellij.py home/.local/bin/agents-mcp home/.local/bin/agents-collect home/.local/bin/agents-session home/.local/bin/agents-tab home/.local/bin/agents-run tests/agents-env.bats
 agents-lookups	home/.local/bin/agents_zellij.py home/.local/bin/agents-mcp home/.local/bin/agents-collect home/.local/bin/agents-session home/.local/bin/agents-tab home/.local/bin/agents-run tests/agents-lookups.bats
 install-claude-mcp	scripts/install-claude-mcp.sh tests/install-claude-mcp.bats home/.local/bin/agents-mcp
-maki-todo	home/.config/maki/lua/todo.lua home/.config/maki/lua/todo_state.lua home/.config/maki/init.lua tests/lua/* home/.config/maki/README.md
 maki-orchestrator	home/.config/maki/lua/orchestrator.lua home/.config/maki/init.lua tests/lua/orchestrator_spec.lua tests/lua/identity_spec.lua tests/maki-orchestrator.bats
 maki-worker-watch	home/.config/maki/lua/worker_watch.lua home/.config/maki/init.lua tests/lua/worker_watch_spec.lua tests/maki-worker-watch.bats
 maki-session-title	home/.config/maki/lua/session_title.lua home/.config/maki/init.lua tests/lua/session_title_spec.lua tests/maki-session-title.bats
