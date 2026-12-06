@@ -44,6 +44,8 @@ local function run_init(envvars, files)
             return { setup = function(opts) calls.titlers[#calls.titlers + 1] = opts end }
         elseif name == "auto_compact" then
             return { setup = function(opts) calls.thresholds[#calls.thresholds + 1] = opts.threshold end }
+        elseif name == "agents_tools" then
+            return { setup = function() end }
         elseif name == "model_choice" then
             return nil
         end

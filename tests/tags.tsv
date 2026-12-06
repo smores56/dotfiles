@@ -47,4 +47,5 @@ maki-sessions	home/.config/maki/lua/sessions.lua home/.config/maki/init.lua test
 agents-session	home/.local/bin/agents-session home/.local/bin/agents-worker tests/agents-session.bats
 zellij-inbox	home/.local/bin/zellij-inbox desktop/.config/umbriel/config.toml.tera work/.config/aerospace/aerospace.toml.tera desktop/KEYBINDS.md tests/zellij-inbox.bats
 agents-collect	home/.local/bin/agents-collect desktop/.config/systemd/user/agents-collect.service scripts/bootstrap-task.sh tests/agents-collect.bats
+maki-agents-tools	home/.config/maki/lua/agents_tools.lua home/.config/maki/init.lua tests/lua/agents_tools_spec.lua tests/lua/fixtures/agents_read_tools.lua tests/maki-agents-tools.bats tests/agents-mcp/read_tools_fixture.py
 maki-tinyfish	home/.config/maki/lua/tinyfish.lua home/.config/maki/init.lua identity/.config/maki/mcp.toml tests/lua/tinyfish_spec.lua tests/maki-tinyfish.bats

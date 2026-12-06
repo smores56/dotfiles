@@ -54,6 +54,17 @@ else
   if not ok then maki.log.warn("tinyfish: setup: " .. tostring(err)) end
 end
 
+-- The MCP-free read tools; every session gets them, matching the old
+-- `[mcp.agents]` availability. S6 adds the `agents__*` overlap guard, but the
+-- two surfaces coexist under different names until then, so S2 can register.
+local at_ok, agents_tools = pcall(require, "agents_tools")
+if not at_ok then
+  maki.log.warn("agents_tools: load: " .. tostring(agents_tools))
+else
+  local ok, err = pcall(agents_tools.setup, {})
+  if not ok then maki.log.warn("agents_tools: setup: " .. tostring(err)) end
+end
+
 -- Every session may message every other, so the tool registers outside the
 -- orchestrator gate. A target is a dispatch slug or a session id, and a missing
 -- target names the orchestrator: the env var agents-dispatch exports, else the
