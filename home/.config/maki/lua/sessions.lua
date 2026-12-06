@@ -85,6 +85,8 @@ function M.list(opts)
         slug = M.slug(record),
         pane = record.pane and M.normalize(record.pane),
         tab = record.tab,
+        -- A worker record is a dispatch, which is what the watch scopes to.
+        dispatched = true,
       }
       entries[#entries + 1] = entry
       index[entry.id] = entry

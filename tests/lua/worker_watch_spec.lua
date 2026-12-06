@@ -113,7 +113,31 @@ test("the first observation seeds state without notifying", function()
     eq(next_prev["w"], "Done")
 end)
 
-test("one Working to Done transition notifies once", function()
+test("only sessions the orchestrator dispatched are watched", function()
+    local workers = watch.workers({
+        { id = "human", title = "human", pane = "terminal_80" },
+        { id = "worker", title = "worker", pane = "terminal_81" },
+    }, { pane = "45", session = "D8", dispatched = { worker = true } })
+    eq(workers["80"], nil)
+    truthy(workers["81"], "the dispatched worker pane")
+end)
+
+test("a human session's NeedsYou does not wake the orchestrator", function()
+    local workers = watch.workers({
+        { id = "human", title = "human", pane = "terminal_80" },
+    }, { pane = "45", session = "D8", dispatched = {} })
+    local sent = {}
+    local n = watch.tick({
+        prev = { human = "Working" },
+        workers = workers,
+        panes = { pane(80, "NeedsYou", "permission: bash") },
+        notify = function(note) sent[#sent + 1] = note; return true end,
+    })
+    eq(n, 0)
+    eq(#sent, 0)
+end)
+
+test("one Working to Done transition is quiet", function()
     local workers = { ["80"] = { id = "w", name = "worker w" } }
     local panes = { pane(80, "Done", "finished") }
     local sent = {}
@@ -122,28 +146,24 @@ test("one Working to Done transition notifies once", function()
     local n, prev = watch.tick({
         prev = { w = "Working" }, workers = workers, panes = panes, notify = notify,
     })
-    eq(n, 1)
-    eq(#sent, 1)
-    eq(sent[1].status, "Done")
-
-    n, prev = watch.tick({
-        prev = prev, workers = workers, panes = panes, notify = notify,
-    })
     eq(n, 0)
-    eq(#sent, 1)
+    eq(#sent, 0)
+    eq(prev["w"], "Done")
 end)
 
-test("Done, Failed, and NeedsYou are watched; Working is not", function()
-    for _, status in ipairs({ "Done", "Failed", "NeedsYou" }) do
+test("Failed and NeedsYou are watched; Done and Working are not", function()
+    for _, status in ipairs({ "Failed", "NeedsYou" }) do
         local notes = watch.diff({ w = "Working" }, {
             w = { status = status, worker = { id = "w" } },
         })
         eq(#notes, 1, status)
     end
-    local notes = watch.diff({ w = "NeedsYou" }, {
-        w = { status = "Working", worker = { id = "w" } },
-    })
-    eq(#notes, 0)
+    for _, status in ipairs({ "Done", "Working" }) do
+        local notes = watch.diff({ w = "NeedsYou" }, {
+            w = { status = status, worker = { id = "w" } },
+        })
+        eq(#notes, 0, status)
+    end
 end)
 
 test("a failed notification keeps the old status so the tick retries", function()

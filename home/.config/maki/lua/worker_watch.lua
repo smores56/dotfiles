@@ -5,18 +5,23 @@
 -- session it belongs to.
 --
 -- Zellij has no attention event, so the loop reads list-panes every second and
--- joins the panes against the presence records under <state>/agents/sessions.
+-- joins the panes against the presence records under <state>/agents/sessions,
+-- limited to the sessions whose <state>/agents/workers records say the
+-- orchestrator dispatched them.
 -- A last-status map on disk makes one transition notify once, including across
 -- a /reload, which recreates the async task.
 
 local M = {}
 
+local sessions = require("sessions")
+
 local INTERVAL_MS = 1000
 local JOB_TIMEOUT_MS = 5000
 
--- The statuses worth waking the orchestrator for; Working, Idle, Quiet, and
--- NewOutput are noise until one of these wins.
-M.WATCH = { Done = true, Failed = true, NeedsYou = true }
+-- The statuses worth waking the orchestrator for. Done is quiet because the
+-- worker already reports completion with send_message; Working, Idle, Quiet,
+-- and NewOutput are noise until Failed or NeedsYou wins.
+M.WATCH = { Failed = true, NeedsYou = true }
 
 function M.root(state)
   return state .. "/agents"
@@ -32,17 +37,20 @@ function M.normalize(pane)
 end
 
 -- {records} are decoded presence documents. The panes a worker can own are the
--- ones a live session recorded; the orchestrator's own record is skipped so a
+-- ones a live session recorded, and only ids in {opts.dispatched} are workers
+-- the orchestrator started; the orchestrator's own record is skipped so a
 -- status change there never notifies itself. A pane claimed twice keeps the
 -- newest record.
 function M.workers(records, opts)
   local skip_pane = opts and opts.pane and M.normalize(opts.pane)
   local skip_id = opts and opts.session
+  local dispatched = opts and opts.dispatched
   local out = {}
   for _, record in ipairs(records or {}) do
     if type(record) == "table" and record.pane and record.id then
       local pane = M.normalize(record.pane)
       local skip = (skip_pane and pane == skip_pane) or (skip_id and record.id == skip_id)
+        or (dispatched and not dispatched[record.id])
       if not skip and pane ~= "" then
         local before = out[pane]
         if not before or (tonumber(record.updated_at) or 0) >= (tonumber(before.updated_at) or 0) then
@@ -220,6 +228,16 @@ local function read_records(dir)
   return out
 end
 
+-- The human's own maki sessions share the presence tree, so only the ids the
+-- dispatcher recorded under <state>/agents/workers are watched.
+local function dispatched_ids(root)
+  local ids = {}
+  for _, entry in ipairs(sessions.list({ root = root })) do
+    if entry.dispatched then ids[entry.id] = true end
+  end
+  return ids
+end
+
 local function deliver(note, session)
   local ok, err = maki.session.notify(M.notice(note), {
     session = session,
@@ -264,6 +282,7 @@ function M.setup(opts)
     local workers = M.workers(read_records(root .. "/sessions"), {
       pane = pane,
       session = session,
+      dispatched = dispatched_ids(root),
     })
     local _, next_prev = M.tick({
       prev = prev,
