@@ -230,11 +230,13 @@ end
 
 -- Drain every owned session's queue on each turn end and while idle, so a
 -- message reaches a sleeping session without one being woken to poll.
--- {ids} replaces the live() supplier; {root} pins the state tree.
+-- {ids} replaces the live() supplier; {root} pins the state tree; {ticks}
+-- adds callbacks that ride the same cadence, after the drain.
 function M.watch(opts)
   opts = opts or {}
   local root = opts.root or M.root()
   local ids = opts.ids or live_ids
+  local ticks = opts.ticks or {}
   -- One drain at a time: delivery can yield, and the other tick must not read a
   -- message this one has delivered but not yet renamed.
   local draining = false
@@ -250,6 +252,12 @@ function M.watch(opts)
         if derr then maki.log.warn("inbox: " .. id .. ": " .. derr) end
       end
     end)
+    -- After the drain: a message delivered now makes its session busy, which
+    -- the reload gate sees and turns into a wait rather than a cancelled turn.
+    for _, extra in ipairs(ticks) do
+      local tok, terr = pcall(extra)
+      if not tok then maki.log.warn("inbox: tick: " .. tostring(terr)) end
+    end
     draining = false
     if not ok then maki.log.warn("inbox: " .. tostring(err)) end
   end

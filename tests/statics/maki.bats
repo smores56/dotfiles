@@ -57,3 +57,16 @@ load ../helpers
     run grep -nE -- '^[[:space:]]*"[^"]*/\*\*"' "$perms"
     assert_failure
 }
+
+@test "init.lua runs the reload tick from the inbox ticker, never at load" {
+    local init="$dotfiles_root/home/.config/maki/init.lua"
+    run grep -F 'pcall(require, "reload")' "$init"
+    assert_success
+    # The same watcher the inbox drains on owns the reload cadence.
+    run grep -F 'ticks = rok and { reload.tick } or nil,' "$init"
+    assert_success
+    # A top-level call would run inside the plugin-load window, where
+    # run_command is unavailable; every real call sits in a callback.
+    run grep -nE '^[^[:space:]].*run_command' "$init"
+    assert_failure
+}

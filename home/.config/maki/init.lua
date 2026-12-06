@@ -247,7 +247,16 @@ maki.defer_fn(function()
   if not iok then
     maki.log.warn("inbox: load: " .. tostring(inbox))
   else
-    local ok, err = pcall(inbox.watch, {})
+    -- A self-reload request waits on disk; the inbox's ticker is the only tick
+    -- every interactive session already runs, and loading it here (not at top
+    -- level) keeps live() and run_command out of the plugin-load window.
+    local rok, reload = pcall(require, "reload")
+    if not rok then
+      maki.log.warn("reload: load: " .. tostring(reload))
+    end
+    local ok, err = pcall(inbox.watch, {
+      ticks = rok and { reload.tick } or nil,
+    })
     if not ok then maki.log.warn("inbox: watch: " .. tostring(err)) end
   end
 end, 0)
