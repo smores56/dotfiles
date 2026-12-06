@@ -99,6 +99,24 @@ local function argv_session_id()
   return nil
 end
 
+-- The dispatcher maps a readable slug to a base58 session id, because maki
+-- accepts only base58. A dispatched worker's pin is therefore the slug, not the
+-- id: the map is the one place that knows the readable name.
+local function sid_map_slug(id)
+  local state = maki.uv.os_getenv("XDG_STATE_HOME")
+    or (maki.uv.os_homedir() .. "/.local/state")
+  local raw = maki.fs.read(state .. "/agents/sid-map.json")
+  if type(raw) ~= "string" or raw == "" then return nil end
+  local ok, data = pcall(maki.json.decode, raw)
+  if not ok or type(data) ~= "table" then return nil end
+  for slug, record in pairs(data) do
+    if type(record) == "table" and record.id == id and type(slug) == "string" then
+      return slug
+    end
+  end
+  return nil
+end
+
 -- One session, so the title state is scalars rather than per-id tables.
 local first_prompt, latest_prompt, slug
 local busy, dirty
@@ -125,8 +143,9 @@ local BRANCH_DIRS = { main = true, master = true, dev = true, develop = true, tr
 local function bind(id)
   if not session and type(id) == "string" and id ~= "" then
     session = id
-    -- A resumed custom id has no argv to read, so its shape pins it here.
-    if not PIN and not generated(id) then PIN = id end
+    -- A resumed custom id has no argv to read, so its shape pins it here; a
+    -- dispatched worker pins to its slug from the dispatcher's map.
+    if not PIN then PIN = sid_map_slug(id) or (not generated(id) and id or nil) end
   end
   return session == id
 end
@@ -498,7 +517,7 @@ end
 -- the one id known at load, so paint its pin before the first frame.
 function M.setup(opts)
   local argv = argv_session_id()
-  if argv then PIN = argv end
+  if argv then PIN = sid_map_slug(argv) or argv end
   if PIN then apply_title() end
   install_title()
   return true

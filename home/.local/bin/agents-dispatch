@@ -15,6 +15,7 @@ import fcntl
 import json
 import os
 import re
+import secrets
 import subprocess
 import sys
 import tempfile
@@ -91,12 +92,12 @@ def pane_is_live(pane, live):
 
 
 def prune_map(entries, live):
-    """Drop records whose id no longer names a live session; None is unknown."""
+    """Drop records whose pane no longer names a live session; None is unknown."""
     if live is None:
         return entries, False
     kept, changed = {}, False
     for slug, record in entries.items():
-        if (isinstance(record, dict) and record.get("id") == slug
+        if (isinstance(record, dict) and isinstance(record.get("id"), str) and record["id"]
                 and isinstance(record.get("pane"), str) and record["pane"]
                 and pane_is_live(record["pane"], live)):
             kept[slug] = record
@@ -115,10 +116,10 @@ def read_sid_map(live):
         return kept
 
 
-def record_sid_map(live, session_id, pane):
+def record_sid_map(live, slug, pane, session_id):
     with sid_lock():
         kept, _ = prune_map(load_sid_map(), live)
-        kept[session_id] = {
+        kept[slug] = {
             "id": session_id,
             "pane": pane,
             "created": int(time.time()),
@@ -148,8 +149,21 @@ def worker_slugs(live):
     return slugs
 
 
-def allocate_id(slug, taken):
-    """The id from the slug: the slug, then -2/-3 while a live name owns it."""
+ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
+
+
+def new_id():
+    """A maki session id. maki 0.7.4 accepts base58 only: no '-' or '_'."""
+    n = int.from_bytes(secrets.token_bytes(16), "big")
+    out = []
+    while n:
+        n, r = divmod(n, 58)
+        out.append(ALPHABET[r])
+    return "".join(reversed(out))
+
+
+def unique_name(slug, taken):
+    """The pane name: the slug, then -2/-3 while a live pane owns it."""
     candidate = slug
     n = 2
     while candidate in taken:
@@ -274,17 +288,18 @@ def main():
     taken |= worker_slugs(live)
     if panes is not None:
         taken |= {str(pane.get("title")) for pane in panes if pane.get("title")}
-    # The session id is the readable slug; -2/-3 keeps a live name from being
-    # reused. No migration: a session that already has a random id keeps it.
-    worker = allocate_id(slug, taken)
-    name = worker
+    # The session id stays base58 (maki rejects '-' and '_'); the readable slug
+    # is the pane name and the key of the sid map, which is what titles and
+    # addressing use. No migration: a session that already has an id keeps it.
+    name = unique_name(slug, taken)
+    worker = new_id()
     worktree = None
     run = task = None
     argv = []
-    branch = args.branch or "smores/%s" % worker
+    branch = args.branch or "smores/%s" % name
 
     if args.gate:
-        worktree = repo / ".worktrees" / worker
+        worktree = repo / ".worktrees" / name
         base = "origin/main"
         if call(["git", "-C", str(repo), "rev-parse", "--verify", base]).returncode != 0:
             base = "HEAD"
@@ -317,8 +332,8 @@ def main():
             [
                 "agents-run",
                 "start",
-                "--run", worker,
-                "--task", worker,
+                "--run", slug,
+                "--task", slug,
                 "--repo", str(repo),
                 "--worktree", str(worktree),
                 "--gate", args.gate,
@@ -329,7 +344,7 @@ def main():
         )
         if started.returncode != 0:
             return fail("agents-run start failed: %s" % started.stderr.strip())
-        run, task = worker, worker
+        run, task = slug, slug
         # The worker pane is interactive. agents-run exec captures the child's
         # stdout for a headless JSON result, so a TUI child would exit before
         # the pane appears; run the launcher directly and let agents-collect
@@ -352,7 +367,7 @@ def main():
     mapping.write_text(json.dumps({"run": run, "task": task, "tab": tab, "name": name,
                                    "pane": pane}) + "\n")
     try:
-        record_sid_map(live, worker, pane)
+        record_sid_map(live, name, pane, worker)
     except OSError as exc:
         close_pane(session, pane)
         rollback(repo, worktree, branch, mapping)
@@ -366,7 +381,7 @@ def main():
         sys.stderr.write("agents-dispatch: warning: could not pin the resurrect command: %s\n"
                          % pinned.stderr.strip())
 
-    print(json.dumps({"id": worker, "tab": tab, "pane": pane, "worktree": cwd}))
+    print(json.dumps({"id": worker, "slug": name, "tab": tab, "pane": pane, "worktree": cwd}))
     return 0
 
 

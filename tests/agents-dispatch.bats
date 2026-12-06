@@ -178,6 +178,9 @@ PY
         --goal "fix the flaky test" --accept "the suite passes" --gate "mise run check"
     assert_success
     id=$(printf '%s\n' "$output" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
+    slug=$(printf '%s\n' "$output" | python3 -c 'import json,sys; print(json.load(sys.stdin)["slug"])')
+    assert_equal "$slug" "fix-the-flaky-test"
+    assert_regex "$id" '^[1-9A-HJ-NP-Za-km-z]+$'
     assert_log "git -C $repo worktree add $repo/.worktrees/fix-the-flaky-test -b smores/fix-the-flaky-test HEAD"
     assert_log "agents-run start --run fix-the-flaky-test --task "
     assert_log "--repo $repo --worktree $repo/.worktrees/fix-the-flaky-test --gate mise run check --goal fix the flaky test --interactive"
@@ -197,7 +200,9 @@ PY
         --goal "check why the build is slow" --accept "a short answer" --slug check-why-the-build
     assert_success
     id=$(printf '%s\n' "$output" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
-    assert_equal "$id" "check-why-the-build-2"
+    slug=$(printf '%s\n' "$output" | python3 -c 'import json,sys; print(json.load(sys.stdin)["slug"])')
+    assert_equal "$slug" "check-why-the-build-2"
+    assert_regex "$id" '^[1-9A-HJ-NP-Za-km-z]+$'
     assert_log "action new-pane --stacked --near-current-pane --name check-why-the-build-2 --cwd $repo --"
 }
 
@@ -237,19 +242,21 @@ PY
     assert_failure
 }
 
-@test "a dispatched session id is the readable slug" {
+@test "a dispatched session id is base58 and the slug is the readable name" {
     run env PATH="$fake:$PATH" "$dispatch" --repo "$repo" \
         --goal "fix the flaky test" --accept "the suite passes" --gate "mise run check"
     assert_success
     id=$(printf '%s\n' "$output" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
-    assert_equal "$id" "fix-the-flaky-test"
-    assert_log "agents-worker fix-the-flaky-test"
+    slug=$(printf '%s\n' "$output" | python3 -c 'import json,sys; print(json.load(sys.stdin)["slug"])')
+    assert_equal "$slug" "fix-the-flaky-test"
+    assert_regex "$id" '^[1-9A-HJ-NP-Za-km-z]+$'
+    assert_log "agents-worker $id"
     assert_log "action new-pane --stacked --near-current-pane --name fix-the-flaky-test --cwd $repo/.worktrees/fix-the-flaky-test --"
-    run python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); e=d["fix-the-flaky-test"]; assert e["id"]=="fix-the-flaky-test" and e["pane"]=="terminal_9" and isinstance(e["created"],int)' \
+    run python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); e=d["fix-the-flaky-test"]; assert e["id"]!="fix-the-flaky-test" and e["pane"]=="terminal_9" and isinstance(e["created"],int)' \
         "$XDG_STATE_HOME/agents/sid-map.json"
     assert_success
     run python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["run"]=="fix-the-flaky-test" and d["task"]=="fix-the-flaky-test" and d["name"]=="fix-the-flaky-test"' \
-        "$XDG_STATE_HOME/agents/workers/fix-the-flaky-test.json"
+        "$XDG_STATE_HOME/agents/workers/$id.json"
     assert_success
 }
 
@@ -257,15 +264,15 @@ PY
     run env PATH="$fake:$PATH" "$dispatch" --repo "$repo" \
         --goal "check the build" --accept "a short answer" --slug same-slug
     assert_success
-    first=$(printf '%s\n' "$output" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
+    first=$(printf '%s\n' "$output" | python3 -c 'import json,sys; print(json.load(sys.stdin)["slug"])')
     assert_equal "$first" "same-slug"
     run env PATH="$fake:$PATH" "$dispatch" --repo "$repo" \
         --goal "check the build" --accept "a short answer" --slug same-slug
     assert_success
-    second=$(printf '%s\n' "$output" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
+    second=$(printf '%s\n' "$output" | python3 -c 'import json,sys; print(json.load(sys.stdin)["slug"])')
     assert_equal "$second" "same-slug-2"
     assert_log "action new-pane --stacked --near-current-pane --name same-slug-2 --cwd $repo --"
-    run python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert set(d)=={"same-slug","same-slug-2"}; assert all(k==v["id"] for k,v in d.items())' \
+    run python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert set(d)=={"same-slug","same-slug-2"}; assert all(k!=v["id"] for k,v in d.items())' \
         "$XDG_STATE_HOME/agents/sid-map.json"
     assert_success
 }
@@ -274,15 +281,15 @@ PY
     run env PATH="$fake:$PATH" "$dispatch" --repo "$repo" \
         --goal "check the build" --accept "a short answer" --slug same-slug
     assert_success
-    first=$(printf '%s\n' "$output" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
+    first=$(printf '%s\n' "$output" | python3 -c 'import json,sys; print(json.load(sys.stdin)["slug"])')
     assert_equal "$first" "same-slug"
     drop_pane same-slug
     run env PATH="$fake:$PATH" "$dispatch" --repo "$repo" \
         --goal "check the build" --accept "a short answer" --slug same-slug
     assert_success
-    second=$(printf '%s\n' "$output" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
+    second=$(printf '%s\n' "$output" | python3 -c 'import json,sys; print(json.load(sys.stdin)["slug"])')
     assert_equal "$second" "same-slug"
-    run python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert set(d)=={"same-slug"} and d["same-slug"]["id"]=="same-slug"' \
+    run python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert set(d)=={"same-slug"} and d["same-slug"]["id"]!="same-slug"' \
         "$XDG_STATE_HOME/agents/sid-map.json"
     assert_success
 }
