@@ -405,10 +405,11 @@ def socket_unit(env):
             expect(focused["focused"] == "terminal_99", focused)
             expect(number(field_bytes(action_body(135), 1), 1) == 99, action_body(135))
 
-            # A pane this server did not spawn and no dispatch owns is refused,
-            # even with force: the session is shared with the human.
-            result, text = client.call("pane_close", {"pane": "terminal_99", "force": True})
-            expect(result["isError"] and "did not spawn" in text, text)
+            # Closing is not ownership-gated: a foreign pane closes with its
+            # attention still guarded, while rename stays owned.
+            result, closed = client.call("pane_close", {"pane": "terminal_99", "force": True})
+            expect(not result["isError"] and closed["closed"] == "terminal_99", closed)
+            expect(number(field_bytes(action_body(125), 1), 1) == 99, action_body(125))
             result, text = client.call("pane_rename", {"pane": "terminal_99", "name": "worker"})
             expect(result["isError"] and "did not spawn" in text, text)
 
@@ -446,8 +447,9 @@ def socket_unit(env):
 
             result, text = client.call("tab_close", {"id": 3})
             expect(result["isError"] and "refusing to close" in text, text)
-            result, text = client.call("tab_close", {"id": 3, "force": True})
-            expect(result["isError"] and "no dispatch owns it" in text, text)
+            result, closed = client.call("tab_close", {"id": 3, "force": True})
+            expect(not result["isError"] and closed["closed_tab"] == 3, closed)
+            expect(number(action_body(102), 1) == 3, action_body(102))
 
             result, swap = client.call("swap_apply", {"name": "wall4", "tab": 3})
             expect(swap["swap"] == "wall4", swap)
@@ -529,8 +531,8 @@ def socket_unit(env):
             expect(not result["isError"] and focused["focused"] == "0", focused)
             result, text = client.call("pane_rename", {"pane": 0, "name": "zero"})
             expect(result["isError"] and "did not spawn" in text, text)
-            result, text = client.call("pane_close", {"pane": 0, "force": True})
-            expect(result["isError"] and "did not spawn" in text, text)
+            result, closed = client.call("pane_close", {"pane": 0, "force": True})
+            expect(not result["isError"] and closed["closed"] == "0", closed)
         finally:
             client.close()
             server.close()
@@ -687,13 +689,19 @@ def unit():
 
         result, text = client.call("pane_close", {"pane": "terminal_1"})
         expect(result["isError"] and "refusing to close" in text, text)
-        result, text = client.call("pane_close", {"pane": "terminal_1", "force": True})
-        expect(result["isError"] and "did not spawn" in text, text)
+        result, closed = client.call("pane_close", {"pane": "terminal_1", "force": True})
+        expect(not result["isError"] and closed["closed"] == "terminal_1", closed)
+        # Force covers unseen attention, not ownership: a quiet foreign pane and
+        # tab close without it.
+        result, closed = client.call("pane_close", {"pane": "terminal_3"})
+        expect(not result["isError"] and closed["closed"] == "terminal_3", closed)
+        result, closed = client.call("tab_close", {"id": 1})
+        expect(not result["isError"] and closed["closed_tab"] == 1, closed)
 
         result, text = client.call("tab_close", {"id": 0})
         expect(result["isError"] and "refusing to close" in text, text)
-        result, text = client.call("tab_close", {"id": 0, "force": True})
-        expect(result["isError"] and "no dispatch owns it" in text, text)
+        result, closed = client.call("tab_close", {"id": 0, "force": True})
+        expect(not result["isError"] and closed["closed_tab"] == 0, closed)
 
         result, text = client.call("tab_create", {"name": "docs", "cwd": "/repo", "command": "hx", "args": ["README.md"], "no_focus": True})
         expect(result["isError"] is False and text["tab"] == "2", text)

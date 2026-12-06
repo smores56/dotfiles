@@ -489,7 +489,7 @@ def tool_pane_focus(session, args):
     return {"session": session, "focused": str(pane_id)}
 
 
-def tool_pane_close(session, args, owned=True):
+def tool_pane_close(session, args, owned=False):
     pane_id = args.get("pane")
     if pane_id is None:
         raise ToolError("pane is required")
@@ -590,7 +590,7 @@ def tool_tab_close(session, args):
     if args.get("id") is None:
         raise ToolError("id is required")
     tab_id = as_int(args["id"], "id")
-    guard_close(session, tab=tab_id, force=as_bool(args.get("force")))
+    guard_close(session, tab=tab_id, force=as_bool(args.get("force")), owned=False)
     zellij_call(session, lambda: zellij_rpc.close_tab(session, tab_id))
     return {"session": session, "closed_tab": tab_id}
 
