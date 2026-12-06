@@ -100,6 +100,11 @@ build_fixture() {
     local status=0
     checkout=$checkouts/$1
     checkout_copy "$checkout" "${2:-base}"
+    # ssh refuses a group-writable config include, and the checkout's mode is
+    # whatever git and the umask left plus whatever a bootstrap touched: the
+    # fixture is its own checkout, so give it the mode a machine's bootstrap
+    # guarantees (scripts/bootstrap-task.sh) instead of the live tree's.
+    chmod 600 "$checkout/identity/.ssh/config" "$checkout/identity/.ssh/smortress.conf"
     mkdir -p "$BATS_FILE_TMPDIR/$1"
     run_mise "$BATS_FILE_TMPDIR/$1" "$2" dot apply >/dev/null || status=$?
     # The skills live with the sdlc checkout, not this tree; link them for the
