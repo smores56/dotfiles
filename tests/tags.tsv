@@ -63,8 +63,8 @@ link-sdlc-skills	scripts/link-sdlc-skills.sh tests/link-sdlc-skills.bats
 bootstrap-task	mise.toml mise.lock mise.*.toml mise.*.lock global/* desktop/* identity/* work/* scripts/bootstrap-task.sh scripts/install-*.sh home/.local/bin/* home/.config/systemd/user/* home/Library/LaunchAgents/*
 agents-mcp	home/.local/bin/agents-mcp identity/.config/maki/mcp.toml desktop/.config/systemd/user/agents-mcp.service tests/agents-mcp/* tests/agents-mcp/fake_zellij/* tests/agents-mcp.bats
 agents-zellij-rpc	home/.local/bin/agents-zellij-rpc home/.local/bin/agents_docs.py tests/agents-zellij-rpc.bats tests/agents-zellij-rpc/* tests/agents-mcp/fake_zellij/*
-agents-env	home/.local/bin/agents_zellij.py home/.local/bin/agents-mcp home/.local/bin/agents-collect home/.local/bin/agents-session home/.local/bin/agents-tab home/.local/bin/agents-run tests/agents-env.bats
-agents-lookups	home/.local/bin/agents_zellij.py home/.local/bin/agents-mcp home/.local/bin/agents-collect home/.local/bin/agents-session home/.local/bin/agents-tab home/.local/bin/agents-run tests/agents-lookups.bats
+agents-env	home/.local/bin/agents_zellij.py home/.local/bin/agents-mcp home/.local/bin/agents-collect home/.local/bin/agents-session home/.local/bin/agents-tab home/.local/bin/agents-run home/.local/bin/agents-dispatch tests/agents-env.bats
+agents-lookups	home/.local/bin/agents_zellij.py home/.local/bin/agents-mcp home/.local/bin/agents-collect home/.local/bin/agents-session home/.local/bin/agents-tab home/.local/bin/agents-run home/.local/bin/agents-dispatch tests/agents-lookups.bats
 install-claude-mcp	scripts/install-claude-mcp.sh tests/install-claude-mcp.bats home/.local/bin/agents-mcp
 maki-orchestrator	home/.config/maki/lua/orchestrator.lua home/.config/maki/init.lua tests/lua/orchestrator_spec.lua tests/lua/identity_spec.lua tests/maki-orchestrator.bats
 maki-worker-watch	home/.config/maki/lua/worker_watch.lua home/.config/maki/init.lua tests/lua/worker_watch_spec.lua tests/maki-worker-watch.bats

@@ -201,7 +201,7 @@ PY
 }
 
 @test "no wrapper redefines the lookup helpers" {
-    for wrapper in agents-mcp agents-collect agents-session agents-tab agents-run; do
+    for wrapper in agents-mcp agents-collect agents-session agents-tab agents-run agents-dispatch; do
         run grep -Eq '^def (terminal_pane|pane_id|pane_ref|is_live)\(' "$bin/$wrapper"
         assert_failure
         run grep -q '^import agents_zellij' "$bin/$wrapper"

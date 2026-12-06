@@ -38,6 +38,9 @@ printf '%s\n' "$line" >> "$LOG"
 case " $* " in
     *" list-tabs "*) cat "$TABS" ;;
     *" list-panes "*) cat "$PANES" ;;
+    *" close-pane "*)
+        printf 'close-pane-pane-id=[%s]\n' "${ZELLIJ_PANE_ID:-}" >> "$LOG"
+        ;;
     *" new-pane "*)
         printf 'new-pane-pane-id=%s\n' "${ZELLIJ_PANE_ID:-}" >> "$LOG"
         [ "${FAKE_PANE_FAIL:-}" = "" ] || exit 1
@@ -145,6 +148,14 @@ PY
         --goal "check why the build is slow" --accept "a short answer"
     assert_success
     assert_log "new-pane-pane-id=terminal_42"
+}
+
+@test "a targeted close strips the caller's pane id" {
+    run env PATH="$fake:$PATH" ZELLIJ_PANE_ID=terminal_42 FAKE_NO_PANE=1 "$dispatch" --repo "$repo" \
+        --goal "check why the build is slow" --accept "a short answer"
+    assert_failure 2
+    assert_log "new-pane-pane-id=terminal_42"
+    assert_log 'close-pane-pane-id=[]'
 }
 
 @test "the brief asks for progress reports when an orchestrator session is set" {

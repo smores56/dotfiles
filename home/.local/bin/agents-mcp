@@ -374,14 +374,15 @@ def guard_close(session, pane_id=None, tab=None, force=False):
 def close_pane_and_maybe_tab(session, pane, panes):
     """Close a pane, then its tab once no other non-plugin pane shares it.
 
-    The guard's listing rules out an emptied tab; re-list after the close before
-    closing the tab so a concurrent spawn into it is not closed too. Plugin
-    panes are not tab content.
+    `panes` is the guard's pre-close listing. The post-close listing decides:
+    a sibling that closes concurrently cannot leave an empty tab behind, and a
+    concurrent spawn into the tab is not closed with it. Plugin panes are not
+    tab content.
     """
     kind, number = agents_zellij.pane_ref(agents_zellij.pane_id(pane))
     zellij_call(session, lambda: zellij_rpc.close_pane(session, number, kind))
     tab_id = pane.get("tab_id")
-    if tab_id is None or not agents_zellij.tab_is_empty(panes, tab_id, closing=pane):
+    if tab_id is None:
         return
     if agents_zellij.tab_is_empty(zellij_list_panes(session), tab_id):
         zellij_call(session, lambda: zellij_rpc.close_tab(session, tab_id))

@@ -38,8 +38,8 @@ def slugify(text):
     return ("-".join(words)[:32].strip("-")) or "task"
 
 
-def call(argv, cwd=None, stdin=None):
-    return subprocess.run(argv, cwd=cwd, input=stdin, text=True, capture_output=True)
+def call(argv, cwd=None, stdin=None, env=None):
+    return subprocess.run(argv, cwd=cwd, input=stdin, text=True, capture_output=True, env=env)
 
 
 def fail(message):
@@ -191,7 +191,8 @@ def restore_focus(session, pane):
 
 def close_pane(session, pane):
     if pane is not None:
-        call([ZELLIJ, "--session", session, "action", "close-pane", "--pane-id", pane])
+        call([ZELLIJ, "--session", session, "action", "close-pane", "--pane-id", pane],
+             env=agents_zellij.clean_env())
 
 
 def clear_pane_name(session, pane):

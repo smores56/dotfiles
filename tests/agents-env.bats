@@ -147,7 +147,7 @@ PY
 }
 
 @test "no wrapper redefines the env helpers" {
-    for wrapper in agents-mcp agents-collect agents-session agents-tab agents-run; do
+    for wrapper in agents-mcp agents-collect agents-session agents-tab agents-run agents-dispatch; do
         run grep -Eq '^def (host_session|session|state_root|agents_state|clean_env)\(' "$bin/$wrapper"
         assert_failure
         run grep -q 'XDG_STATE_HOME' "$bin/$wrapper"

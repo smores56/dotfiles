@@ -601,6 +601,16 @@ def close_emptied_tab_unit(env):
             result, closed = client.call("pane_close", {"pane": "terminal_9"})
             expect(not result["isError"] and closed["closed"] == "terminal_9", closed)
             expect(102 not in variants(), variants())
+
+            # terminal_8 can exit between the guard's listing and the close.
+            # The post-close listing is authoritative, so tab 5 must still go.
+            seen.clear()
+            replies[98] = [socket_log(json.dumps([neighbor, closing])),
+                           socket_log(json.dumps([]))]
+            result, closed = client.call("pane_close", {"pane": "terminal_9"})
+            expect(not result["isError"] and closed["closed"] == "terminal_9", closed)
+            expect(102 in variants(), variants())
+            expect(number_field(last(102), 1) == 5, last(102))
         finally:
             client.close()
             server.close()
