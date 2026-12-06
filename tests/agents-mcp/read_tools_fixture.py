@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Generate or check the read-tool parity fixture from agents-mcp's TOOLS.
+"""Generate or check the Lua tool parity fixture from agents-mcp's TOOLS.
 
-The Lua read tools must keep the same name, description, and input schema as
-the MCP server Claude still uses. The checked-in fixture is a Lua table so the
-standalone Lua spec can compare it without a JSON parser; this generator makes
-that fixture reproducible from the source of truth.
+The Lua read and write tools must keep the same name, description, and input
+schema as the MCP server Claude still uses. The checked-in fixture is a Lua
+table so the standalone Lua spec can compare it without a JSON parser; this
+generator makes that fixture reproducible from the source of truth.
 
 Usage:
     read_tools_fixture.py --write   rewrite the fixture
@@ -25,6 +25,16 @@ ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
 SERVER = os.path.join(ROOT, "home", ".local", "bin", "agents-mcp")
 FIXTURE = os.path.join(ROOT, "tests", "lua", "fixtures", "agents_read_tools.lua")
 READ_TOOLS = {"session_info", "pane_list", "pane_read", "attention_list", "tab_list"}
+WRITE_TOOLS = {
+    "pane_spawn",
+    "pane_focus",
+    "pane_close",
+    "pane_rename",
+    "panes_stack",
+    "tab_focus",
+    "tab_close",
+}
+TOOL_NAMES = READ_TOOLS | WRITE_TOOLS
 IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
 
@@ -33,7 +43,7 @@ def load_tools():
     spec = importlib.util.spec_from_loader(loader.name, loader)
     module = importlib.util.module_from_spec(spec)
     loader.exec_module(module)
-    return [tool for tool in module.TOOLS if tool["name"] in READ_TOOLS]
+    return [tool for tool in module.TOOLS if tool["name"] in TOOL_NAMES]
 
 
 def lua(value, indent):
@@ -109,7 +119,7 @@ def main(argv=None):
             tofile="agents-mcp TOOLS",
         ))
         return 1
-    print("agents read tools fixture: ok")
+    print("agents tools fixture: ok")
     return 0
 
 

@@ -68,11 +68,194 @@ return {
     }
   },
   {
+    name = "pane_spawn",
+    description = "Open a pane running a command in the bound session. Returns the created pane id. Prefer no_focus=true so the human is not yanked. stacked adds it to a pane stack; floating/pinned create an overlay.",
+    schema = {
+      type = "object",
+      properties = {
+        command = {
+          type = "string",
+          description = "Executable to run, e.g. maki, claude, hx, or sh. Passed directly, never through a shell."
+        },
+        args = {
+          type = "array",
+          items = {
+            type = "string"
+          },
+          description = "Arguments passed to command."
+        },
+        tab = {
+          type = "integer",
+          description = "Target tab id. Default: the active tab."
+        },
+        cwd = {
+          type = "string",
+          description = "Working directory for the pane."
+        },
+        direction = {
+          type = "string",
+          enum = {
+            "right",
+            "down"
+          },
+          description = "Split direction for a tiled pane."
+        },
+        stacked = {
+          type = "boolean",
+          description = "Open into the tab's pane stack. Conflicts with floating and direction."
+        },
+        floating = {
+          type = "boolean",
+          description = "Open as a floating pane."
+        },
+        pinned = {
+          type = "boolean",
+          description = "Keep a floating pane visible when floats are toggled. Requires floating."
+        },
+        name = {
+          type = "string",
+          description = "Pane title shown in the frame and stack."
+        },
+        no_focus = {
+          type = "boolean",
+          description = "Open without changing any client's focus."
+        },
+        close_on_exit = {
+          type = "boolean",
+          description = "Close the pane as soon as the command exits."
+        }
+      },
+      required = {
+        "command"
+      },
+      additionalProperties = false
+    }
+  },
+  {
+    name = "pane_focus",
+    description = "Focus a pane by id, switching tab if needed.",
+    schema = {
+      type = "object",
+      properties = {
+        pane = {
+          type = "string",
+          description = "Pane id such as terminal_3 or 3."
+        }
+      },
+      required = {
+        "pane"
+      },
+      additionalProperties = false
+    }
+  },
+  {
+    name = "pane_close",
+    description = "Close a pane. Refuses when the pane has unseen NeedsYou or Failed attention unless force=true.",
+    schema = {
+      type = "object",
+      properties = {
+        pane = {
+          type = "string",
+          description = "Pane id."
+        },
+        force = {
+          type = "boolean",
+          description = "Close despite unseen attention."
+        }
+      },
+      required = {
+        "pane"
+      },
+      additionalProperties = false
+    }
+  },
+  {
+    name = "pane_rename",
+    description = "Rename a pane. Titles are for humans; keep using the pane id for addressing.",
+    schema = {
+      type = "object",
+      properties = {
+        pane = {
+          type = "string",
+          description = "Pane id."
+        },
+        name = {
+          type = "string",
+          description = "New pane title."
+        }
+      },
+      required = {
+        "pane",
+        "name"
+      },
+      additionalProperties = false
+    }
+  },
+  {
+    name = "panes_stack",
+    description = "Stack two or more existing panes into one pane stack, showing their titles in a list with one expanded.",
+    schema = {
+      type = "object",
+      properties = {
+        panes = {
+          type = "array",
+          items = {
+            type = "string"
+          },
+          description = "Pane ids to stack, at least two."
+        }
+      },
+      required = {
+        "panes"
+      },
+      additionalProperties = false
+    }
+  },
+  {
     name = "tab_list",
     description = "List tabs with stable tab id, name, active flag, and attention counts.",
     schema = {
       type = "object",
       properties = {},
+      additionalProperties = false
+    }
+  },
+  {
+    name = "tab_focus",
+    description = "Focus a tab by stable id or by name.",
+    schema = {
+      type = "object",
+      properties = {
+        id = {
+          type = "integer",
+          description = "Stable tab id."
+        },
+        name = {
+          type = "string",
+          description = "Tab name."
+        }
+      },
+      additionalProperties = false
+    }
+  },
+  {
+    name = "tab_close",
+    description = "Close a tab by stable id. Refuses when its panes have unseen NeedsYou or Failed attention unless force=true.",
+    schema = {
+      type = "object",
+      properties = {
+        id = {
+          type = "integer",
+          description = "Stable tab id."
+        },
+        force = {
+          type = "boolean",
+          description = "Close despite unseen attention."
+        }
+      },
+      required = {
+        "id"
+      },
       additionalProperties = false
     }
   },

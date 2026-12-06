@@ -410,6 +410,305 @@ local function tab_list(_input)
   return emit({ session = session, tabs = tabs })
 end
 
+local MALFORMED_PANES = "Malformed pane ids: %s, expecting a space separated list of either a bare integer "
+  .. "(eg. 1), a terminal pane id (eg. terminal_1) or a plugin pane id (eg. plugin_1)"
+
+local function strip(text)
+  return (tostring(text):gsub("^%s+", ""):gsub("%s+$", ""))
+end
+
+local function tool_state_root()
+  return state_root() .. "/agents/tool-state"
+end
+
+-- agents-mcp kept SPAWNED_PANES in process memory; a /reload replaces this Lua
+-- module, so the empty marker file is the ownership record. One file per pane
+-- number keeps the directory the only shared state, with no read-modify-write.
+local function spawn_marker(number)
+  return tool_state_root() .. "/spawned/" .. tostring(number)
+end
+
+local function spawned(number)
+  return maki.fs.read(spawn_marker(number)) ~= nil
+end
+
+local function mark_spawned(number)
+  local ok = maki.fs.mkdir(tool_state_root() .. "/spawned", { parents = true })
+  if not ok then return end
+  local wrote, err = maki.fs.atomic_write(spawn_marker(number), "")
+  if not wrote and maki.log and maki.log.warn then
+    maki.log.warn("agents_tools: could not record spawn marker: " .. tostring(err))
+  end
+end
+
+-- The panes a dispatch recorded: the only foreign panes a tab close may own.
+local function worker_panes()
+  local panes = {}
+  local dir = state_root() .. "/agents/workers"
+  for _, entry in ipairs(maki.fs.dir(dir) or {}) do
+    local name, kind = entry[1], entry[2]
+    if kind == "file" and name:match("%.json$") then
+      local raw = maki.fs.read(dir .. "/" .. name)
+      if raw then
+        local ok, doc = pcall(maki.json.decode, raw)
+        if ok and type(doc) == "table" and doc ~= maki.NIL then
+          local pane = doc.pane
+          if type(pane) == "string" and pane ~= "" then
+            local _, number = pane_ref(pane)
+            panes[number] = true
+          end
+        end
+      end
+    end
+  end
+  return panes
+end
+
+local function guard_owned(pane)
+  local kind, number = pane_ref(pane.id)
+  if kind == "plugin" then
+    return "refusing to touch a plugin pane: " .. tostring(pane.id)
+  end
+  if spawned(number) or worker_panes()[number] then return nil end
+  return "refusing to touch pane " .. tostring(pane.id)
+    .. ": this server did not spawn it and no dispatch owns it"
+end
+
+local function guard_owned_tab(tab, panes)
+  local workers = worker_panes()
+  for _, candidate in ipairs(panes) do
+    if candidate.tab_id == tab then
+      local kind, number = pane_ref(pane_id(candidate))
+      if kind == "terminal" and workers[number] then return nil end
+    end
+  end
+  return "refusing to close tab " .. tostring(tab) .. ": no dispatch owns it"
+end
+
+local function risky_panes(panes, tab, closing)
+  local risky = {}
+  for _, candidate in ipairs(panes) do
+    if not candidate.is_plugin
+      and (tab == nil or candidate.tab_id == tab)
+      and (closing == nil or candidate == closing) then
+      local attention = attention_of(candidate)
+      local status = attention.status
+      if (status == "NeedsYou" or status == "Failed") and not as_bool(attention.seen) then
+        risky[#risky + 1] = candidate
+      end
+    end
+  end
+  return risky
+end
+
+local function attention_error(risky)
+  local details = {}
+  for _, pane in ipairs(risky) do
+    local attention = attention_of(pane)
+    local text = attention.text
+    if text == nil or text == "" then text = "no text" end
+    details[#details + 1] = string.format(
+      "%s (%s: %s)", tostring(pane.id), tostring(attention.status), tostring(text)
+    )
+  end
+  return "refusing to close; unseen attention: " .. table.concat(details, ", ")
+    .. ". Pass force=true to close anyway."
+end
+
+local function require_pane(ref)
+  local panes, err = list_op("list_panes")
+  if not panes then return nil, nil, err end
+  local pane = find_pane(panes, ref)
+  if not pane then return nil, nil, "pane not found: " .. tostring(ref) end
+  return pane, panes
+end
+
+-- Zellij keeps an emptied tab around; close it only when the pane being closed
+-- was the last non-plugin content, and re-list first so a concurrent spawn into
+-- it is not closed too. Plugin panes are not tab content.
+local function tab_is_empty(panes, tab, closing)
+  if tab == nil or tab == maki.NIL then return false end
+  local closing_id = closing and pane_id(closing)
+  for _, candidate in ipairs(panes or {}) do
+    if candidate.tab_id == tab and not candidate.is_plugin then
+      if closing_id == nil or pane_id(candidate) ~= closing_id then return false end
+    end
+  end
+  return true
+end
+
+local function pane_spawn(input)
+  local command = input.command
+  if command == nil or command == maki.NIL or command == "" then
+    return tool_error("command is required")
+  end
+  local extra = input.args or {}
+  if type(extra) ~= "table" then return tool_error("args must be a list of strings") end
+  for _, item in ipairs(extra) do
+    if type(item) ~= "string" then return tool_error("args must be a list of strings") end
+  end
+  local direction = input.direction
+  if direction == maki.NIL then direction = nil end
+  local cwd = input.cwd
+  if cwd == maki.NIL then cwd = nil end
+  local name = input.name
+  if name == maki.NIL then name = nil end
+  local floating = as_bool(input.floating)
+  local stacked = as_bool(input.stacked)
+  local pinned = as_bool(input.pinned)
+  if pinned and not floating then return tool_error("pinned requires floating") end
+  if stacked and (floating or direction) then
+    return tool_error("stacked conflicts with floating and direction")
+  end
+  local tab, tab_err = as_int(input.tab, "tab")
+  if tab_err then return tool_error(tab_err) end
+  if direction ~= nil and direction ~= "right" and direction ~= "down" then
+    return tool_error("direction must be right or down")
+  end
+  if floating and direction then
+    return tool_error("--floating cannot be used with --direction")
+  end
+  local result, err = rpc({
+    op = "new_pane",
+    command = tostring(command),
+    args = extra,
+    tab = tab,
+    direction = direction,
+    floating = floating,
+    pinned = pinned,
+    stacked = stacked,
+    cwd = cwd,
+    name = name,
+    no_focus = as_bool(input.no_focus),
+    close_on_exit = as_bool(input.close_on_exit),
+  })
+  if not result then return tool_error(err) end
+  local pane = strip(result.output)
+  local kind, number = pane_ref(pane)
+  if kind == "terminal" then mark_spawned(number) end
+  local argv = { tostring(command) }
+  for _, item in ipairs(extra) do argv[#argv + 1] = item end
+  return emit({ session = result.session, pane = pane, command = argv })
+end
+
+local function pane_focus(input)
+  if input.pane == nil or input.pane == maki.NIL then
+    return tool_error("pane is required")
+  end
+  local pane, _, err = require_pane(input.pane)
+  if not pane then return tool_error(err) end
+  local result, rpc_err = rpc({ op = "focus_pane", pane = tostring(input.pane) })
+  if not result then return tool_error(rpc_err) end
+  return emit({ session = result.session, focused = tostring(input.pane) })
+end
+
+local function pane_close(input)
+  if input.pane == nil or input.pane == maki.NIL then
+    return tool_error("pane is required")
+  end
+  local pane, panes, err = require_pane(input.pane)
+  if not pane then return tool_error(err) end
+  if pane.is_plugin then
+    return tool_error("refusing to close a plugin pane: " .. tostring(input.pane))
+  end
+  local force = as_bool(input.force)
+  local risky = risky_panes(panes, nil, pane)
+  if #risky > 0 and not force then return tool_error(attention_error(risky)) end
+  -- force covers unseen attention, never ownership.
+  local ownership = guard_owned(pane)
+  if ownership then return tool_error(ownership) end
+  local result, rpc_err = rpc({ op = "close_pane", pane = pane_id(pane) })
+  if not result then return tool_error(rpc_err) end
+  local tab_id = pane.tab_id
+  if tab_is_empty(panes, tab_id, pane) then
+    local after, after_err = list_op("list_panes")
+    if not after then return tool_error(after_err) end
+    if tab_is_empty(after, tab_id) then
+      local closed, close_err = rpc({ op = "close_tab", tab = tab_id })
+      if not closed then return tool_error(close_err) end
+    end
+  end
+  return emit({ session = result.session, closed = tostring(input.pane) })
+end
+
+local function pane_rename(input)
+  local name = input.name
+  if input.pane == nil or input.pane == maki.NIL
+    or name == nil or name == maki.NIL or name == "" then
+    return tool_error("pane and name are required")
+  end
+  local pane, _, err = require_pane(input.pane)
+  if not pane then return tool_error(err) end
+  local ownership = guard_owned(pane)
+  if ownership then return tool_error(ownership) end
+  local result, rpc_err = rpc({
+    op = "rename_pane",
+    pane = tostring(input.pane),
+    name = tostring(name),
+  })
+  if not result then return tool_error(rpc_err) end
+  return emit({
+    session = result.session,
+    renamed = tostring(input.pane),
+    name = tostring(name),
+  })
+end
+
+local function panes_stack(input)
+  local panes = input.panes or {}
+  if type(panes) ~= "table" or #panes < 2 then
+    return tool_error("panes must be a list of at least two pane ids")
+  end
+  local values, malformed = {}, {}
+  for _, item in ipairs(panes) do
+    local value = tostring(item)
+    values[#values + 1] = value
+    local _, number = pane_ref(value)
+    if not tostring(number):match("^%d+$") then malformed[#malformed + 1] = value end
+  end
+  if #malformed > 0 then
+    return tool_error(string.format(MALFORMED_PANES, table.concat(malformed, ", ")))
+  end
+  local result, err = rpc({ op = "stack_panes", panes = values })
+  if not result then return tool_error(err) end
+  return emit({ session = result.session, stacked = values })
+end
+
+local function tab_focus(input)
+  if input.id ~= nil and input.id ~= maki.NIL then
+    local tab_id, err = as_int(input.id, "id")
+    if err then return tool_error(err) end
+    local result, rpc_err = rpc({ op = "go_to_tab", tab = tab_id })
+    if not result then return tool_error(rpc_err) end
+    return emit({ session = result.session, focused_tab = tab_id })
+  end
+  if type(input.name) == "string" and input.name ~= "" then
+    local result, rpc_err = rpc({ op = "go_to_tab_name", name = input.name })
+    if not result then return tool_error(rpc_err) end
+    return emit({ session = result.session, focused_tab = input.name })
+  end
+  return tool_error("id or name is required")
+end
+
+local function tab_close(input)
+  if input.id == nil or input.id == maki.NIL then
+    return tool_error("id is required")
+  end
+  local tab_id, err = as_int(input.id, "id")
+  if err then return tool_error(err) end
+  local panes, list_err = list_op("list_panes")
+  if not panes then return tool_error(list_err) end
+  local force = as_bool(input.force)
+  local risky = risky_panes(panes, tab_id, nil)
+  if #risky > 0 and not force then return tool_error(attention_error(risky)) end
+  -- force covers unseen attention, never ownership.
+  local ownership = guard_owned_tab(tab_id, panes)
+  if ownership then return tool_error(ownership) end
+  local result, rpc_err = rpc({ op = "close_tab", tab = tab_id })
+  if not result then return tool_error(rpc_err) end
+  return emit({ session = result.session, closed_tab = tab_id })
+end
+
 local TOOLS = {
   {
     name = "session_info",
@@ -462,6 +761,110 @@ local TOOLS = {
     description = "List tabs with stable tab id, name, active flag, and attention counts.",
     schema = { type = "object", properties = {}, additionalProperties = false },
     handler = tab_list,
+  },
+  {
+    name = "pane_spawn",
+    description = "Open a pane running a command in the bound session. Returns the created pane id. Prefer no_focus=true so the human is not yanked. stacked adds it to a pane stack; floating/pinned create an overlay.",
+    schema = {
+      type = "object",
+      properties = {
+        command = { type = "string", description = "Executable to run, e.g. maki, claude, hx, or sh. Passed directly, never through a shell." },
+        args = { type = "array", items = { type = "string" }, description = "Arguments passed to command." },
+        tab = { type = "integer", description = "Target tab id. Default: the active tab." },
+        cwd = { type = "string", description = "Working directory for the pane." },
+        direction = { type = "string", enum = { "right", "down" }, description = "Split direction for a tiled pane." },
+        stacked = { type = "boolean", description = "Open into the tab's pane stack. Conflicts with floating and direction." },
+        floating = { type = "boolean", description = "Open as a floating pane." },
+        pinned = { type = "boolean", description = "Keep a floating pane visible when floats are toggled. Requires floating." },
+        name = { type = "string", description = "Pane title shown in the frame and stack." },
+        no_focus = { type = "boolean", description = "Open without changing any client's focus." },
+        close_on_exit = { type = "boolean", description = "Close the pane as soon as the command exits." },
+      },
+      required = { "command" },
+      additionalProperties = false,
+    },
+    handler = pane_spawn,
+  },
+  {
+    name = "pane_focus",
+    description = "Focus a pane by id, switching tab if needed.",
+    schema = {
+      type = "object",
+      properties = {
+        pane = { type = "string", description = "Pane id such as terminal_3 or 3." },
+      },
+      required = { "pane" },
+      additionalProperties = false,
+    },
+    handler = pane_focus,
+  },
+  {
+    name = "pane_close",
+    description = "Close a pane. Refuses when the pane has unseen NeedsYou or Failed attention unless force=true.",
+    schema = {
+      type = "object",
+      properties = {
+        pane = { type = "string", description = "Pane id." },
+        force = { type = "boolean", description = "Close despite unseen attention." },
+      },
+      required = { "pane" },
+      additionalProperties = false,
+    },
+    handler = pane_close,
+  },
+  {
+    name = "pane_rename",
+    description = "Rename a pane. Titles are for humans; keep using the pane id for addressing.",
+    schema = {
+      type = "object",
+      properties = {
+        pane = { type = "string", description = "Pane id." },
+        name = { type = "string", description = "New pane title." },
+      },
+      required = { "pane", "name" },
+      additionalProperties = false,
+    },
+    handler = pane_rename,
+  },
+  {
+    name = "panes_stack",
+    description = "Stack two or more existing panes into one pane stack, showing their titles in a list with one expanded.",
+    schema = {
+      type = "object",
+      properties = {
+        panes = { type = "array", items = { type = "string" }, description = "Pane ids to stack, at least two." },
+      },
+      required = { "panes" },
+      additionalProperties = false,
+    },
+    handler = panes_stack,
+  },
+  {
+    name = "tab_focus",
+    description = "Focus a tab by stable id or by name.",
+    schema = {
+      type = "object",
+      properties = {
+        id = { type = "integer", description = "Stable tab id." },
+        name = { type = "string", description = "Tab name." },
+      },
+      additionalProperties = false,
+    },
+    handler = tab_focus,
+  },
+  {
+    name = "tab_close",
+    description = "Close a tab by stable id. Refuses when its panes have unseen NeedsYou or Failed attention unless force=true.",
+    schema = {
+      type = "object",
+      properties = {
+        id = { type = "integer", description = "Stable tab id." },
+        force = { type = "boolean", description = "Close despite unseen attention." },
+      },
+      required = { "id" },
+      additionalProperties = false,
+    },
+    handler = tab_close,
   },
 }
 

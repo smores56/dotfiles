@@ -143,6 +143,18 @@ local function default_screen()
     return table.concat(lines, "\n") .. "\n"
 end
 
+-- The worker records are flat JSON objects; a real decode would handle them and
+-- the spec only needs the string and integer fields guard_owned reads.
+local function decode_object(raw)
+    local out = {}
+    for key, value in raw:gmatch('"([^"]+)"%s*:%s*"([^"]*)"') do out[key] = value end
+    for key, value in raw:gmatch('"([^"]+)"%s*:%s*(%-?%d+)') do out[key] = tonumber(value) end
+    for key in raw:gmatch('"([^"]+)"%s*:%s*true') do out[key] = true end
+    for key in raw:gmatch('"([^"]+)"%s*:%s*false') do out[key] = false end
+    for key in raw:gmatch('"([^"]+)"%s*:%s*null') do out[key] = NIL end
+    return out
+end
+
 local function reset()
     host.env = {
         HOME = "/home/s",
@@ -165,10 +177,14 @@ local function reset()
     host.write = nil
     host.mkdir = nil
     host.timeout = nil
+    host.files = {}
+    host.writes = {}
+    host.mkdirs = {}
     host.panes = default_panes()
     host.tabs = default_tabs()
     host.screen = default_screen()
     host.clients = "CLIENT_ID ZELLIJ_PANE_ID RUNNING_COMMAND\n1 terminal_2 fish\n\n"
+    host.new_pane = "terminal_41"
     host.outputs = { list_panes = "PANES", list_tabs = "TABS", dump_screen = "DUMP" }
 
     maki = {
@@ -184,14 +200,37 @@ local function reset()
         fs = {
             mkdir = function(path, opts)
                 host.mkdir = { path = path, opts = opts }
+                host.mkdirs[#host.mkdirs + 1] = host.mkdir
                 return true
             end,
             atomic_write = function(path, body)
                 host.write = { path = path, body = body }
+                host.writes[#host.writes + 1] = host.write
+                host.files[path] = body
                 return true
+            end,
+            read = function(path)
+                return host.files[path]
+            end,
+            -- The immediate children of a path, in the { name, kind } shape
+            -- sessions.lua and worker_watch.lua already read.
+            dir = function(path)
+                local prefix = path:gsub("/+$", "") .. "/"
+                local entries, seen = {}, {}
+                for file in pairs(host.files) do
+                    if file:sub(1, #prefix) == prefix then
+                        local name = file:sub(#prefix + 1):match("^[^/]+")
+                        if name and not seen[name] then
+                            seen[name] = true
+                            entries[#entries + 1] = { name, "file" }
+                        end
+                    end
+                end
+                return entries
             end,
             rm = function(path, opts)
                 host.removes[#host.removes + 1] = { path = path, opts = opts }
+                host.files[path] = nil
                 return true
             end,
         },
@@ -234,6 +273,8 @@ local function reset()
                         output = host.clients
                     elseif op == "dump_screen" then
                         output = host.screen
+                    elseif op == "new_pane" then
+                        output = host.new_pane
                     else
                         output = host.outputs[op]
                         if type(output) == "function" then output = output(host.calls[op]) end
@@ -241,10 +282,14 @@ local function reset()
                     return { ok = true, result = { session = host.session, output = output } }
                 elseif raw == "PANES" then
                     return host.panes
+                elseif raw == "PANES_EMPTY" then
+                    return {}
                 elseif raw == "TABS" then
                     return host.tabs
                 elseif raw == "BROKEN" then
                     return nil, "Expecting value: line 1 column 1 (char 0)"
+                elseif type(raw) == "string" and raw:match("^%s*{") then
+                    return decode_object(raw)
                 end
                 error("unexpected JSON: " .. tostring(raw))
             end,
@@ -305,15 +350,17 @@ prepare = function()
     load_module()
 end
 
-test("setup registers exactly the five read tools", function()
+test("setup registers exactly the twelve read and write tools", function()
     local names = {}
     for name in pairs(host.tools) do names[#names + 1] = name end
     table.sort(names)
-    eq(table.concat(names, ","), "attention_list,pane_list,pane_read,session_info,tab_list")
+    eq(table.concat(names, ","),
+        "attention_list,pane_close,pane_focus,pane_list,pane_read,pane_rename,pane_spawn,"
+        .. "panes_stack,session_info,tab_close,tab_focus,tab_list")
 end)
 
 test("every tool matches the agents-mcp TOOLS fixture", function()
-    eq(#fixture, 5)
+    eq(#fixture, 12)
     for _, expected in ipairs(fixture) do
         local spec = assert(host.tools[expected.name], expected.name .. " is not registered")
         eq(spec.name, expected.name)
@@ -519,6 +566,246 @@ test("unreadable list output keeps the agents-mcp invalid-JSON wording", functio
     eq(out.is_error, true)
     truthy(out.llm_output:find("zellij returned invalid JSON", 1, true), out.llm_output)
     truthy(out.llm_output:find("Expecting value", 1, true), out.llm_output)
+end)
+
+test("pane_spawn calls new_pane over argv and records a persistent marker", function()
+    local out = call("pane_spawn", {
+        command = "maki",
+        args = { "--session-id", "x", "hi" },
+        tab = 1,
+        no_focus = true,
+        name = "worker",
+    })
+    truthy(type(out) == "string", "pane_spawn returns its JSON text")
+    truthy(type(host.argv) == "table", "argv must be a table")
+    eq(host.argv[1], "/bin/agents-zellij-rpc")
+    eq(host.argv[2], "--request")
+    eq(host.writes[1].path, host.argv[3])
+    eq(host.request.op, "new_pane")
+    eq(host.request.command, "maki")
+    truthy(deep_eq(host.request.args, { "--session-id", "x", "hi" }))
+    eq(host.request.tab, 1)
+    eq(host.request.no_focus, true)
+    eq(host.request.name, "worker")
+    eq(host.output.session, "host-session")
+    eq(host.output.pane, "terminal_41")
+    truthy(deep_eq(host.output.command, { "maki", "--session-id", "x", "hi" }))
+    eq(host.writes[2].path, "/state/agents/tool-state/spawned/41")
+    eq(host.files["/state/agents/tool-state/spawned/41"], "")
+end)
+
+test("pane_spawn keeps the agents-mcp validation errors", function()
+    local out = call("pane_spawn", {})
+    eq(out.is_error, true)
+    eq(out.llm_output, "command is required")
+
+    out = call("pane_spawn", { command = "hx", args = "a" })
+    eq(out.is_error, true)
+    eq(out.llm_output, "args must be a list of strings")
+
+    out = call("pane_spawn", { command = "hx", pinned = true })
+    eq(out.is_error, true)
+    eq(out.llm_output, "pinned requires floating")
+
+    out = call("pane_spawn", { command = "hx", stacked = true, floating = true })
+    eq(out.is_error, true)
+    eq(out.llm_output, "stacked conflicts with floating and direction")
+
+    out = call("pane_spawn", { command = "hx", direction = "up" })
+    eq(out.is_error, true)
+    eq(out.llm_output, "direction must be right or down")
+
+    out = call("pane_spawn", { command = "hx", floating = true, direction = "right" })
+    eq(out.is_error, true)
+    eq(out.llm_output, "--floating cannot be used with --direction")
+end)
+
+test("pane_focus requires a live pane and calls focus_pane", function()
+    local out = call("pane_focus", { pane = "terminal_2" })
+    truthy(type(out) == "string", "pane_focus returns its JSON text")
+    eq(host.request.op, "focus_pane")
+    eq(host.request.pane, "terminal_2")
+    eq(host.output.focused, "terminal_2")
+
+    out = call("pane_focus", {})
+    eq(out.is_error, true)
+    eq(out.llm_output, "pane is required")
+
+    out = call("pane_focus", { pane = "terminal_999" })
+    eq(out.is_error, true)
+    eq(out.llm_output, "pane not found: terminal_999")
+end)
+
+test("pane_close keeps the unseen-attention guard and its error text", function()
+    local out = call("pane_close", { pane = "terminal_1" })
+    eq(out.is_error, true)
+    eq(out.llm_output,
+        "refusing to close; unseen attention: 1 (NeedsYou: permission: bash). Pass force=true to close anyway.")
+
+    out = call("pane_close", { pane = "terminal_5" })
+    eq(out.is_error, true)
+    eq(out.llm_output,
+        "refusing to close; unseen attention: 5 (Failed: exit 1). Pass force=true to close anyway.")
+end)
+
+test("pane_close refuses unowned panes and force does not bypass ownership", function()
+    local out = call("pane_close", { pane = "terminal_1", force = true })
+    eq(out.is_error, true)
+    eq(out.llm_output,
+        "refusing to touch pane 1: this server did not spawn it and no dispatch owns it")
+    eq(host.calls.close_pane, nil)
+
+    out = call("pane_close", { pane = "plugin_1", force = true })
+    eq(out.is_error, true)
+    eq(out.llm_output, "refusing to close a plugin pane: plugin_1")
+end)
+
+test("pane_close closes a marked pane and closes its emptied tab", function()
+    host.panes = {
+        {
+            id = 7, tab_id = 9, tab_name = "worker", title = "maki", pane_command = "maki",
+            is_plugin = false, is_floating = false, is_suppressed = false,
+            exited = false, exit_status = NIL,
+            attention = { status = "Idle", source = NIL, text = "", seen = false, detail = {} },
+            command_state = { phase = "Running" },
+        },
+    }
+    host.files["/state/agents/tool-state/spawned/7"] = ""
+    host.outputs.list_panes = function(n)
+        if n == 1 then return "PANES" end
+        return "PANES_EMPTY"
+    end
+    local out = call("pane_close", { pane = "terminal_7" })
+    truthy(type(out) == "string", "pane_close returns its JSON text")
+    eq(host.output.closed, "terminal_7")
+    eq(host.calls.close_pane, 1)
+    eq(host.calls.list_panes, 2)
+    eq(host.calls.close_tab, 1)
+    local close_pane, close_tab
+    for _, request in ipairs(host.requests) do
+        if request.op == "close_pane" then close_pane = request end
+        if request.op == "close_tab" then close_tab = request end
+    end
+    truthy(close_pane, "close_pane was requested")
+    eq(close_pane.pane, "terminal_7")
+    truthy(close_tab, "close_tab was requested")
+    eq(close_tab.tab, 9)
+end)
+
+test("pane_rename is ownership-gated and calls rename_pane when marked", function()
+    local out = call("pane_rename", { pane = "terminal_2", name = "worker" })
+    eq(out.is_error, true)
+    eq(out.llm_output,
+        "refusing to touch pane 2: this server did not spawn it and no dispatch owns it")
+
+    host.files["/state/agents/tool-state/spawned/2"] = ""
+    out = call("pane_rename", { pane = "terminal_2", name = "worker" })
+    truthy(type(out) == "string", "pane_rename returns its JSON text")
+    eq(host.request.op, "rename_pane")
+    eq(host.request.pane, "terminal_2")
+    eq(host.request.name, "worker")
+    eq(host.output.renamed, "terminal_2")
+    eq(host.output.name, "worker")
+
+    out = call("pane_rename", { pane = "terminal_2" })
+    eq(out.is_error, true)
+    eq(out.llm_output, "pane and name are required")
+end)
+
+test("panes_stack validates ids and calls stack_panes", function()
+    local out = call("panes_stack", { panes = { "terminal_1", "plugin_1" } })
+    truthy(type(out) == "string", "panes_stack returns its JSON text")
+    eq(host.request.op, "stack_panes")
+    truthy(deep_eq(host.request.panes, { "terminal_1", "plugin_1" }))
+    truthy(deep_eq(host.output.stacked, { "terminal_1", "plugin_1" }))
+
+    out = call("panes_stack", { panes = { "terminal_1" } })
+    eq(out.is_error, true)
+    eq(out.llm_output, "panes must be a list of at least two pane ids")
+
+    out = call("panes_stack", { panes = { "terminal_1", "pane-2" } })
+    eq(out.is_error, true)
+    eq(out.llm_output,
+        "Malformed pane ids: pane-2, expecting a space separated list of either a bare integer "
+        .. "(eg. 1), a terminal pane id (eg. terminal_1) or a plugin pane id (eg. plugin_1)")
+end)
+
+test("tab_focus calls go_to_tab by id and go_to_tab_name by name", function()
+    local out = call("tab_focus", { id = 5 })
+    truthy(type(out) == "string", "tab_focus returns its JSON text")
+    eq(host.request.op, "go_to_tab")
+    eq(host.request.tab, 5)
+    eq(host.output.focused_tab, 5)
+
+    out = call("tab_focus", { name = "agents" })
+    eq(host.request.op, "go_to_tab_name")
+    eq(host.request.name, "agents")
+    eq(host.output.focused_tab, "agents")
+
+    out = call("tab_focus", {})
+    eq(out.is_error, true)
+    eq(out.llm_output, "id or name is required")
+
+    out = call("tab_focus", { id = "abc" })
+    eq(out.is_error, true)
+    eq(out.llm_output, "id must be an integer")
+end)
+
+test("tab_close keeps the attention guard, then refuses unowned tabs", function()
+    local out = call("tab_close", { id = 0 })
+    eq(out.is_error, true)
+    eq(out.llm_output,
+        "refusing to close; unseen attention: 1 (NeedsYou: permission: bash), "
+        .. "5 (Failed: exit 1). Pass force=true to close anyway.")
+
+    out = call("tab_close", { id = 0, force = true })
+    eq(out.is_error, true)
+    eq(out.llm_output, "refusing to close tab 0: no dispatch owns it")
+    eq(host.calls.close_tab, nil)
+
+    out = call("tab_close", { id = 2, force = true })
+    eq(out.is_error, true)
+    eq(out.llm_output, "refusing to close tab 2: no dispatch owns it")
+
+    out = call("tab_close", { id = "abc" })
+    eq(out.is_error, true)
+    eq(out.llm_output, "id must be an integer")
+
+    out = call("tab_close", {})
+    eq(out.is_error, true)
+    eq(out.llm_output, "id is required")
+end)
+
+test("tab_close closes a tab a dispatch owns", function()
+    host.files["/state/agents/workers/worker.json"] = '{"pane":"terminal_2","tab":"1"}'
+    local out = call("tab_close", { id = 1, force = true })
+    truthy(type(out) == "string", "tab_close returns its JSON text")
+    eq(host.request.op, "close_tab")
+    eq(host.request.tab, 1)
+    eq(host.output.closed_tab, 1)
+end)
+
+test("a spawn marker survives a module reload", function()
+    call("pane_spawn", { command = "maki", no_focus = true })
+    eq(host.files["/state/agents/tool-state/spawned/41"], "")
+    -- /reload replaces the module but not the state tree. Put the spawned pane
+    -- in the listing and load agents_tools a second time without resetting it.
+    host.panes[#host.panes + 1] = {
+        id = 41, tab_id = 1, tab_name = "agents", title = "worker", pane_command = "maki",
+        is_plugin = false, is_floating = false, is_suppressed = false,
+        exited = false, exit_status = NIL,
+        attention = { status = "Idle", source = NIL, text = "", seen = false, detail = {} },
+        command_state = { phase = "Running" },
+    }
+    host.tools = {}
+    package.loaded["agents_tools"] = nil
+    local module = require("agents_tools")
+    local ok, err = module.setup()
+    if not ok then error(tostring(err)) end
+    local out = call("pane_close", { pane = "terminal_41" })
+    truthy(type(out) == "string", "the second load can close the first load's pane")
+    eq(host.output.closed, "terminal_41")
+    eq(host.calls.close_pane, 1)
 end)
 
 io.stdout:write(string.format("agents_tools: %d passed, %d failed\n", passed, failed))
