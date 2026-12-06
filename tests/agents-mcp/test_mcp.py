@@ -573,6 +573,63 @@ def socket_unit(env):
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def close_emptied_tab_unit(env):
+    """Closing a tab's last terminal pane closes the tab; another pane keeps it."""
+    tmp = tempfile.mkdtemp(prefix="zellij-close.")
+    try:
+        overrides, sockdir = socket_env(tmp)
+        ident = "deadbeefcafe"
+
+        def pane(pid, tab_id):
+            return {"id": pid, "tab_id": tab_id, "tab_name": "tab %d" % tab_id,
+                    "title": "pane %d" % pid, "pane_command": "fish", "is_plugin": False,
+                    "is_floating": False, "is_suppressed": False, "exited": False,
+                    "exit_status": None,
+                    "attention": {"status": "Idle", "source": None, "text": "",
+                                  "seen": False, "detail": {"kind": None}},
+                    "command_state": {"phase": "Idle", "cwd": {"path": "/", "source": None}}}
+
+        solo = pane(7, 4)
+        neighbor = pane(8, 5)
+        closing = pane(9, 5)
+
+        replies = {125: socket_log([]), 102: socket_log([])}
+        server, seen, _ = socket_start(sockdir, ident, replies)
+        client = session(dict(env, **overrides))
+        try:
+            def variants():
+                return [next(field for field, _, _ in zellij_rpc._fields(
+                    field_bytes(field_bytes(body, 9), 1))) for body in seen]
+
+            def last(variant):
+                for body in reversed(seen):
+                    action = field_bytes(field_bytes(body, 9), 1)
+                    if next(field for field, _, _ in zellij_rpc._fields(action)) == variant:
+                        return field_bytes(action, variant)
+                raise AssertionError("no action %d was sent" % variant)
+
+            # The guard lists the pane, then the post-close list has no terminal
+            # pane left in tab 4, so the tab closes with it.
+            replies[98] = [socket_log(json.dumps([solo])), socket_log(json.dumps([]))]
+            result, closed = client.call("pane_close", {"pane": "terminal_7"})
+            expect(not result["isError"] and closed["closed"] == "terminal_7", closed)
+            expect(102 in variants(), variants())
+            expect(number_field(last(102), 1) == 4, last(102))
+
+            # Tab 5 still holds terminal_8, so closing terminal_9 leaves it.
+            seen.clear()
+            replies[98] = [socket_log(json.dumps([neighbor, closing])),
+                           socket_log(json.dumps([neighbor]))]
+            result, closed = client.call("pane_close", {"pane": "terminal_9"})
+            expect(not result["isError"] and closed["closed"] == "terminal_9", closed)
+            expect(102 not in variants(), variants())
+        finally:
+            client.close()
+            server.close()
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def recv_exact(conn, size):
     buf = b""
     while len(buf) < size:
@@ -891,6 +948,7 @@ def unit():
         expect(result["isError"] and "under" in text, text)
 
         socket_unit(env)
+        close_emptied_tab_unit(env)
         http_unit(root, workroot, env)
     finally:
         client.close()
