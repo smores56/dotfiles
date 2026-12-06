@@ -194,16 +194,19 @@ PY
     assert_success
 }
 
-@test "a slug another pane already uses gets a numbered name" {
+@test "a live pane already using the slug refuses the dispatch, naming both ids" {
     panes_named check-why-the-build
     run env PATH="$fake:$PATH" "$dispatch" --repo "$repo" \
         --goal "check why the build is slow" --accept "a short answer" --slug check-why-the-build
-    assert_success
-    id=$(printf '%s\n' "$output" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
-    slug=$(printf '%s\n' "$output" | python3 -c 'import json,sys; print(json.load(sys.stdin)["slug"])')
-    assert_equal "$slug" "check-why-the-build-2"
-    assert_regex "$id" '^[1-9A-HJ-NP-Za-km-z]+$'
-    assert_log "action new-pane --stacked --near-current-pane --name check-why-the-build-2 --cwd $repo --"
+    assert_failure 2
+    assert_output --partial '"check-why-the-build"'
+    assert_output --partial '"terminal_20"'
+    new=$(printf '%s\n' "$output" | sed -n 's/.*refusing new session "\([^"]*\)".*/\1/p')
+    assert_regex "$new" '^[1-9A-HJ-NP-Za-km-z]+$'
+    refute_log "action new-pane"
+    refute_log "action focus-pane-id"
+    run bash -c 'ls "$1"/agents/workers/*.json' _ "$XDG_STATE_HOME"
+    assert_failure
 }
 
 @test "a pane that cannot be opened rolls the worktree back" {
@@ -260,21 +263,29 @@ PY
     assert_success
 }
 
-@test "a live slug is not reused; the next dispatch gets -2" {
+@test "a live slug is refused, naming both ids, and creates nothing" {
     run env PATH="$fake:$PATH" "$dispatch" --repo "$repo" \
-        --goal "check the build" --accept "a short answer" --slug same-slug
+        --goal "check the build" --accept "a short answer" --slug same-slug \
+        --gate "mise run check"
     assert_success
-    first=$(printf '%s\n' "$output" | python3 -c 'import json,sys; print(json.load(sys.stdin)["slug"])')
-    assert_equal "$first" "same-slug"
+    first=$(printf '%s\n' "$output" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
     run env PATH="$fake:$PATH" "$dispatch" --repo "$repo" \
-        --goal "check the build" --accept "a short answer" --slug same-slug
+        --goal "check the build" --accept "a short answer" --slug same-slug \
+        --gate "mise run check"
+    assert_failure 2
+    assert_output --partial '"same-slug"'
+    assert_output --partial "\"$first\""
+    new=$(printf '%s\n' "$output" | sed -n 's/.*refusing new session "\([^"]*\)".*/\1/p')
+    assert_regex "$new" '^[1-9A-HJ-NP-Za-km-z]+$'
+    [ "$new" != "$first" ]
+    [ "$(grep -c 'action new-pane' "$LOG")" -eq 1 ]
+    [ "$(grep -c 'worktree add' "$LOG")" -eq 1 ]
+    [ "$(grep -c 'agents-run start' "$LOG")" -eq 1 ]
+    run python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert list(d)==["same-slug"] and d["same-slug"]["id"]==sys.argv[2]' \
+        "$XDG_STATE_HOME/agents/sid-map.json" "$first"
     assert_success
-    second=$(printf '%s\n' "$output" | python3 -c 'import json,sys; print(json.load(sys.stdin)["slug"])')
-    assert_equal "$second" "same-slug-2"
-    assert_log "action new-pane --stacked --near-current-pane --name same-slug-2 --cwd $repo --"
-    run python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert set(d)=={"same-slug","same-slug-2"}; assert all(k!=v["id"] for k,v in d.items())' \
-        "$XDG_STATE_HOME/agents/sid-map.json"
-    assert_success
+    [ -f "$XDG_STATE_HOME/agents/workers/$first.json" ]
+    [ "$(ls "$XDG_STATE_HOME"/agents/workers/*.json | wc -l)" -eq 1 ]
 }
 
 @test "a stale slug is pruned and reused" {

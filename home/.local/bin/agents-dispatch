@@ -127,28 +127,6 @@ def record_sid_map(live, slug, pane, session_id):
         atomic_write(SID_MAP, encode_sid_map(kept))
 
 
-def worker_slugs(live):
-    """The slugs live worker records already own, for pre-slug-id sessions."""
-    slugs = set()
-    if not STATE.is_dir():
-        return slugs
-    for path in STATE.glob("*.json"):
-        try:
-            record = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            continue
-        if not isinstance(record, dict):
-            continue
-        pane = record.get("pane")
-        if live is not None and not (isinstance(pane, str) and pane_is_live(pane, live)):
-            continue
-        for key in ("run", "name"):
-            value = record.get(key)
-            if isinstance(value, str) and value:
-                slugs.add(value)
-    return slugs
-
-
 ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
 
 
@@ -162,14 +140,37 @@ def new_id():
     return "".join(reversed(out))
 
 
-def unique_name(slug, taken):
-    """The pane name: the slug, then -2/-3 while a live pane owns it."""
-    candidate = slug
-    n = 2
-    while candidate in taken:
-        candidate = "%s-%d" % (slug, n)
-        n += 1
-    return candidate
+def slug_owners(entries, live, panes):
+    """Map every slug a live session already uses to that session's id.
+
+    The sid map's record id wins; a worker record (pre-slug-id) supplies the id
+    from its file name; a bare pane title falls back to the pane id.
+    """
+    owners = {}
+    for slug, record in entries.items():
+        if isinstance(record.get("id"), str) and record["id"]:
+            owners[slug] = record["id"]
+    if STATE.is_dir():
+        for path in STATE.glob("*.json"):
+            try:
+                record = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            if not isinstance(record, dict):
+                continue
+            pane = record.get("pane")
+            if live is not None and not (
+                    isinstance(pane, str) and pane_is_live(pane, live)):
+                continue
+            for key in ("run", "name"):
+                value = record.get(key)
+                if isinstance(value, str) and value:
+                    owners.setdefault(value, path.stem)
+    if panes is not None:
+        for pane in panes:
+            if agents_zellij.is_live(pane) and pane.get("title"):
+                owners.setdefault(str(pane["title"]), agents_zellij.pane_id(pane))
+    return owners
 
 
 def active_tab(session):
@@ -284,15 +285,15 @@ def main():
         agents_zellij.pane_id(pane) for pane in panes if agents_zellij.is_live(pane)
     }
     entries = read_sid_map(live)
-    taken = set(entries)
-    taken |= worker_slugs(live)
-    if panes is not None:
-        taken |= {str(pane.get("title")) for pane in panes if pane.get("title")}
+    owners = slug_owners(entries, live, panes)
     # The session id stays base58 (maki rejects '-' and '_'); the readable slug
     # is the pane name and the key of the sid map, which is what titles and
     # addressing use. No migration: a session that already has an id keeps it.
-    name = unique_name(slug, taken)
     worker = new_id()
+    if slug in owners:
+        return fail('slug "%s" is already owned by live session "%s"; '
+                    'refusing new session "%s"' % (slug, owners[slug], worker))
+    name = slug
     worktree = None
     run = task = None
     argv = []
