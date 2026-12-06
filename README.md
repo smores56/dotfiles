@@ -131,7 +131,7 @@ them into mode-600 files that only their one consumer reads.
 | Key | What it is | Lands in |
 | --- | --- | --- |
 | `NEURALWATT_API_KEY` | from Bitwarden | `~/.local/state/maki/auth/neuralwatt.json`, the same file `maki auth login neuralwatt` writes |
-| `TINYFISH_API_KEY` | from Bitwarden | `~/.config/maki/.env`, read by Maki's MCP config |
+| `TINYFISH_API_KEY` | from Bitwarden | `~/.config/maki/.env`, read by maki at startup |
 | `GITHUB_PERSONAL_PAT` | fine-grained: Contents read/write on my repos and on `smores56/sdlc`, Issues read/write on `smores56/sdlc` | `~/.config/gh/token` on personal machines |
 | `SMORTRESS_SSH_KEY` | one ECDSA P-384 private key for `ssh smortress` (the interim type until the fleet's sshd parses the ML-DSA hybrid); revoking a laptop is a tailnet change, rotating the key one sops edit | `~/.ssh/id_smortress`, mode 600 |
 | `ZELLIJ_WEB_TOKEN` | the smortress web terminal's login token (`zellij web --create-token`); it never expires, so this file is the one credential a machine keeps | `~/.config/zellij/web-token`, mode 600, read by `zellij-remote` |

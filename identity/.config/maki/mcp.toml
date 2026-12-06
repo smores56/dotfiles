@@ -1,4 +1,0 @@
-# The local agents MCP server (systemd user unit agents-mcp.service). It binds
-# loopback only and refuses non-local Host and Origin headers.
-[mcp.agents]
-url = "http://127.0.0.1:8765/mcp"

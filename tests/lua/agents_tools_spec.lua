@@ -164,6 +164,7 @@ local function reset()
     }
     host.session = "host-session"
     host.tools = {}
+    host.warns = {}
     host.requests = {}
     host.calls = {}
     host.fail = {}
@@ -334,8 +335,9 @@ local function reset()
         },
         api = {
             register_tool = function(spec) host.tools[spec.name] = spec end,
+            get_tool = function(name) return host.tools[name] end,
         },
-        log = { warn = function() end },
+        log = { warn = function(message) host.warns[#host.warns + 1] = message end },
     }
 end
 
@@ -937,6 +939,30 @@ test("a spawn marker survives a module reload", function()
     truthy(type(out) == "string", "the second load can close the first load's pane")
     eq(host.output.closed, "terminal_41")
     eq(host.calls.close_pane, 1)
+end)
+
+test("a name already registered is refused with one log line", function()
+    -- An older surface (the MCP server or a previous load) holds one name.
+    -- Setup must leave it alone rather than register a second tool with it.
+    reset()
+    host.tools["pane_list"] = { name = "pane_list" }
+    local registrations = 0
+    local real_register = maki.api.register_tool
+    maki.api.register_tool = function(spec)
+        if spec.name == "pane_list" then registrations = registrations + 1 end
+        return real_register(spec)
+    end
+    package.loaded["agents_tools"] = nil
+    local module = require("agents_tools")
+    local ok, err = module.setup()
+    if not ok then error(tostring(err)) end
+    eq(registrations, 0)
+    truthy(host.tools["pane_read"], "the other tools still register")
+    local lines = 0
+    for _, message in ipairs(host.warns) do
+        if message:find("pane_list", 1, true) then lines = lines + 1 end
+    end
+    eq(lines, 1)
 end)
 
 test("run_collect runs agents-run collect through an argv table and reads the verdict", function()

@@ -14,6 +14,10 @@ local M = {}
 
 local sessions = require("sessions")
 
+-- Names this module registered, so a second setup in the same process skips
+-- them instead of leaving two tools with one name.
+local registered_names = {}
+
 local MAX_BYTES = 64 * 1024
 local JOB_TIMEOUT_MS = 20000
 -- The gate is the slow part of a verdict; a collect that outlives this is not
@@ -1117,14 +1121,30 @@ local TOOLS = {
 }
 
 function M.setup()
+  -- /reload rebuilds plugins, but init.lua can also run beside an older
+  -- surface that still holds these names. A duplicate would leave two tools
+  -- with one name, so skip it and report the whole conflict on one line.
+  local skipped = {}
   for _, tool in ipairs(TOOLS) do
-    local ok, err = pcall(maki.api.register_tool, {
-      name = tool.name,
-      description = tool.description,
-      schema = tool.schema,
-      handler = tool.handler,
-    })
-    if not ok then return nil, err end
+    local held = registered_names[tool.name]
+    if not held and type(maki.api.get_tool) == "function" then
+      held = maki.api.get_tool(tool.name) ~= nil
+    end
+    if held then
+      skipped[#skipped + 1] = tool.name
+    else
+      local ok, err = pcall(maki.api.register_tool, {
+        name = tool.name,
+        description = tool.description,
+        schema = tool.schema,
+        handler = tool.handler,
+      })
+      if not ok then return nil, err end
+      registered_names[tool.name] = true
+    end
+  end
+  if #skipped > 0 then
+    maki.log.warn("agents_tools: refusing to register already-known tools: " .. table.concat(skipped, ", "))
   end
   return true
 end

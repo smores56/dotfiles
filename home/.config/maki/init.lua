@@ -34,12 +34,18 @@ maki.keymap.set({ "n", "i" }, "<C-r>", function()
   end
 end)
 
--- Until the next maki start drops the tinyfish MCP entry, its wallet, monitor,
--- and browser tools are still registered; always_yolo bypasses a per-server
--- default, so deny everything but search in the overlap.
+-- Until the next maki start drops an MCP entry, its tools stay registered
+-- beside the Lua ones. The tinyfish server's wallet, monitor, and browser tools
+-- stay denied, and the agents server is denied outright, because its stale code
+-- would answer instead of the reloaded Lua module.
 maki.api.set_slot("tool.*.input", function(prev, input, ctx)
   if ctx.tool:sub(1, 10) == "tinyfish__" and ctx.tool ~= "tinyfish__search" then
     return nil, "Only TinyFish search is available; use the Lua `search` tool."
+  end
+  if ctx.tool:sub(1, 8) == "agents__" then
+    local name = ctx.tool:sub(9)
+    maki.log.warn("agents: denying legacy MCP tool " .. ctx.tool .. "; use " .. name)
+    return nil, "The agents MCP server is gone; use the Lua `" .. name .. "` tool."
   end
   return prev(input, ctx)
 end)
@@ -54,9 +60,10 @@ else
   if not ok then maki.log.warn("tinyfish: setup: " .. tostring(err)) end
 end
 
--- The MCP-free read tools; every session gets them, matching the old
--- `[mcp.agents]` availability. S6 adds the `agents__*` overlap guard, but the
--- two surfaces coexist under different names until then, so S2 can register.
+-- The MCP-free zellij and doc tools; every session gets them, matching the old
+-- MCP server's availability. The module refuses a name another surface already
+-- holds, and the slot above denies the legacy `agents__*` calls until a restart
+-- drops that server.
 local at_ok, agents_tools = pcall(require, "agents_tools")
 if not at_ok then
   maki.log.warn("agents_tools: load: " .. tostring(agents_tools))

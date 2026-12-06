@@ -28,7 +28,7 @@ local real_orchestrator = require("orchestrator")
 -- Run init.lua with the given process env and state files, and report which
 -- process-level pieces it started.
 local function run_init(envvars, files)
-    local calls = { setup = {}, watch = {}, titlers = {}, tools = {}, thresholds = {}, window_titles = {}, session_titles = {} }
+    local calls = { setup = {}, watch = {}, titlers = {}, tools = {}, thresholds = {}, window_titles = {}, session_titles = {}, slots = {}, warns = {} }
     local env = setmetatable({}, { __index = _G })
     env.require = function(name)
         if name == "orchestrator" then
@@ -55,7 +55,7 @@ local function run_init(envvars, files)
         setup = function() end,
         keymap = { set = function() end },
         api = {
-            set_slot = function() end,
+            set_slot = function(name, wrapper) calls.slots[#calls.slots + 1] = { name = name, wrapper = wrapper } end,
             register_tool = function(spec) calls.tools[#calls.tools + 1] = spec.name end,
         },
         defer_fn = function() end,
@@ -66,7 +66,7 @@ local function run_init(envvars, files)
         ui = {
             set_window_title = function(title) calls.window_titles[#calls.window_titles + 1] = title end,
         },
-        log = { warn = function() end },
+        log = { warn = function(message) calls.warns[#calls.warns + 1] = message end },
         uv = {
             os_getenv = function(name) return envvars[name] end,
             os_homedir = function() return "/home/s" end,
@@ -170,6 +170,31 @@ test("a legacy agents-mcp record still names the orchestrator", function()
     })
     eq(#calls.setup, 1)
     eq(calls.setup[1].session, "OLD-ID")
+end)
+
+test("the agents overlap guard denies agents__* and lets the Lua names through", function()
+    local calls = run_init({ XDG_STATE_HOME = "/state" }, {})
+    local guard
+    for _, slot in ipairs(calls.slots) do
+        if slot.name == "tool.*.input" then guard = slot.wrapper end
+    end
+    if not guard then error("init.lua registered no tool.*.input layer") end
+
+    local called = false
+    local result, reason = guard(function() called = true end, {}, { tool = "agents__pane_list" })
+    eq(result, nil)
+    if not reason or not reason:find("pane_list", 1, true) then
+        error("denial does not name the Lua replacement: " .. tostring(reason))
+    end
+    eq(called, false)
+    local logged = false
+    for _, message in ipairs(calls.warns) do
+        if message:find("agents__pane_list", 1, true) then logged = true end
+    end
+    if not logged then error("the denial wrote no log line") end
+
+    local passthrough = guard(function() return "ok" end, {}, { tool = "pane_list" })
+    eq(passthrough, "ok")
 end)
 
 print(string.format("%d passed, %d failed", passed, failed))
