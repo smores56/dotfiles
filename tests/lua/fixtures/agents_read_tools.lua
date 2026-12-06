@@ -212,6 +212,23 @@ return {
     }
   },
   {
+    name = "run_collect",
+    description = "Run the delegation verdict for a task directory: re-runs its gate in the recorded worktree and returns verdict.json. Blocks until the gate finishes (up to 30 minutes).",
+    schema = {
+      type = "object",
+      properties = {
+        task_dir = {
+          type = "string",
+          description = "A task directory under ~/.local/state/agents/runs."
+        }
+      },
+      required = {
+        "task_dir"
+      },
+      additionalProperties = false
+    }
+  },
+  {
     name = "tab_list",
     description = "List tabs with stable tab id, name, active flag, and attention counts.",
     schema = {

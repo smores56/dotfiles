@@ -14,6 +14,10 @@ local M = {}
 
 local MAX_BYTES = 64 * 1024
 local JOB_TIMEOUT_MS = 20000
+-- The gate is the slow part of a verdict; a collect that outlives this is not
+-- going to answer, and the caller would rather see the timeout than hang.
+local RUN_TIMEOUT_S = 1800
+local RUN_TIMEOUT_MS = RUN_TIMEOUT_S * 1000
 local ATTENTION_RANK = {
   NeedsYou = 0,
   Failed = 1,
@@ -709,6 +713,58 @@ local function tab_close(input)
   return emit({ session = result.session, closed_tab = tab_id })
 end
 
+-- The parent's half of the delegation contract: agents-run collect re-runs the
+-- task's gate and writes verdict.json. The directory is confined to the runs
+-- root so a prompt-injected path cannot aim the gate at the rest of the
+-- filesystem, and the job is killed at the cap so a stuck gate cannot pin it.
+local function run_collect(input)
+  local raw = input.task_dir
+  if type(raw) ~= "string" or strip(raw) == "" then
+    return tool_error("task_dir is required")
+  end
+  local task_dir = maki.fs.normalize(raw)
+  local root = maki.fs.normalize(state_root() .. "/agents/runs")
+  if task_dir ~= root and task_dir:sub(1, #root + 1) ~= root .. "/" then
+    return tool_error("task_dir must be under " .. root)
+  end
+  local meta = maki.fs.metadata(task_dir .. "/task.toml")
+  if not meta or not meta.is_file then
+    return tool_error(task_dir .. " has no task.toml")
+  end
+  local id, start_err = maki.fn.jobstart(
+    { "agents-run", "collect", "--task-dir", task_dir },
+    { scope = "task" }
+  )
+  if not id then
+    return tool_error("could not start agents-run: " .. tostring(start_err))
+  end
+  local result = maki.fn.jobwait(id, RUN_TIMEOUT_MS)
+  if not result then
+    maki.fn.jobstop(id)
+    return tool_error("collect did not finish within " .. tostring(RUN_TIMEOUT_S) .. "s")
+  end
+  local body, read_err = maki.fs.read(task_dir .. "/verdict.json")
+  local verdict
+  if body then
+    local ok, decoded = pcall(maki.json.decode, body)
+    if ok and type(decoded) == "table" and decoded ~= maki.NIL then
+      verdict = decoded
+    else
+      read_err = tostring(decoded)
+    end
+  end
+  if not verdict then
+    local detail = result.stderr
+    if type(detail) ~= "string" or detail == "" then detail = tostring(read_err) end
+    return tool_error(string.format(
+      "collect exited %s without a readable verdict: %s",
+      tostring(result.exit_code),
+      strip(detail)
+    ))
+  end
+  return emit({ task_dir = task_dir, exit_code = result.exit_code, verdict = verdict })
+end
+
 local TOOLS = {
   {
     name = "session_info",
@@ -838,6 +894,19 @@ local TOOLS = {
       additionalProperties = false,
     },
     handler = panes_stack,
+  },
+  {
+    name = "run_collect",
+    description = "Run the delegation verdict for a task directory: re-runs its gate in the recorded worktree and returns verdict.json. Blocks until the gate finishes (up to 30 minutes).",
+    schema = {
+      type = "object",
+      properties = {
+        task_dir = { type = "string", description = "A task directory under ~/.local/state/agents/runs." },
+      },
+      required = { "task_dir" },
+      additionalProperties = false,
+    },
+    handler = run_collect,
   },
   {
     name = "tab_focus",

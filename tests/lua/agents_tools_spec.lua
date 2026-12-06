@@ -177,6 +177,9 @@ local function reset()
     host.write = nil
     host.mkdir = nil
     host.timeout = nil
+    host.wait_result = nil
+    host.wait_fail = false
+    host.stopped = 0
     host.files = {}
     host.writes = {}
     host.mkdirs = {}
@@ -210,7 +213,27 @@ local function reset()
                 return true
             end,
             read = function(path)
-                return host.files[path]
+                local body = host.files[path]
+                if body == nil then return nil, path .. ": no such file" end
+                return body
+            end,
+            metadata = function(path)
+                local body = host.files[path]
+                if body == nil then return nil end
+                return { size = #body, is_file = true, is_dir = false, mtime = 0 }
+            end,
+            normalize = function(path)
+                if path:sub(1, 2) == "~/" then path = "/home/s/" .. path:sub(3) end
+                if path:sub(1, 1) ~= "/" then path = "/" .. path end
+                local parts = {}
+                for part in path:gmatch("[^/]+") do
+                    if part == ".." then
+                        table.remove(parts)
+                    elseif part ~= "." then
+                        parts[#parts + 1] = part
+                    end
+                end
+                return "/" .. table.concat(parts, "/")
             end,
             -- The immediate children of a path, in the { name, kind } shape
             -- sessions.lua and worker_watch.lua already read.
@@ -243,7 +266,13 @@ local function reset()
             end,
             jobwait = function(id, timeout)
                 host.timeout = timeout
+                if host.wait_fail then return nil, "timeout" end
+                if host.wait_result ~= nil then return host.wait_result end
                 return { stdout = "RPC", stderr = "", exit_code = 0 }
+            end,
+            jobstop = function(id)
+                host.stopped = host.stopped + 1
+                return true
             end,
         },
         async = {
@@ -350,17 +379,17 @@ prepare = function()
     load_module()
 end
 
-test("setup registers exactly the twelve read and write tools", function()
+test("setup registers exactly the thirteen read, write, and collect tools", function()
     local names = {}
     for name in pairs(host.tools) do names[#names + 1] = name end
     table.sort(names)
     eq(table.concat(names, ","),
         "attention_list,pane_close,pane_focus,pane_list,pane_read,pane_rename,pane_spawn,"
-        .. "panes_stack,session_info,tab_close,tab_focus,tab_list")
+        .. "panes_stack,run_collect,session_info,tab_close,tab_focus,tab_list")
 end)
 
 test("every tool matches the agents-mcp TOOLS fixture", function()
-    eq(#fixture, 12)
+    eq(#fixture, 13)
     for _, expected in ipairs(fixture) do
         local spec = assert(host.tools[expected.name], expected.name .. " is not registered")
         eq(spec.name, expected.name)
@@ -806,6 +835,67 @@ test("a spawn marker survives a module reload", function()
     truthy(type(out) == "string", "the second load can close the first load's pane")
     eq(host.output.closed, "terminal_41")
     eq(host.calls.close_pane, 1)
+end)
+
+test("run_collect runs agents-run collect through an argv table and reads the verdict", function()
+    local task = "/state/agents/runs/run-1/task-1"
+    host.files[task .. "/task.toml"] = 'run = "r"\ntask = "t"\n'
+    host.files[task .. "/verdict.json"] = '{"verdict":"green"}'
+    local out = call("run_collect", { task_dir = task })
+    truthy(type(out) == "string", "run_collect returns its JSON text")
+    truthy(type(host.argv) == "table", "argv must be a table, never a shell string")
+    eq(#host.argv, 4)
+    eq(host.argv[1], "agents-run")
+    eq(host.argv[2], "collect")
+    eq(host.argv[3], "--task-dir")
+    eq(host.argv[4], task)
+    eq(host.timeout, 1800000)
+    eq(host.stopped, 0)
+    eq(host.output.task_dir, task)
+    eq(host.output.exit_code, 0)
+    eq(host.output.verdict.verdict, "green")
+end)
+
+test("run_collect refuses a task_dir outside the runs root", function()
+    local out = call("run_collect", { task_dir = "/state/agents/runs/../../etc" })
+    eq(out.is_error, true)
+    eq(out.llm_output, "task_dir must be under /state/agents/runs")
+    eq(host.argv, nil)
+end)
+
+test("run_collect requires task_dir and an existing task.toml", function()
+    local out = call("run_collect", {})
+    eq(out.is_error, true)
+    eq(out.llm_output, "task_dir is required")
+
+    out = call("run_collect", { task_dir = "   " })
+    eq(out.is_error, true)
+    eq(out.llm_output, "task_dir is required")
+
+    out = call("run_collect", { task_dir = "/state/agents/runs/run-1" })
+    eq(out.is_error, true)
+    eq(out.llm_output, "/state/agents/runs/run-1 has no task.toml")
+    eq(host.argv, nil)
+end)
+
+test("run_collect kills a collect that exceeds the cap and reports it", function()
+    local task = "/state/agents/runs/run-1/task-1"
+    host.files[task .. "/task.toml"] = ""
+    host.wait_fail = true
+    local out = call("run_collect", { task_dir = task })
+    eq(out.is_error, true)
+    eq(out.llm_output, "collect did not finish within 1800s")
+    eq(host.timeout, 1800000)
+    eq(host.stopped, 1)
+end)
+
+test("run_collect reports a collect whose verdict is unreadable", function()
+    local task = "/state/agents/runs/run-1/task-1"
+    host.files[task .. "/task.toml"] = ""
+    host.wait_result = { stdout = "", stderr = "gate exploded", exit_code = 1 }
+    local out = call("run_collect", { task_dir = task })
+    eq(out.is_error, true)
+    eq(out.llm_output, "collect exited 1 without a readable verdict: gate exploded")
 end)
 
 io.stdout:write(string.format("agents_tools: %d passed, %d failed\n", passed, failed))

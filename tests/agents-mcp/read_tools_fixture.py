@@ -31,6 +31,7 @@ WRITE_TOOLS = {
     "pane_close",
     "pane_rename",
     "panes_stack",
+    "run_collect",
     "tab_focus",
     "tab_close",
 }
