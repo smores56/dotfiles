@@ -319,10 +319,11 @@ def worker_panes():
             continue
         if not isinstance(doc, dict):
             continue
-        if isinstance(doc.get("tab"), str):
-            tabs.add(doc["tab"])
-        if isinstance(doc.get("pane"), str):
-            panes.add(doc["pane"])
+        if doc.get("tab") is not None:
+            tabs.add(str(doc["tab"]))
+        pane = doc.get("pane")
+        if isinstance(pane, str) and pane:
+            panes.add(pane_ref(pane)[1])
     return tabs, panes
 
 
