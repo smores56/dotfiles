@@ -109,6 +109,25 @@ test("a pane that vanished before the status read is reported once", function()
     eq(again, 0)
 end)
 
+test("a deliberately closed pane leaves no vanished notice", function()
+    local workers = watch.workers({
+        { id = "w", title = "closed worker", pane = "88" },
+    }, { pane = "38", session = "D8" })
+    local sent = {}
+    local n, prev = watch.tick({
+        prev = { w = { status = "Done", active_at = 100, slug = "lang-fix" } },
+        workers = workers,
+        panes = {},
+        dispatched = { w = "lang-fix" },
+        closed = { w = true },
+        session = "D8",
+        notify = function(note) sent[#sent + 1] = note; return true end,
+    })
+    eq(n, 0)
+    eq(#sent, 0)
+    eq(prev["w"], nil)
+end)
+
 test("only non-plugin panes owned by a session become observations", function()
     local workers = { ["80"] = { id = "w", name = "worker" } }
     local rows = watch.current({

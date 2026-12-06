@@ -202,6 +202,7 @@ local function reset()
             end,
         },
         fs = {
+            dirname = function(path) return path:match("^(.*)/[^/]+$") end,
             mkdir = function(path, opts)
                 host.mkdir = { path = path, opts = opts }
                 host.mkdirs[#host.mkdirs + 1] = host.mkdir
@@ -730,6 +731,14 @@ test("pane_close closes a marked pane and closes its emptied tab", function()
     eq(close_tab.tab, 9)
 end)
 
+test("pane_close records a deliberate close for the watch", function()
+    host.files["/state/agents/workers/worker.json"] = '{"pane":"terminal_2","tab":"1"}'
+    local out = call("pane_close", { pane = "terminal_2" })
+    truthy(type(out) == "string", "pane_close returns its JSON text")
+    eq(host.output.closed, "terminal_2")
+    truthy(host.files["/state/agents/workers/worker/closed"], "the close marker")
+end)
+
 test("pane_rename is ownership-gated and calls rename_pane when marked", function()
     local out = call("pane_rename", { pane = "terminal_2", name = "worker" })
     eq(out.is_error, true)
@@ -821,6 +830,7 @@ test("tab_close closes a tab a dispatch owns", function()
     eq(host.request.op, "close_tab")
     eq(host.request.tab, 1)
     eq(host.output.closed_tab, 1)
+    truthy(host.files["/state/agents/workers/worker/closed"], "the close marker")
 end)
 
 test("a spawn marker survives a module reload", function()

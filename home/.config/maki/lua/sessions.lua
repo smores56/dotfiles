@@ -184,6 +184,33 @@ function M.reported_path(root, id)
   return ((root and root ~= "") and root or M.root()) .. "/workers/" .. id .. "/reported"
 end
 
+-- A deliberate close is proven the same way a report is: a sidecar beside the
+-- dispatch record, written by the tool that closes the pane. The watch consumes
+-- it, so an id whose pane is resurrected is watched again.
+function M.closed_path(root, id)
+  return ((root and root ~= "") and root or M.root()) .. "/workers/" .. id .. "/closed"
+end
+
+local function mark(path, now)
+  local ok, err = maki.fs.mkdir(maki.fs.dirname(path), { parents = true })
+  if not ok then return nil, err end
+  local wrote, werr = maki.fs.atomic_write(path, tostring(now or os.time()))
+  if not wrote then return nil, werr end
+  return path
+end
+
+function M.mark_closed(id, opts)
+  opts = opts or {}
+  return mark(M.closed_path(opts.root, id), opts.now)
+end
+
+function M.take_closed(root, id)
+  local path = M.closed_path(root, id)
+  if maki.fs.read(path) == nil then return false end
+  maki.fs.rm(path, { force = true })
+  return true
+end
+
 function M.record(id, opts)
   opts = opts or {}
   local path = M.reported_path(opts.root, id)

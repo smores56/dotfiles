@@ -50,6 +50,7 @@ maki = {
         dirname = function(path) return path:match("^(.*)/[^/]+$") end,
         mkdir = function() return true end,
         atomic_write = function(path, body) files[path] = body; return true end,
+        rm = function(path) files[path] = nil; return true end,
         dir = function(path)
             local entries = {}
             for name in pairs(files) do
@@ -213,6 +214,17 @@ end)
 test("a missing session has no sender", function()
     eq(sessions.sender(nil), nil)
     eq(sessions.sender(""), nil)
+end)
+
+test("a deliberate close is recorded once and consumed by the watch", function()
+    local id = "2GohDAjyiduY9ggfmURFd5"
+    local path = ROOT .. "/workers/" .. id .. "/closed"
+    files[path] = nil
+    eq(sessions.take_closed(ROOT, id), false)
+    eq(sessions.mark_closed(id, { root = ROOT, now = 77 }), path)
+    eq(files[path], "77")
+    eq(sessions.take_closed(ROOT, id), true)
+    eq(files[path], nil)
 end)
 
 test("a dispatched worker's delivery writes a timestamp, never the body", function()

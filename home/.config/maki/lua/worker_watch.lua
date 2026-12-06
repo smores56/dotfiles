@@ -120,6 +120,14 @@ local function report_at(source, id)
   return nil
 end
 
+-- The close marker is consumed when the vanished pane is accounted for, so a
+-- resurrected id is watched again; a plain table lets the spec stay pure.
+local function closed_at(source, id)
+  if type(source) == "function" then return source(id) == true end
+  if type(source) == "table" then return source[id] == true end
+  return false
+end
+
 -- The notifications a tick owes, in a stable order, plus the state the next
 -- tick (or a reload) compares against. A worker seen for the first time seeds
 -- without notifying. A change into a watched status speaks; a change into idle
@@ -173,7 +181,8 @@ function M.diff(prev, current, opts)
 
   -- Every id the watch carried last tick must still have a pane. An id the
   -- dispatcher never recorded is not ours to report, and a missing presence
-  -- record with the pane still open is a bad tick, not a vanished pane.
+  -- record with the pane still open is a bad tick, not a vanished pane. A pane
+  -- the orchestrator closed on purpose has a marker and is silent.
   local present = {}
   for _, pane in ipairs(opts.panes or {}) do present[M.normalize(pane.id)] = true end
   for id, value in pairs(prev or {}) do
@@ -181,13 +190,15 @@ function M.diff(prev, current, opts)
     local gone = opts.panes == nil or not present[before and before.pane]
     if before and gone and id ~= opts.session and current[id] == nil
       and (opts.dispatched == nil or opts.dispatched[id]) then
-      notes[#notes + 1] = {
-        kind = "vanished",
-        id = id,
-        status = before.status,
-        slug = before.slug,
-        pane = before.pane,
-      }
+      if not closed_at(opts.closed, id) then
+        notes[#notes + 1] = {
+          kind = "vanished",
+          id = id,
+          status = before.status,
+          slug = before.slug,
+          pane = before.pane,
+        }
+      end
     elseif before and not gone and current[id] == nil then
       -- Keep the id for the next tick; the pane is still there.
       next_prev[id] = before
@@ -418,6 +429,7 @@ function M.setup(opts)
       session = session,
       now = os.time(),
       reported = function(id) return M.reported(root, id) end,
+      closed = function(id) return sessions.take_closed(root, id) end,
       notify = function(note) return deliver(note, session) end,
     })
     if not M.same(next_prev, prev) then M.save(root, session, next_prev) end

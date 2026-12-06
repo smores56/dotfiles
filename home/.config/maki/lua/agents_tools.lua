@@ -12,6 +12,8 @@
 
 local M = {}
 
+local sessions = require("sessions")
+
 local MAX_BYTES = 64 * 1024
 local JOB_TIMEOUT_MS = 20000
 -- The gate is the slow part of a verdict; a collect that outlives this is not
@@ -445,7 +447,9 @@ local function mark_spawned(number)
   end
 end
 
--- The panes a dispatch recorded: the only foreign panes a tab close may own.
+-- The panes a dispatch recorded, by bare number: the only foreign panes a tab
+-- close may own. The value is the worker id, so a close can record which worker
+-- it made vanish.
 local function worker_panes()
   local panes = {}
   local dir = state_root() .. "/agents/workers"
@@ -459,13 +463,31 @@ local function worker_panes()
           local pane = doc.pane
           if type(pane) == "string" and pane ~= "" then
             local _, number = pane_ref(pane)
-            panes[number] = true
+            panes[number] = name:match("^(.*)%.json$")
           end
         end
       end
     end
   end
   return panes
+end
+
+-- One marker per deliberately closed worker pane, so worker_watch suppresses
+-- the vanished notice instead of inferring intent from timing.
+local function mark_closed(panes, tab)
+  local workers = worker_panes()
+  for _, candidate in ipairs(panes or {}) do
+    if not candidate.is_plugin and (tab == nil or candidate.tab_id == tab) then
+      local _, number = pane_ref(pane_id(candidate))
+      local id = workers[number]
+      if id then
+        local ok, err = sessions.mark_closed(id)
+        if not ok and maki.log and maki.log.warn then
+          maki.log.warn("agents_tools: close marker: " .. tostring(err))
+        end
+      end
+    end
+  end
 end
 
 local function guard_owned(pane)
@@ -623,6 +645,7 @@ local function pane_close(input)
   if ownership then return tool_error(ownership) end
   local result, rpc_err = rpc({ op = "close_pane", pane = pane_id(pane) })
   if not result then return tool_error(rpc_err) end
+  mark_closed({ pane })
   local tab_id = pane.tab_id
   if tab_is_empty(panes, tab_id, pane) then
     local after, after_err = list_op("list_panes")
@@ -710,6 +733,7 @@ local function tab_close(input)
   if ownership then return tool_error(ownership) end
   local result, rpc_err = rpc({ op = "close_tab", tab = tab_id })
   if not result then return tool_error(rpc_err) end
+  mark_closed(panes, tab_id)
   return emit({ session = result.session, closed_tab = tab_id })
 end
 
