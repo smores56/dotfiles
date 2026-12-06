@@ -152,6 +152,7 @@ def main():
     session = args.session or os.uname().nodename.split(".")[0]
     slug = args.slug or slugify(args.goal)
     name = unique_name(session, slug)
+    orchestrator = os.environ.get("MAKI_ORCHESTRATOR_SESSION")
     worker = new_id()
     worktree = None
     run = task = None
@@ -177,6 +178,9 @@ def main():
         + (["Gate: %s" % args.gate] if args.gate else [])
         + [
             "Acceptance: %s" % args.accept,
+        ]
+        + (["Progress: send_message session %s at each milestone (code changed, gate started, gate result) and on completion." % orchestrator] if orchestrator else [])
+        + [
             "Do exactly this task and nothing adjacent.",
             "Commit only the files you changed, and report the commit hash with what you did.",
         ]

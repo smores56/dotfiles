@@ -91,6 +91,20 @@ PY
     refute_log 'agents-run start'
 }
 
+@test "the brief asks for progress reports when an orchestrator session is set" {
+    run env PATH="$fake:$PATH" MAKI_ORCHESTRATOR_SESSION=orch123 "$dispatch" --repo "$repo" \
+        --goal "check why the build is slow" --accept "a short answer"
+    assert_success
+    assert_log "Progress: send_message session orch123 at each milestone"
+}
+
+@test "the brief omits progress reports without an orchestrator session" {
+    run env PATH="$fake:$PATH" "$dispatch" --repo "$repo" \
+        --goal "check why the build is slow" --accept "a short answer"
+    assert_success
+    refute_log "Progress:"
+}
+
 @test "a feature gets a worktree, a run, and a pinned resurrect command" {
     run env PATH="$fake:$PATH" "$dispatch" --repo "$repo" \
         --goal "fix the flaky test" --accept "the suite passes" --gate "mise run check"
