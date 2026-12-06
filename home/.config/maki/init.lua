@@ -97,8 +97,10 @@ if orchestrator_session and orchestrator_session ~= "" then
           required = { "id", "text" },
         },
         handler = function(input)
-          if input.id == orchestrator_session then
-            return { is_error = true, llm_output = "refusing to queue for the orchestrator itself" }
+          -- A worker must be able to report to the orchestrator, so only a
+          -- session addressing itself is pointless: its own inbox is its loop.
+          if input.id == maki.session.current() then
+            return { is_error = true, llm_output = "refusing to queue for the current session itself" }
           end
           local path, err = inbox.enqueue({ id = input.id, text = input.text })
           if not path then

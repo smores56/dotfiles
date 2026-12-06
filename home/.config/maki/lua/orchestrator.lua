@@ -1,5 +1,6 @@
 -- Housekeeping for the one orchestrator session this maki process runs: the
--- tab title. init.lua enables this only when agents-orchestrator exported
+-- session and terminal title, and the fixed name of the agent tab. init.lua
+-- enables this only when agents-orchestrator exported
 -- MAKI_ORCHESTRATOR_SESSION, so another maki picks up nothing.
 --
 -- There is deliberately no event stream: the worker panel renders pane state,
@@ -44,9 +45,11 @@ local BRANCH_DIRS = { main = true, master = true, dev = true, develop = true, tr
 
 --- Title ------------------------------------------------------------------
 
--- A tab names itself after the OSC title of its only pane. Once a second pane
--- is stacked in it, Zellij follows the active pane instead, so the orchestrator
--- has to rename its tab explicitly.
+-- The agent tab is a fixed landmark: Zellij otherwise takes a tab name from
+-- the focused pane's OSC title, which follows whichever maki session is active.
+-- agents-tab opens this tab as "agents", so pin that same name once and never
+-- touch it again.
+local TAB_NAME = "agents"
 local tab_id
 
 local function zellij(args)
@@ -72,11 +75,11 @@ local function tab_of_this_pane()
   return nil
 end
 
-local function rename_tab(title)
+local function pin_tab()
   maki.async.spawn(function()
     if not tab_id then tab_id = tab_of_this_pane() end
     if not tab_id then return end
-    zellij({ "rename-tab", "-t", tostring(tab_id), title })
+    zellij({ "rename-tab", "-t", tostring(tab_id), TAB_NAME })
   end)
 end
 
@@ -128,17 +131,22 @@ local function apply_title()
   if not s then return end
   local current = slug
   if not current then
-    -- A session this process did not see start (resumed, or after /reload)
-    -- still carries maki's auto title, which is its first prompt. When that
-    -- says nothing, the project directory is the hint at hand.
-    local title = type(s.title) == "string" and s.title or ""
-    if title ~= "New session" and not is_nudge(title) then current = slugify(title) end
-    if not current or current == "" then current = dir_slug(s.cwd) end
+    if first_prompt then
+      -- This process watched the session start, so its maki title is still
+      -- only the first prompt's prefix. The checkout names it until the
+      -- completion returns; the completion replaces the session title too.
+      current = dir_slug(s.cwd)
+    else
+      -- A session this process did not see start (resumed, or after /reload)
+      -- still carries maki's auto title. When that says nothing, the project
+      -- directory is the hint at hand.
+      local title = type(s.title) == "string" and s.title or ""
+      if title ~= "New session" and not is_nudge(title) then current = slugify(title) end
+      if not current or current == "" then current = dir_slug(s.cwd) end
+    end
   end
-  if current == "" then current = "maki" end
-  local name = SUSHI .. ": " .. current
-  maki.ui.set_window_title(name)
-  rename_tab(name)
+  if not current or current == "" then current = "maki" end
+  maki.ui.set_window_title(SUSHI .. ": " .. current)
 end
 
 local function reply_text(msg)
@@ -276,17 +284,22 @@ local function retitle()
   if not text then return end
   local reply, err = name_it(text)
   if not reply then
-    -- The tab title is cosmetic: keep the previous slug and log one line rather
+    -- The title is cosmetic: keep the previous slug and log one line rather
     -- than raising inside the tail.
     maki.log.warn("orchestrator: title: " .. tostring(err))
     return
   end
   local name = slugify(reply)
   -- Keep the previous slug rather than let a nameless one through.
-  if name ~= "" and not names_nothing(name) then
-    slug = name
-    apply_title()
-  end
+  if name == "" or names_nothing(name) then return end
+  local changed = name ~= slug
+  slug = name
+  apply_title()
+  if not changed then return end
+  -- maki's own auto title is the first prompt's prefix. Replace it so the
+  -- session list and every surface that shows the title read the slug.
+  local ok, serr = maki.session.set_title({ id = session, title = name })
+  if not ok then maki.log.warn("orchestrator: session title: " .. tostring(serr)) end
 end
 
 local function generate()
@@ -327,12 +340,9 @@ local function install_title()
       latest_prompt = text
       if first_prompt then return end
       first_prompt = text
-      -- A bare nudge must not become the tab title: apply_title falls back to
-      -- the project directory until the transcript has been read for one.
-      if not is_nudge(text) then
-        slug = slugify(text)
-        apply_title()
-      end
+      -- A long brief is not a title. Slugifying it here made the raw prefix
+      -- the "current slug", so the completion reused it instead of naming the
+      -- work. Leave the title to the completion, which reads the transcript.
       generate()
     end,
   })
@@ -358,6 +368,7 @@ end
 function M.setup(opts)
   session = assert(opts and opts.session, "orchestrator.setup needs a session id")
   install_title()
+  pin_tab()
   -- The title outlives a reload only as the terminal's OSC title, so put it
   -- back from the session now instead of waiting for the next turn.
   pcall(apply_title)
