@@ -23,7 +23,6 @@ home/.config/maki/permissions.toml
 home/.config/maki/plugin.toml
 home/.config/rumdl.toml
 home/.config/yazi/yazi.toml
-home/.config/zellij/config.kdl.tera
 scripts/build-cbonsai.sh
 scripts/build-yubikey-touch-detector.sh
 scripts/cbonsai-printstdscr.patch

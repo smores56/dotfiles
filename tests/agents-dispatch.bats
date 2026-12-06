@@ -189,7 +189,7 @@ PY
     assert_log "fix the flaky test"
     assert_log "action set-resurrect-command --pane-id terminal_9 --cwd $repo/.worktrees/fix-the-flaky-test -- agents-worker"
     assert_log "action focus-pane-id terminal_5"
-    run python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["run"]=="fix-the-flaky-test" and d["task"]=="'$id'" and d["tab"]==1 and d["pane"]=="terminal_9"' \
+    run python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["run"]=="fix-the-flaky-test" and d["task"]=="fix-the-flaky-test" and d["tab"]==1 and d["pane"]=="terminal_9"' \
         "$XDG_STATE_HOME/agents/workers/$id.json"
     assert_success
 }
