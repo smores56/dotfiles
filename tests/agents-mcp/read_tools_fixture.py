@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Generate or check the Lua tool parity fixture from agents-mcp's TOOLS.
 
-The Lua read and write tools must keep the same name, description, and input
-schema as the MCP server Claude still uses. The checked-in fixture is a Lua
+The Lua read, write, and doc tools must keep the same name, description, and
+input schema as the MCP server Claude still uses. The checked-in fixture is a Lua
 table so the standalone Lua spec can compare it without a JSON parser; this
 generator makes that fixture reproducible from the source of truth.
 
@@ -35,7 +35,15 @@ WRITE_TOOLS = {
     "tab_focus",
     "tab_close",
 }
-TOOL_NAMES = READ_TOOLS | WRITE_TOOLS
+DOC_TOOLS = {
+    "doc_open",
+    "doc_reveal",
+    "doc_update",
+    "doc_reload",
+    "doc_focus",
+    "doc_close",
+}
+TOOL_NAMES = READ_TOOLS | WRITE_TOOLS | DOC_TOOLS
 IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
 

@@ -167,6 +167,7 @@ local function reset()
     host.requests = {}
     host.calls = {}
     host.fail = {}
+    host.docs = {}
     host.removes = {}
     host.clock = 0
     host.sleeps = 0
@@ -297,6 +298,13 @@ local function reset()
                     if host.fail[op] then
                         return { ok = false, error = host.fail[op] }
                     end
+                    -- Doc helpers return their own object; the raw zellij ops
+                    -- below return { session, output } envelopes.
+                    if op and op:match("^doc_") then
+                        local result = host.docs[op]
+                        if type(result) == "function" then result = result(host.request) end
+                        return { ok = true, result = result or { session = host.session } }
+                    end
                     local output
                     if op == "list_clients" then
                         output = host.clients
@@ -379,17 +387,18 @@ prepare = function()
     load_module()
 end
 
-test("setup registers exactly the thirteen read, write, and collect tools", function()
+test("setup registers exactly the nineteen read, write, collect, and doc tools", function()
     local names = {}
     for name in pairs(host.tools) do names[#names + 1] = name end
     table.sort(names)
     eq(table.concat(names, ","),
-        "attention_list,pane_close,pane_focus,pane_list,pane_read,pane_rename,pane_spawn,"
+        "attention_list,doc_close,doc_focus,doc_open,doc_reload,doc_reveal,doc_update,"
+        .. "pane_close,pane_focus,pane_list,pane_read,pane_rename,pane_spawn,"
         .. "panes_stack,run_collect,session_info,tab_close,tab_focus,tab_list")
 end)
 
 test("every tool matches the agents-mcp TOOLS fixture", function()
-    eq(#fixture, 13)
+    eq(#fixture, 19)
     for _, expected in ipairs(fixture) do
         local spec = assert(host.tools[expected.name], expected.name .. " is not registered")
         eq(spec.name, expected.name)
@@ -896,6 +905,126 @@ test("run_collect reports a collect whose verdict is unreadable", function()
     local out = call("run_collect", { task_dir = task })
     eq(out.is_error, true)
     eq(out.llm_output, "collect exited 1 without a readable verdict: gate exploded")
+end)
+
+test("doc_open forwards every schema field and returns the helper result", function()
+    host.docs.doc_open = {
+        session = "host-session",
+        path = "/srv/git/x",
+        mode = "helix",
+        tab = 2,
+        pane = "terminal_6",
+        focused = true,
+    }
+    local out = call("doc_open", {
+        path = "home/x",
+        line = 3,
+        col = 1,
+        mode = "helix",
+        focus = false,
+        tab = "docs",
+    })
+    truthy(type(out) == "string", "doc_open returns its JSON text")
+    eq(host.argv[1], "/bin/agents-zellij-rpc")
+    eq(host.argv[2], "--request")
+    eq(host.request.op, "doc_open")
+    eq(host.request.path, "home/x")
+    eq(host.request.line, 3)
+    eq(host.request.col, 1)
+    eq(host.request.mode, "helix")
+    eq(host.request.focus, false)
+    eq(host.request.tab, "docs")
+    eq(host.output.pane, "terminal_6")
+    eq(host.output.focused, true)
+end)
+
+test("doc_open omits absent optional fields", function()
+    host.docs.doc_open = { session = "host-session", pane = "terminal_6" }
+    call("doc_open", { path = "home/x", line = NIL })
+    eq(host.request.path, "home/x")
+    eq(host.request.line, nil)
+    eq(host.request.col, nil)
+    eq(host.request.mode, nil)
+    eq(host.request.focus, nil)
+    eq(host.request.tab, nil)
+end)
+
+test("doc_reveal forwards path, line, col, and tab", function()
+    host.docs.doc_reveal = { session = "host-session", path = "/srv/git/x", pane = "terminal_6" }
+    local out = call("doc_reveal", { path = "home/x", line = 4, col = 2, tab = "docs" })
+    truthy(type(out) == "string", "doc_reveal returns its JSON text")
+    eq(host.request.op, "doc_reveal")
+    eq(host.request.path, "home/x")
+    eq(host.request.line, 4)
+    eq(host.request.col, 2)
+    eq(host.request.tab, "docs")
+    eq(host.output.pane, "terminal_6")
+end)
+
+test("doc_update forwards content, guards, and the reload pane", function()
+    host.docs.doc_update = {
+        session = "host-session",
+        path = "/srv/git/x",
+        bytes = 3,
+        sha256 = "abc",
+        reloaded = "terminal_6",
+        reload_error = NIL,
+        note = "pass pane to send :reload",
+    }
+    local out = call("doc_update", {
+        path = "home/x",
+        content = "new",
+        force = true,
+        expected_sha256 = "ABC",
+        pane = "terminal_6",
+    })
+    truthy(type(out) == "string", "doc_update returns its JSON text")
+    eq(host.request.op, "doc_update")
+    eq(host.request.path, "home/x")
+    eq(host.request.content, "new")
+    eq(host.request.force, true)
+    eq(host.request.expected_sha256, "ABC")
+    eq(host.request.pane, "terminal_6")
+    -- The content rides the request file, never argv.
+    eq(#host.argv, 3)
+    eq(host.output.sha256, "abc")
+    eq(host.output.reloaded, "terminal_6")
+end)
+
+test("doc_reload, doc_focus, and doc_close forward their pane and force", function()
+    host.docs.doc_reload = { session = "host-session", reloaded = "terminal_6" }
+    local out = call("doc_reload", { pane = "terminal_6" })
+    truthy(type(out) == "string", "doc_reload returns its JSON text")
+    eq(host.request.op, "doc_reload")
+    eq(host.request.pane, "terminal_6")
+    eq(host.output.reloaded, "terminal_6")
+
+    host.docs.doc_focus = { session = "host-session", focused = "terminal_6" }
+    out = call("doc_focus", { pane = "terminal_6" })
+    truthy(type(out) == "string", "doc_focus returns its JSON text")
+    eq(host.request.op, "doc_focus")
+    eq(host.request.pane, "terminal_6")
+    eq(host.output.focused, "terminal_6")
+
+    host.docs.doc_close = { session = "host-session", closed = "terminal_6" }
+    out = call("doc_close", { pane = "terminal_6", force = true })
+    truthy(type(out) == "string", "doc_close returns its JSON text")
+    eq(host.request.op, "doc_close")
+    eq(host.request.pane, "terminal_6")
+    eq(host.request.force, true)
+    eq(host.output.closed, "terminal_6")
+end)
+
+test("a doc helper failure is returned verbatim", function()
+    host.fail.doc_open = "no such file: /srv/git/x"
+    local out = call("doc_open", { path = "home/x" })
+    eq(out.is_error, true)
+    eq(out.llm_output, "no such file: /srv/git/x")
+
+    host.fail.doc_reload = "pane is required"
+    out = call("doc_reload", {})
+    eq(out.is_error, true)
+    eq(out.llm_output, "pane is required")
 end)
 
 io.stdout:write(string.format("agents_tools: %d passed, %d failed\n", passed, failed))

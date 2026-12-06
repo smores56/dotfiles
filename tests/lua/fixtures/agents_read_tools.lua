@@ -276,4 +276,163 @@ return {
       additionalProperties = false
     }
   },
+  {
+    name = "doc_open",
+    description = "Open a file in the docs tab: helix at path:line:col, or bat for a read-only render. Focuses the pane by default. Creates the docs tab if needed and stacks subsequent docs.",
+    schema = {
+      type = "object",
+      properties = {
+        path = {
+          type = "string",
+          description = "File path relative to the server root."
+        },
+        line = {
+          type = "integer",
+          description = "1-based line to open at."
+        },
+        col = {
+          type = "integer",
+          description = "1-based column to open at."
+        },
+        mode = {
+          type = "string",
+          enum = {
+            "helix",
+            "render"
+          },
+          description = "helix (default) for editing, render for a read-only bat view."
+        },
+        focus = {
+          type = "boolean",
+          description = "Focus the doc pane after opening. Default true."
+        },
+        tab = {
+          type = "string",
+          description = "Docs tab name. Default: docs."
+        }
+      },
+      required = {
+        "path"
+      },
+      additionalProperties = false
+    }
+  },
+  {
+    name = "doc_reveal",
+    description = "Focus an already-open doc, or open it at a line. With no line, reuses an existing 'doc: <name>' pane; with a line, opens a new pane at that line so unsaved edits are not lost.",
+    schema = {
+      type = "object",
+      properties = {
+        path = {
+          type = "string",
+          description = "File path relative to the server root."
+        },
+        line = {
+          type = "integer",
+          description = "1-based line to reveal."
+        },
+        col = {
+          type = "integer",
+          description = "1-based column."
+        },
+        tab = {
+          type = "string",
+          description = "Docs tab name. Default: docs."
+        }
+      },
+      required = {
+        "path"
+      },
+      additionalProperties = false
+    }
+  },
+  {
+    name = "doc_update",
+    description = "Atomically write a file under the server root. Refuses to overwrite an existing file it has not written in this process, or one changed since its last write, unless force=true. Helix reloads an unmodified buffer when its pane next gains focus.",
+    schema = {
+      type = "object",
+      properties = {
+        path = {
+          type = "string",
+          description = "File path relative to the server root."
+        },
+        content = {
+          type = "string",
+          description = "Full new file content."
+        },
+        force = {
+          type = "boolean",
+          description = "Overwrite despite a conflict."
+        },
+        expected_sha256 = {
+          type = "string",
+          description = "Write only if the current file has this hash."
+        },
+        pane = {
+          type = "string",
+          description = "Helix pane id to send :reload to after writing."
+        }
+      },
+      required = {
+        "path",
+        "content"
+      },
+      additionalProperties = false
+    }
+  },
+  {
+    name = "doc_reload",
+    description = "Send :reload to a helix pane after the file changed on disk. Prefer passing pane to doc_update; use this when the write happened elsewhere.",
+    schema = {
+      type = "object",
+      properties = {
+        pane = {
+          type = "string",
+          description = "Helix pane id."
+        }
+      },
+      required = {
+        "pane"
+      },
+      additionalProperties = false
+    }
+  },
+  {
+    name = "doc_focus",
+    description = "Focus an existing doc pane.",
+    schema = {
+      type = "object",
+      properties = {
+        pane = {
+          type = "string",
+          description = "Pane id."
+        }
+      },
+      required = {
+        "pane"
+      },
+      additionalProperties = false
+    }
+  },
+  {
+    name = "doc_close",
+    description = "Close a doc pane. Refuses unseen NeedsYou or Failed attention unless force=true.",
+    schema = {
+      type = "object",
+      properties = {
+        pane = {
+          type = "string",
+          description = "Pane id."
+        },
+        force = {
+          type = "boolean",
+          description = "Close despite unseen attention."
+        }
+      },
+      required = {
+        "pane"
+      },
+      additionalProperties = false
+    }
+  },
 }
