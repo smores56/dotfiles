@@ -8,6 +8,10 @@ assert_log() { run grep -qF -- "$1" "$LOG"; assert_success; }
 refute_log() { run grep -qF -- "$1" "$LOG"; assert_failure; }
 
 setup() {
+    # A worker inherits MAKI_ORCHESTRATOR_SESSION from the caller, which would
+    # silently select the progress-report branch in every case here. Clear it
+    # so this suite tests the default, and the progress case sets it itself.
+    unset MAKI_ORCHESTRATOR_SESSION
     dispatch=$dotfiles_root/home/.local/bin/agents-dispatch
     fake=$BATS_TEST_TMPDIR/bin
     repo=$BATS_TEST_TMPDIR/repo
