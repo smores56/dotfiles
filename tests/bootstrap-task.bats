@@ -38,6 +38,7 @@ run_mise() {
     (
         set -o pipefail
         env -i HOME="$home" PATH=/usr/bin:/bin:/usr/sbin:/sbin TERM=dumb \
+            SDLC_CHECKOUT="${SDLC_CHECKOUT:-}" \
             MISE_ENV="$env" MISE_YES=1 "$mise_bin" -C "$home" "$@" 2>&1 | tee -a "$log"
     )
 }
@@ -50,6 +51,7 @@ run_mise_unsaved() {
     shift
     link_checkout "$home" "$checkout"
     env -i HOME="$home" PATH=/usr/bin:/bin:/usr/sbin:/sbin TERM=dumb \
+        SDLC_CHECKOUT="${SDLC_CHECKOUT:-}" \
         DOTFILES_ENVS=identity MISE_YES=1 "$mise_bin" -C "$home" "$@"
 }
 
@@ -100,6 +102,11 @@ build_fixture() {
     checkout_copy "$checkout" "${2:-base}"
     mkdir -p "$BATS_FILE_TMPDIR/$1"
     run_mise "$BATS_FILE_TMPDIR/$1" "$2" dot apply >/dev/null || status=$?
+    # The skills live with the sdlc checkout, not this tree; link them for the
+    # fixture. The post-dotfiles hook does the same on a full bootstrap.
+    env -i HOME="$BATS_FILE_TMPDIR/$1" PATH=/usr/bin:/bin \
+        SDLC_CHECKOUT="$SDLC_CHECKOUT" MISE_ENV="$2" \
+        sh "$checkout/scripts/link-sdlc-skills.sh" || status=$?
     printf '%s\n' "$status" >"$BATS_FILE_TMPDIR/$1.status"
 }
 
@@ -112,9 +119,16 @@ setup_file() {
     # the other tests apply from, and nothing writes to it.
     mkdir -p "$BATS_FILE_TMPDIR/checkouts"
     checkouts=$(cd -P "$BATS_FILE_TMPDIR/checkouts" && pwd -P)
+    # The sdlc CLI and skills live in smores56/sdlc; this is the checkout the
+    # launcher and the skills linker point at in the fixtures.
+    sdlc_checkout=$BATS_FILE_TMPDIR/sdlc
+    mkdir -p "$sdlc_checkout/skills/sdlc"
+    printf '%s\n' '---' 'name: sdlc' '---' >"$sdlc_checkout/skills/sdlc/SKILL.md"
+    printf '%s\n' 'import sys' 'print("ok")' >"$sdlc_checkout/sdlc_issues.py"
+    SDLC_CHECKOUT=$sdlc_checkout
     checkout=$checkouts/base
     checkout_copy "$checkout" base
-    export checkouts checkout
+    export checkouts checkout sdlc_checkout SDLC_CHECKOUT
     # A plain assignment on purpose: these fixture applies log here, while a
     # test's own applies fall back to its own log.
     mise_log=$BATS_FILE_TMPDIR/mise.log
@@ -161,11 +175,12 @@ setup_file() {
         .config/fish/conf.d/20-abbreviations.fish .config/helix/config.toml \
         .config/helix/languages.toml \
         .config/yazi/yazi.toml \
-        .config/gh/config.yml \
-        .agents/skills/sdlc/SKILL.md; do
+        .config/gh/config.yml; do
         run links_into_repo "$h/$target"
         assert_success
     done
+    run test -f "$h/.agents/skills/sdlc/SKILL.md"
+    assert_success
     if [ "$os" = Darwin ]; then
         run links_into_repo "$h/Library/Application Support/lazygit/config.yml"
         assert_success
@@ -209,9 +224,9 @@ setup_file() {
         run links_into_repo "$h/$target"
         assert_success
     done
-    for skill in "$dotfiles_root"/sdlc/skills/*/; do
+    for skill in "$sdlc_checkout"/skills/*/; do
         name=$(basename "$skill")
-        run links_into_repo "$h/.claude/skills/$name/SKILL.md"
+        run test -f "$h/.claude/skills/$name/SKILL.md"
         assert_success
     done
 }
@@ -1427,7 +1442,7 @@ push_dotfiles_files() {
 # would kill live sessions and secrets need a key.
 @test "the fetch script does not flag a pull that apply delivers whole" {
     apply_fixture bootstrap-quiet
-    push_dotfiles_files home/.config/foo README.md tests/x.bats global/conf.d/dotfiles.toml mise.toml sdlc/registry/1.json desktop/.config/y
+    push_dotfiles_files home/.config/foo README.md tests/x.bats global/conf.d/dotfiles.toml mise.toml sdlc/sdlc desktop/.config/y
     run fetch_all
     assert_success
     run test -e "$(bootstrap_marker)"

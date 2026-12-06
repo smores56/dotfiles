@@ -28,8 +28,11 @@ sh "$checkout/scripts/prune-dotfile-state.sh"
 # Any apply that gets this far succeeded, so the failure the hourly job's
 # unattended apply left for the prompt is stale. The fetch job writes it.
 [bootstrap.hooks.post-dotfiles]
-description = "clear the failed unattended apply marker"
-run = 'rm -f "${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles-apply.failed"'
+description = "clear the failed unattended apply marker and link the sdlc skills"
+run = '''
+rm -f "${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles-apply.failed"
+sh "{{ mise_config_dir | canonicalize | dirname }}/scripts/link-sdlc-skills.sh"
+'''
 
 # Runs only at the end of a full bootstrap (`--only` skips it, `--skip` of other
 # parts does not), which is what delivers what the fetch job flagged.

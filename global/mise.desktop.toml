@@ -73,7 +73,8 @@ sh "$checkout/scripts/install-desktop-theme.sh" --thunderbird
 # also how a config edit takes effect.
 if [ "$(uname -s)" = Linux ] && command -v systemctl >/dev/null 2>&1; then
     systemctl --user try-restart glance.service >/dev/null 2>&1 || true
-fi'''
+fi
+sh "$checkout/scripts/link-sdlc-skills.sh"'''
 
 # Two host hand-offs after packages: the desktop's flatpak wiring (theme mounts
 # and gsettings, in scripts/install-desktop-theme.sh) and the Waterfox speech

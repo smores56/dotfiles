@@ -28,15 +28,16 @@ exclude = ["__pycache__", ".config/sops/**"]
 "~/.config/systemd/user/git-fetch.timer" = { variants = [{ os = "linux" }] }
 "~/Library/LaunchAgents/dev.sammohr.git-fetch.plist" = { variants = [{ os = "macos" }] }
 
-# The SDLC tooling: its CLI and the skills every agent reads. A group of its own
-# because a source outside home/ would link through a `..`.
+# The SDLC launcher and the agent skills. The CLI and skills live in
+# smores56/sdlc; this group links the launcher and the bootstrap hook links the
+# skills to the checkout. A group of its own because a source outside home/
+# would link through a `..`.
 [dotfile_groups.sdlc]
 root = "sdlc"
 exclude = ["/*"]
 
 [dotfile_groups.sdlc.entries]
-"~/.local/bin/sdlc" = { source = "sdlc_issues.py" }
-"~/.agents/skills" = { source = "skills", mode = "symlink-each" }
+"~/.local/bin/sdlc" = { source = "sdlc" }
 
 # Personal machines. Its git identity and the smortress SSH routes.
 [dotfile_groups.identity]
@@ -58,7 +59,6 @@ root = "work"
 # Claude Code rewrites settings.json, so only the keys this repo owns merge in;
 # its own approvals in the permission arrays are replaced on every apply.
 "~/.claude/settings.json/work" = { source = ".claude-merge/settings.json", merge = true }
-"~/.claude/skills" = { source = "../sdlc/skills", mode = "symlink-each" }
 
 # Machines with a display. Every file is for one OS, so the tree is deployed entry
 # by entry instead of walked.

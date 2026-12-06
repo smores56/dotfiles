@@ -32,6 +32,7 @@ export BAT_THEME=ansi
 export MANPAGER="sh -c 'col -bx | bat -l man -p'"
 
 export SDLC_REPO=smores56/sdlc
+export SDLC_CHECKOUT=/srv/git/github.com/smores56/sdlc
 
 # The employer's flat checkout root, when it exists (see ~/.claude/work.md).
 [ -d "$HOME/Blitzy" ] && export BLITZY_REPOS_DIR="$HOME/Blitzy"

@@ -24,7 +24,7 @@ run = 'sh tests/tags.sh --changed --base origin/main --run'
 # stays out of `check`: CI mounts no siblings. It runs pre-push and by hand.
 [tasks."check:drift"]
 description = "Check decision evidence against the checkouts under /srv/git"
-run = 'python3 sdlc/sdlc_issues.py drift --dir sdlc/registry --repos-root /srv/git'
+run = 'checkout=${SDLC_CHECKOUT:-/srv/git/github.com/smores56/sdlc}; python3 "$checkout/sdlc_issues.py" drift --dir "$checkout/registry" --repos-root /srv/git'
 
 # mise appends the arguments to the script as words, so the selection has to run
 # in a shell whose positional parameters are the appended ones.

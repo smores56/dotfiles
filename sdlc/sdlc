@@ -1,0 +1,13 @@
+#!/bin/sh
+# The sdlc CLI and skills live in smores56/sdlc; this launcher points at the
+# checkout the machine keeps under its repository root. The dotfiles link this
+# file to ~/.local/bin/sdlc, and scripts/link-sdlc-skills.sh links the skills.
+set -eu
+
+checkout=${SDLC_CHECKOUT:-/srv/git/github.com/smores56/sdlc}
+if [ ! -r "$checkout/sdlc_issues.py" ]; then
+    printf 'sdlc: %s is missing; clone smores56/sdlc there\n' "$checkout" >&2
+    exit 1
+fi
+
+exec python3 "$checkout/sdlc_issues.py" "$@"

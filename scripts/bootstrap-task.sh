@@ -255,8 +255,9 @@ register_git_maintenance() {
     fi
     first=
     # The dotfiles checkout is registered wherever it sits: the work Mac keeps it
-    # in its state directory, outside the flat repos root.
-    if [ -d "$repo_root/.git" ]; then
+    # in its state directory, outside the flat repos root, and a task worktree
+    # has a .git file instead of a directory.
+    if [ -e "$repo_root/.git" ]; then
         own=$(cd "$repo_root" 2>/dev/null && pwd -P) && register_checkout "$own"
     fi
     register_repos_root

@@ -12,7 +12,7 @@ shell_scripts() {
             "$dotfiles_root"/home/.config/git/template/hooks/* \
             "$dotfiles_root"/work/.config/shell/env.d/*.sh \
             "$dotfiles_root"/home/.local/bin/* "$dotfiles_root"/desktop/.local/bin/* \
-            "$dotfiles_root"/identity/.local/bin/* \
+            "$dotfiles_root"/identity/.local/bin/* "$dotfiles_root"/sdlc/sdlc \
             "$dotfiles_root"/scripts/*.sh "$dotfiles_root"/tests/*.sh "$dotfiles_root"/tests/*.bash \
             "$dotfiles_root"/.githooks/*; do
         [ -f "$script" ] || continue

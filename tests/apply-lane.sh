@@ -28,6 +28,15 @@ export MISE_YES MISE_TRUSTED_CONFIG_PATHS
 
 fail() { printf 'apply-lane: %s\n' "$*" >&2; exit 1; }
 
+# The sdlc CLI and skills live in smores56/sdlc, not this checkout. Give the
+# bootstrap a fixture checkout so the post-dotfiles linker has a target.
+sdlc_checkout=$HOME/ci-sdlc
+mkdir -p "$sdlc_checkout/skills/sdlc"
+printf '%s\n' '---' 'name: sdlc' '---' >"$sdlc_checkout/skills/sdlc/SKILL.md"
+printf '%s\n' 'import sys' 'print("ok")' >"$sdlc_checkout/sdlc_issues.py"
+SDLC_CHECKOUT=$sdlc_checkout
+export SDLC_CHECKOUT
+
 case $env_set in
     *identity*) email=sam@sammohr.dev ;;
     *work*) email=smohr@blitzy.com ;;
@@ -72,7 +81,8 @@ link "$HOME/.config/helix/config.toml"
 present "$HOME/.config/mimeapps.list"
 present "$HOME/.local/share/applications/dev.zellij.Zellij.desktop"
 link "$HOME/.local/bin/sdlc"
-link "$HOME/.agents/skills/sdlc/SKILL.md"
+present "$HOME/.agents/skills/sdlc/SKILL.md"
+case $env_set in *work*) present "$HOME/.claude/skills/sdlc/SKILL.md" ;; esac
 present "$HOME/.config/git/machine.inc"
 [ "$(git config --global --includes --get user.email)" = "$email" ] \
     || fail "the git identity did not render"
