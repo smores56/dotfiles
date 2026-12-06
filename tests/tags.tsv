@@ -7,6 +7,7 @@
 all	tests/tags.sh tests/tags.tsv tests/tags.bats tests/helpers.bash tests/*-lib.bash .githooks/*
 none	*.md .github/* .gitignore
 hook-env	tests/hook-env-lib.bash
+check-gate	scripts/check-gate.sh mise.toml tests/check-gate.bats
 tags	tests/tags.bats
 prune-dotfile-state	scripts/prune-dotfile-state.sh home/.config/gh/*
 detect-envs	scripts/detect-envs.sh

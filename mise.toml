@@ -14,11 +14,17 @@ description = "Run the gate: every suite and static check, in parallel"
 # TMPDIR=/var/tmp here, in `test`, and in tags.sh: /tmp is a tmpfs the parallel
 # fixtures fill (ENOSPC mid-run), while /var/tmp stays short enough for a fixture
 # HOME's agent socket to fit under the 104-byte AF_UNIX path limit.
-run = 'TMPDIR=/var/tmp bats --jobs "$(nproc)" -r tests/'
+# A green run stamps the exact tree/base so the pre-push hook skips what it just
+# ran; a dirty tree cannot stamp, so that stays a plain green gate.
+run = '''TMPDIR=/var/tmp bats --jobs "$(nproc)" -r tests/ &&
+. ./scripts/check-gate.sh &&
+{ gate_stamp_write || :; }'''
 
 [tasks."check:changed"]
 description = "Run the suites the changed paths select against origin/main"
-run = 'sh tests/tags.sh --changed --base origin/main --run'
+run = '''sh tests/tags.sh --changed --base origin/main --run &&
+. ./scripts/check-gate.sh &&
+{ gate_stamp_write || :; }'''
 
 # Decision evidence lives in the checkouts, so this gate cannot be hermetic and
 # stays out of `check`: CI mounts no siblings. It runs pre-push and by hand.
