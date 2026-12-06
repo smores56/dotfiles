@@ -11,9 +11,10 @@ min_version = "2026.11.9"
 description = "Run the gate: every suite and static check, in parallel"
 # One path with -r: a directory argument is not recursive on its own, and a suite
 # in a subdirectory must not need a second argument here to be gated.
-# TMPDIR=/tmp here, in `test`, and in tags.sh: under macOS's per-user TMPDIR a
-# fixture HOME's agent socket overruns the 104-byte AF_UNIX path limit.
-run = 'TMPDIR=/tmp bats --jobs "$(nproc)" -r tests/'
+# TMPDIR=/var/tmp here, in `test`, and in tags.sh: /tmp is a tmpfs the parallel
+# fixtures fill (ENOSPC mid-run), while /var/tmp stays short enough for a fixture
+# HOME's agent socket to fit under the 104-byte AF_UNIX path limit.
+run = 'TMPDIR=/var/tmp bats --jobs "$(nproc)" -r tests/'
 
 [tasks."check:changed"]
 description = "Run the suites the changed paths select against origin/main"
@@ -31,7 +32,7 @@ run = 'python3 sdlc/sdlc_issues.py drift --dir sdlc/registry --repos-root /srv/g
 description = "Run one suite by name: mise run test fish"
 run = '''sh -c 'f=$(ls tests/"$1".bats tests/statics/"$1".bats 2>/dev/null | head -1)
 [ -n "$f" ] || { printf "no suite named %s\\n" "$1" >&2; exit 2; }
-TMPDIR=/tmp exec bats "$f"' sh "$@"'''
+TMPDIR=/var/tmp exec bats "$f"' sh "$@"'''
 
 [tasks."check:linux"]
 description = "Reproduce CI's Fedora apply lane locally with podman"
