@@ -350,7 +350,7 @@ def risky_panes(panes, tab=None, pane=None):
     return risky
 
 
-def guard_close(session, pane_id=None, tab=None, force=False, owned=True):
+def guard_close(session, pane_id=None, tab=None, force=False):
     pane = None
     if pane_id is not None:
         pane, panes = require_pane(session, pane_id)
@@ -368,26 +368,23 @@ def guard_close(session, pane_id=None, tab=None, force=False, owned=True):
         raise ToolError(
             "refusing to close; unseen attention: %s. Pass force=true to close anyway." % detail
         )
-    if owned:
-        if pane_id is not None:
-            guard_owned(session, pane=pane)
-        else:
-            guard_owned(session, tab=tab)
-    return pane
+    return pane, panes
 
 
-def close_emptied_tab(session, tab_id):
-    """Close a tab once its last terminal pane is gone.
+def close_pane_and_maybe_tab(session, pane, panes):
+    """Close a pane, then its tab once no other non-plugin pane shares it.
 
-    Zellij keeps the emptied tab around; closing it too means a closed session
-    never leaves an empty tab behind. Plugin panes are not tab content.
+    The guard's listing rules out an emptied tab; re-list after the close before
+    closing the tab so a concurrent spawn into it is not closed too. Plugin
+    panes are not tab content.
     """
-    if tab_id is None:
+    kind, number = agents_zellij.pane_ref(agents_zellij.pane_id(pane))
+    zellij_call(session, lambda: zellij_rpc.close_pane(session, number, kind))
+    tab_id = pane.get("tab_id")
+    if tab_id is None or not agents_zellij.tab_is_empty(panes, tab_id, closing=pane):
         return
-    if any(pane.get("tab_id") == tab_id and not pane.get("is_plugin")
-           for pane in zellij_list_panes(session)):
-        return
-    zellij_call(session, lambda: zellij_rpc.close_tab(session, tab_id))
+    if agents_zellij.tab_is_empty(zellij_list_panes(session), tab_id):
+        zellij_call(session, lambda: zellij_rpc.close_tab(session, tab_id))
 
 
 def tool_pane_spawn(session, args):
@@ -470,14 +467,12 @@ def tool_pane_focus(session, args):
     return {"session": session, "focused": str(pane_id)}
 
 
-def tool_pane_close(session, args, owned=False):
+def tool_pane_close(session, args):
     pane_id = args.get("pane")
     if pane_id is None:
         raise ToolError("pane is required")
-    pane = guard_close(session, pane_id=pane_id, force=as_bool(args.get("force")), owned=owned)
-    kind, number = agents_zellij.pane_ref(pane_id)
-    zellij_call(session, lambda: zellij_rpc.close_pane(session, number, kind))
-    close_emptied_tab(session, pane.get("tab_id"))
+    pane, panes = guard_close(session, pane_id=pane_id, force=as_bool(args.get("force")))
+    close_pane_and_maybe_tab(session, pane, panes)
     return {"session": session, "closed": str(pane_id)}
 
 
@@ -525,7 +520,7 @@ def tool_tab_close(session, args):
     if args.get("id") is None:
         raise ToolError("id is required")
     tab_id = as_int(args["id"], "id")
-    guard_close(session, tab=tab_id, force=as_bool(args.get("force")), owned=False)
+    guard_close(session, tab=tab_id, force=as_bool(args.get("force")))
     zellij_call(session, lambda: zellij_rpc.close_tab(session, tab_id))
     return {"session": session, "closed_tab": tab_id}
 
@@ -830,7 +825,7 @@ def tool_doc_close(session, args):
     opened = {str(agents_zellij.pane_ref(value)[1]) for value in DOC_PANES.values()}
     if str(doc_number) not in opened:
         raise ToolError("refusing to close %s; this server did not open it as a document" % pane_id)
-    result = tool_pane_close(session, args, owned=False)
+    result = tool_pane_close(session, args)
     for key, value in list(DOC_PANES.items()):
         if str(agents_zellij.pane_ref(value)[1]) == str(doc_number):
             DOC_PANES.pop(key, None)

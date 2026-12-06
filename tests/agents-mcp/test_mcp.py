@@ -608,6 +608,60 @@ def close_emptied_tab_unit(env):
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def doc_close_emptied_tab_unit(env):
+    """doc_close closes the docs tab once its last document pane is gone."""
+    tmp = tempfile.mkdtemp(prefix="zellij-doc-close.")
+    try:
+        overrides, sockdir = socket_env(tmp)
+        ident = "deadbeefcafe"
+        docroot = os.path.join(tmp, "docsroot")
+        os.makedirs(docroot)
+        with open(os.path.join(docroot, "README.md"), "w", encoding="utf-8") as handle:
+            handle.write("# readme\n")
+
+        doc = {"id": 6, "tab_id": 6, "tab_name": "docs", "title": "doc: README.md",
+               "pane_command": "hx", "is_plugin": False, "is_floating": False,
+               "is_suppressed": False, "exited": False, "exit_status": None,
+               "attention": {"status": "Idle", "source": None, "text": "",
+                             "seen": False, "detail": {"kind": None}},
+               "command_state": {"phase": "Running", "cwd": {"path": "/docs", "source": "Osc7"}}}
+        docs_tab = {"tab_id": 6, "position": 0, "name": "docs", "active": True,
+                    "attention": {"status": "Idle", "counts": {"needs_you": 0, "failed": 0,
+                                                              "done": 0, "working": 0,
+                                                              "quiet": 0, "new_output": 0}}}
+        # doc_open lists the docs panes once, doc_close twice, then the emptied
+        # tab's post-close listing.
+        replies = {
+            98: [socket_log(json.dumps([doc])), socket_log(json.dumps([doc])),
+                 socket_log(json.dumps([doc])), socket_log(json.dumps([]))],
+            104: socket_log(json.dumps([docs_tab])),
+            125: socket_log([]),
+            102: socket_log([]),
+        }
+        server, seen, _ = socket_start(sockdir, ident, replies)
+        client = session(dict(env, **overrides), ["--root", docroot])
+        try:
+            def last(variant):
+                for body in reversed(seen):
+                    action = field_bytes(field_bytes(body, 9), 1)
+                    if next(field for field, _, _ in zellij_rpc._fields(action)) == variant:
+                        return field_bytes(action, variant)
+                raise AssertionError("no action %d was sent" % variant)
+
+            result, opened = client.call("doc_open", {"path": "README.md", "focus": False})
+            expect(not result["isError"] and opened["pane"] == "6", opened)
+
+            result, closed = client.call("doc_close", {"pane": "terminal_6"})
+            expect(not result["isError"] and closed == {"session": "main", "closed": "terminal_6"}, closed)
+            expect(number_field(field_bytes(last(125), 1), 1) == 6, last(125))
+            expect(number_field(last(102), 1) == 6, last(102))
+        finally:
+            client.close()
+            server.close()
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def recv_exact(conn, size):
     buf = b""
     while len(buf) < size:
@@ -665,12 +719,15 @@ def unit():
         expect("pane_spawn" in names and "doc_open" in names, names)
         import importlib.machinery
         import importlib.util
+        import inspect
         loader = importlib.machinery.SourceFileLoader("agents_mcp_under_test", SERVER)
         spec = importlib.util.spec_from_loader(loader.name, loader)
         module = importlib.util.module_from_spec(spec)
         loader.exec_module(module)
         expect({tool["name"] for tool in module.TOOLS} == set(module.HANDLERS), "TOOLS/HANDLERS drift")
         expect(module.WRITE_TOOLS == set(module.HANDLERS) - module.READ_TOOLS, "WRITE_TOOLS drift")
+        expect("owned" not in inspect.signature(module.guard_close).parameters,
+               inspect.signature(module.guard_close))
 
         info = client.request("tools/call", {"name": "session_info", "arguments": {}})["result"]
         payload = json.loads(info["content"][0]["text"])
@@ -726,6 +783,10 @@ def unit():
         expect(result["isError"] and "refusing to close" in text, text)
         result, closed = client.call("pane_close", {"pane": "terminal_1", "force": True})
         expect(not result["isError"] and closed["closed"] == "terminal_1", closed)
+        result, text = client.call("pane_close", {"pane": "terminal_5"})
+        expect(result["isError"] and "Failed" in text, text)
+        result, closed = client.call("pane_close", {"pane": "terminal_5", "force": True})
+        expect(not result["isError"] and closed["closed"] == "terminal_5", closed)
         # Force covers unseen attention, not ownership: a quiet foreign pane and
         # tab close without it.
         result, closed = client.call("pane_close", {"pane": "terminal_3"})
@@ -913,6 +974,7 @@ def unit():
 
         socket_unit(env)
         close_emptied_tab_unit(env)
+        doc_close_emptied_tab_unit(env)
         http_unit(root, workroot, env)
     finally:
         client.close()
