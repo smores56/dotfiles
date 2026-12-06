@@ -28,7 +28,13 @@ description = "Run the gate: every suite and static check, in parallel"
 # HOME's agent socket to fit under the 104-byte AF_UNIX path limit.
 # A green run stamps the exact tree/base so the pre-push hook skips what it just
 # ran; a dirty tree cannot stamp, so that stays a plain green gate.
-run = '''TMPDIR=/var/tmp bats --jobs "$(nproc)" -r tests/ &&
+# One full gate at a time per machine: two of these at 16 jobs each leave a
+# deleted fixture HOME in uninterruptible I/O for minutes, which reads as a hang.
+# The wait is bounded so a leaked lock fails loudly instead of stalling forever.
+run = '''lock="${XDG_RUNTIME_DIR:-/var/tmp}/dotfiles-gate-all.lock"
+exec 8>"$lock"
+flock -w 1800 8 || { echo "gate: $lock was held for 30 minutes" >&2; exit 1; }
+TMPDIR=/var/tmp bats --jobs "$(nproc)" -r tests/ &&
 . ./scripts/check-gate.sh &&
 { gate_stamp_write || :; }'''
 

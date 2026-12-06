@@ -19,6 +19,8 @@ assert "-r tests/" in full, full
 assert "tests/tags.sh" not in full, full
 assert "gate_stamp_write" in check, check
 assert "gate_stamp_write" in full, full
+assert "flock -w" in full, full
+assert "flock" not in check, check
 assert tasks["check"].get("alias") == "check:changed", tasks["check"]
 ' "$dotfiles_root/mise.toml"
     assert_success
