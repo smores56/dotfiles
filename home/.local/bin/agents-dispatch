@@ -227,6 +227,7 @@ def main():
         ]
         + (["Progress: send_message session %s at each milestone (code changed, gate started, gate result) and on completion." % orchestrator] if orchestrator else [])
         + [
+            "Stop and report instead of implementing when the task needs changes to an upstream-installed binary's source (maki, zellij), a change outside the named repo, an unrequested surface, or any scope you are not confident the human approved. Prefer configuration or a Lua/plugin path over patching a shipped binary, and if no such path exists, say so and stop.",
             "Do exactly this task and nothing adjacent.",
             "Commit only the files you changed, and report the commit hash with what you did.",
         ]

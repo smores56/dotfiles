@@ -6,6 +6,10 @@ load helpers
 
 assert_log() { run grep -qF -- "$1" "$LOG"; assert_success; }
 refute_log() { run grep -qF -- "$1" "$LOG"; assert_failure; }
+assert_brief_once() {
+    count=$(grep -oF -- "$1" "$LOG" | wc -l)
+    [ "$count" -eq 1 ] || { echo "expected exactly one brief occurrence, got $count: $1"; return 1; }
+}
 
 setup() {
     dispatch=$dotfiles_root/home/.local/bin/agents-dispatch
@@ -125,6 +129,15 @@ PY
     assert_log "Progress: send_message session orch123 at each milestone"
     assert_log "env MAKI_ORCHESTRATOR_SESSION=orch123 agents-worker"
     assert_log "action set-resurrect-command --pane-id terminal_9 --cwd $repo -- env MAKI_ORCHESTRATOR_SESSION=orch123 agents-worker"
+}
+
+@test "the brief stops before unapproved scope" {
+    run env PATH="$fake:$PATH" "$dispatch" --repo "$repo" \
+        --goal "check why the build is slow" --accept "a short answer"
+    assert_success
+    caution="Stop and report instead of implementing when the task needs changes to an upstream-installed binary's source (maki, zellij), a change outside the named repo, an unrequested surface, or any scope you are not confident the human approved. Prefer configuration or a Lua/plugin path over patching a shipped binary, and if no such path exists, say so and stop."
+    assert_log "Stop and report instead of implementing"
+    assert_brief_once "$caution"
 }
 
 @test "the brief omits progress reports without an orchestrator session" {
