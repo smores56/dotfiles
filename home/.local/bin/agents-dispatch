@@ -10,32 +10,26 @@ collector picks up when the pane exits.
 """
 
 import argparse
+import contextlib
+import fcntl
 import json
 import os
 import re
-import secrets
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
 import agents_zellij
 
-ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
 ZELLIJ = agents_zellij.ZELLIJ_BIN
 STATE = agents_zellij.agents_state() / "workers"
+SID_MAP = agents_zellij.agents_state() / "sid-map.json"
+SID_LOCK = agents_zellij.agents_state() / "sid-map.lock"
 # How long a new pane may take to show up in the pane table.
 SETTLE = 2.0
 POLL = 0.05
-
-
-def new_id():
-    n = int.from_bytes(secrets.token_bytes(16), "big")
-    out = []
-    while n:
-        n, r = divmod(n, 58)
-        out.append(ALPHABET[r])
-    return "".join(reversed(out))
 
 
 def slugify(text):
@@ -52,8 +46,116 @@ def fail(message):
     return 2
 
 
-def pane_names(session):
-    return {pane.get("title") for pane in agents_zellij.cli_panes(session) or []}
+@contextlib.contextmanager
+def sid_lock():
+    """Serialize every read and write of the one slug map."""
+    SID_LOCK.parent.mkdir(parents=True, exist_ok=True)
+    with open(SID_LOCK, "a+", encoding="utf-8") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(handle, fcntl.LOCK_UN)
+
+
+def atomic_write(path, text):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(prefix=".sid-map.", dir=str(path.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(text)
+        os.replace(tmp, str(path))
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
+def encode_sid_map(entries):
+    return json.dumps(entries, separators=(",", ":")) + "\n"
+
+
+def load_sid_map():
+    try:
+        data = json.loads(SID_MAP.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def pane_is_live(pane, live):
+    kind, number = agents_zellij.pane_ref(pane)
+    return kind + "_" + number in live
+
+
+def prune_map(entries, live):
+    """Drop records whose id no longer names a live session; None is unknown."""
+    if live is None:
+        return entries, False
+    kept, changed = {}, False
+    for slug, record in entries.items():
+        if (isinstance(record, dict) and record.get("id") == slug
+                and isinstance(record.get("pane"), str) and record["pane"]
+                and pane_is_live(record["pane"], live)):
+            kept[slug] = record
+        else:
+            changed = True
+    return kept, changed
+
+
+def read_sid_map(live):
+    """The map with dead sessions pruned, written back when the read changed it."""
+    with sid_lock():
+        entries = load_sid_map()
+        kept, changed = prune_map(entries, live)
+        if changed:
+            atomic_write(SID_MAP, encode_sid_map(kept))
+        return kept
+
+
+def record_sid_map(live, session_id, pane):
+    with sid_lock():
+        kept, _ = prune_map(load_sid_map(), live)
+        kept[session_id] = {
+            "id": session_id,
+            "pane": pane,
+            "created": int(time.time()),
+        }
+        atomic_write(SID_MAP, encode_sid_map(kept))
+
+
+def worker_slugs(live):
+    """The slugs live worker records already own, for pre-slug-id sessions."""
+    slugs = set()
+    if not STATE.is_dir():
+        return slugs
+    for path in STATE.glob("*.json"):
+        try:
+            record = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if not isinstance(record, dict):
+            continue
+        pane = record.get("pane")
+        if live is not None and not (isinstance(pane, str) and pane_is_live(pane, live)):
+            continue
+        for key in ("run", "name"):
+            value = record.get(key)
+            if isinstance(value, str) and value:
+                slugs.add(value)
+    return slugs
+
+
+def allocate_id(slug, taken):
+    """The id from the slug: the slug, then -2/-3 while a live name owns it."""
+    candidate = slug
+    n = 2
+    while candidate in taken:
+        candidate = "%s-%d" % (slug, n)
+        n += 1
+    return candidate
 
 
 def active_tab(session):
@@ -99,18 +201,6 @@ def close_named_pane(session, name):
         if time.monotonic() > deadline:
             return
         time.sleep(POLL)
-
-
-def unique_name(session, slug):
-    """A pane name no other pane uses: it is the row the inbox shows."""
-    names = pane_names(session)
-    if slug not in names:
-        return slug
-    for n in range(2, 100):
-        candidate = "%s-%d" % (slug, n)
-        if candidate not in names:
-            return candidate
-    return "%s-%d" % (slug, int(time.time()))
 
 
 def rollback(repo, worktree, branch, mapping):
@@ -173,16 +263,28 @@ def main():
 
     session = agents_zellij.session(args.session)
     slug = args.slug or slugify(args.goal)
-    name = unique_name(session, slug)
     orchestrator = os.environ.get("MAKI_ORCHESTRATOR_SESSION")
-    worker = new_id()
+
+    panes = agents_zellij.cli_panes(session)
+    live = None if panes is None else {
+        agents_zellij.pane_id(pane) for pane in panes if agents_zellij.is_live(pane)
+    }
+    entries = read_sid_map(live)
+    taken = set(entries)
+    taken |= worker_slugs(live)
+    if panes is not None:
+        taken |= {str(pane.get("title")) for pane in panes if pane.get("title")}
+    # The session id is the readable slug; -2/-3 keeps a live name from being
+    # reused. No migration: a session that already has a random id keeps it.
+    worker = allocate_id(slug, taken)
+    name = worker
     worktree = None
     run = task = None
     argv = []
+    branch = args.branch or "smores/%s" % worker
 
     if args.gate:
-        worktree = repo / ".worktrees" / slug
-        branch = args.branch or "smores/%s" % slug
+        worktree = repo / ".worktrees" / worker
         base = "origin/main"
         if call(["git", "-C", str(repo), "rev-parse", "--verify", base]).returncode != 0:
             base = "HEAD"
@@ -215,7 +317,7 @@ def main():
             [
                 "agents-run",
                 "start",
-                "--run", slug,
+                "--run", worker,
                 "--task", worker,
                 "--repo", str(repo),
                 "--worktree", str(worktree),
@@ -227,7 +329,7 @@ def main():
         )
         if started.returncode != 0:
             return fail("agents-run start failed: %s" % started.stderr.strip())
-        run, task = slug, worker
+        run, task = worker, worker
         # The worker pane is interactive. agents-run exec captures the child's
         # stdout for a headless JSON result, so a TUI child would exit before
         # the pane appears; run the launcher directly and let agents-collect
@@ -242,13 +344,19 @@ def main():
 
     tab, pane, error = open_pane(session, name, cwd, argv)
     if pane is None:
-        rollback(repo, worktree, args.branch or "smores/%s" % slug, None)
+        rollback(repo, worktree, branch, None)
         return fail(error)
 
     STATE.mkdir(parents=True, exist_ok=True)
     mapping = STATE / ("%s.json" % worker)
     mapping.write_text(json.dumps({"run": run, "task": task, "tab": tab, "name": name,
                                    "pane": pane}) + "\n")
+    try:
+        record_sid_map(live, worker, pane)
+    except OSError as exc:
+        close_pane(session, pane)
+        rollback(repo, worktree, branch, mapping)
+        return fail("could not record %s in the sid map: %s" % (worker, exc))
 
     # The launcher, not the exec contract: a finished task's exec refuses to run
     # again, while the launcher resumes the id that already exists.

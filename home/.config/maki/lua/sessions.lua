@@ -129,6 +129,8 @@ function M.resolve(target, opts)
     return nil, "no target session"
   end
   local entries = M.list(opts)
+  -- An exact id match wins even when the target is not id-shaped: a dispatch
+  -- slug is now its session id, and the orchestrator id may be a plain word.
   for _, entry in ipairs(entries) do
     if entry.id == target then return entry end
   end
@@ -146,6 +148,32 @@ function M.resolve(target, opts)
   end
   if M.looks_id(target) then return { id = target } end
   return nil, string.format('unknown session "%s"; candidates: %s', target, candidates(entries))
+end
+
+-- The one slug -> id map agents-dispatch writes. A missing or malformed file is
+-- an empty map, so a bad write cannot break message delivery.
+function M.sid_map(opts)
+  local root = (opts and opts.root) or M.root()
+  local raw = maki.fs.read(root .. "/sid-map.json")
+  if not raw then return {} end
+  local ok, decoded = pcall(maki.json.decode, raw)
+  if not ok or type(decoded) ~= "table" then return {} end
+  return decoded
+end
+
+-- The sender a queued message carries: the dispatch slug when the map records
+-- one for this session, else the session's own id. Never empty for a real id,
+-- so the inbox always has a name to render.
+function M.sender(id, opts)
+  if type(id) ~= "string" or id == "" then return nil end
+  for slug, record in pairs(M.sid_map(opts)) do
+    if type(slug) == "string" and slug ~= "" and type(record) == "table" and record.id == id then
+      return slug
+    end
+  end
+  local entry = M.by_id(id, opts)
+  if entry and entry.slug then return entry.slug end
+  return id
 end
 
 -- A dispatched worker's report is proven by the timestamp the orchestrator

@@ -313,6 +313,47 @@ test("a prompt with no sender still renders its text", function()
     eq(display, "[from unknown] hello")
 end)
 
+test("an empty sender is not hidden as unknown", function()
+    local fs = memory()
+    fs.dirs["/q/abc/inbox"] = true
+    fs.files["/q/abc/inbox/1.json"] = '{"op":"prompt","text":"hi","from":""}'
+    local display
+    maki = {
+        session = {
+            notify = function(_, opts) display = opts.display; return true end,
+        },
+    }
+    local n = inbox.drain({
+        dir = "/q/abc/inbox",
+        io = fs,
+        decode = decode,
+        deliver = function(msg) return inbox.deliver(msg, "abc") end,
+    })
+    eq(n, 1)
+    eq(display, "[from ] hi")
+end)
+
+test("a newly delivered message carries a real sender", function()
+    local fs = memory()
+    fs.dirs["/q/abc/inbox"] = true
+    fs.files["/q/abc/inbox/1.json"] = '{"op":"prompt","text":"hi","from":"worker-one"}'
+    local display
+    maki = {
+        session = {
+            notify = function(_, opts) display = opts.display; return true end,
+        },
+    }
+    local n = inbox.drain({
+        dir = "/q/abc/inbox",
+        io = fs,
+        decode = decode,
+        deliver = function(msg) return inbox.deliver(msg, "abc") end,
+    })
+    eq(n, 1)
+    eq(display, "[from worker-one] hi")
+    eq(display:find("unknown", 1, true), nil)
+end)
+
 test("the display note is one line and bounded, the body is not", function()
     local calls = {}
     maki = {

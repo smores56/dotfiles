@@ -21,8 +21,19 @@ local writes = {}
 local records = {}
 
 -- The fixtures are flat records, so a minimal reader stands in for
--- maki.json.decode.
+-- maki.json.decode; the one nested map gets its own branch.
+local function decode_map(raw)
+  local out = {}
+  for slug, id, pane, created in raw:gmatch(
+    '"([^"]+)"%s*:%s*{%s*"id"%s*:%s*"([^"]+)"%s*,%s*"pane"%s*:%s*"([^"]*)"%s*,%s*"created"%s*:%s*(%d+)%s*}'
+  ) do
+    out[slug] = { id = id, pane = pane, created = tonumber(created) }
+  end
+  return out
+end
+
 local function decode(raw)
+  if raw:find('"created"%s*:') then return decode_map(raw) end
   local out = {}
   for key, value in raw:gmatch('"([%w_]+)"%s*:%s*([^,}]+)') do
     value = value:gsub("^%s+", ""):gsub("%s+$", "")
@@ -197,7 +208,7 @@ check("a session may not queue a message to itself", function()
   eq(#writes, 0, "files written")
 end)
 
-check("a worker may queue a message to the orchestrator id", function()
+check("a session with no dispatch record sends its own id", function()
   records = {}
   writes = {}
   local result = tool.handler({ id = ORCHESTRATOR, text = "report" })
@@ -235,6 +246,36 @@ check("the sender is recorded by dispatch slug when one exists", function()
   local result = tool.handler({ id = ORCHESTRATOR, text = "report" })
   truthy(not result.is_error, tostring(result.llm_output))
   eq(writes[1].content, '{"op":"prompt","text":"report","from":"worker-one"}', "body")
+end)
+
+check("a slug id sends the slug the map records as from", function()
+  local current = maki.session.current
+  maki.session.current = function() return "fix-the-flaky-test" end
+  records = {
+    [root .. "/agents/sid-map.json"] =
+      '{"fix-the-flaky-test":{"id":"fix-the-flaky-test","pane":"terminal_71","created":1700000000}}',
+  }
+  writes = {}
+  local result = tool.handler({ id = ORCHESTRATOR, text = "report" })
+  maki.session.current = current
+  truthy(not result.is_error, tostring(result.llm_output))
+  eq(writes[1].content, '{"op":"prompt","text":"report","from":"fix-the-flaky-test"}', "body")
+end)
+
+check("a message send_message queues never renders from unknown", function()
+  records = {}
+  writes = {}
+  local result = tool.handler({ id = ORCHESTRATOR, text = "report" })
+  truthy(not result.is_error, tostring(result.llm_output))
+  local msg = decode(writes[1].content)
+  eq(msg.from, CURRENT, "sender")
+  local display
+  maki.session.notify = function(_, opts)
+    display = opts.display
+    return true
+  end
+  eq(inbox.deliver(msg, ORCHESTRATOR), true)
+  truthy(display and not display:find("unknown", 1, true), "display note: " .. tostring(display))
 end)
 
 check("a delivered message shows its sender and text on one line", function()

@@ -5,9 +5,20 @@ package.path = (os.getenv("DOTFILES_ROOT") or ".") .. "/home/.config/maki/lua/?.
 local ROOT = "/state/agents"
 local files = {}
 
--- A fixture object, decoded the way maki.json.decode would return it. The
--- fixtures are flat records, so a minimal reader is enough.
+-- A fixture object, decoded the way maki.json.decode would return it. The flat
+-- records and the one nested slug map are all the spec writes.
+local function decode_map(raw)
+    local out = {}
+    for slug, id, pane, created in raw:gmatch(
+        '"([^"]+)"%s*:%s*{%s*"id"%s*:%s*"([^"]+)"%s*,%s*"pane"%s*:%s*"([^"]*)"%s*,%s*"created"%s*:%s*(%d+)%s*}'
+    ) do
+        out[slug] = { id = id, pane = pane, created = tonumber(created) }
+    end
+    return out
+end
+
 local function decode(raw)
+    if raw:find('"created"%s*:') then return decode_map(raw) end
     local out = {}
     for key, value in raw:gmatch('"([%w_]+)"%s*:%s*([^,}]+)') do
         value = value:gsub("^%s+", ""):gsub("%s+$", "")
@@ -94,6 +105,17 @@ files[ROOT .. "/sessions/2GohDAjyiduY9ggfmURFd5.json"] =
 files[ROOT .. "/sessions/5r43j1xSUuNsGFoC9DfN3R.json"] =
     '{"id":"5r43j1xSUuNsGFoC9DfN3R","pane":"terminal_59","updated_at":5}'
 
+-- A second state tree isolates the slug-id cases from the list above.
+local ID_ROOT = "/state/identity"
+files[ID_ROOT .. "/sessions/orchestrator.json"] =
+    '{"id":"orchestrator","pane":"terminal_7","updated_at":5}'
+files[ID_ROOT .. "/workers/fix-the-flaky-test.json"] =
+    '{"run":"fix-the-flaky-test","task":"fix-the-flaky-test","name":"fix-the-flaky-test","pane":"terminal_71"}'
+files[ID_ROOT .. "/workers/7Hh3KpQ2zV9mN4xR8tY6wB.json"] =
+    '{"run":"selinux-converge","task":"7Hh3KpQ2zV9mN4xR8tY6wB","name":"selinux-converge","pane":"terminal_72"}'
+files[ID_ROOT .. "/sid-map.json"] =
+    '{"fix-the-flaky-test":{"id":"fix-the-flaky-test","pane":"terminal_71","created":1700000000}}'
+
 test("the list exposes dispatch slugs, the name fallback, and presence-only ids", function()
     local got = sessions.list()
     eq(#got, 5, "entries")
@@ -159,6 +181,38 @@ test("an unrecorded id of id shape is still a target", function()
     local entry = sessions.resolve("Cgj3NpVKnw9jD4jWsYvsV")
     eq(entry.id, "Cgj3NpVKnw9jD4jWsYvsV")
     eq(entry.slug, nil)
+end)
+
+test("a live non-base58 id resolves as an id", function()
+    local entry = sessions.resolve("orchestrator", { root = ID_ROOT })
+    eq(entry.id, "orchestrator")
+    eq(entry.slug, nil)
+end)
+
+test("a dispatch record whose id is its slug resolves as an id", function()
+    local entry = sessions.resolve("fix-the-flaky-test", { root = ID_ROOT })
+    eq(entry.id, "fix-the-flaky-test")
+    eq(entry.slug, "fix-the-flaky-test")
+    eq(entry.dispatched, true)
+end)
+
+test("a target matching no live id still resolves by dispatch slug", function()
+    local entry = sessions.resolve("selinux-converge", { root = ID_ROOT })
+    eq(entry.id, "7Hh3KpQ2zV9mN4xR8tY6wB")
+    eq(entry.slug, "selinux-converge")
+end)
+
+test("the slug map names a dispatch for its session id", function()
+    eq(sessions.sender("fix-the-flaky-test", { root = ID_ROOT }), "fix-the-flaky-test")
+end)
+
+test("an id with no dispatch record is its own sender", function()
+    eq(sessions.sender("orchestrator", { root = ID_ROOT }), "orchestrator")
+end)
+
+test("a missing session has no sender", function()
+    eq(sessions.sender(nil), nil)
+    eq(sessions.sender(""), nil)
 end)
 
 test("a dispatched worker's delivery writes a timestamp, never the body", function()

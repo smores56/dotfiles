@@ -127,10 +127,13 @@ else
       if id == current then
         return { is_error = true, llm_output = "refusing to queue for the current session itself" }
       end
-      -- The human-facing note names the sender by slug when the dispatch
-      -- recorded one; the model still receives the full body.
-      local me = current and sessions.by_id(current)
-      local from = current and ((me and me.slug) or current)
+      -- The human-facing note names the sender by its dispatch slug when the
+      -- slug map records one, else by the session's own id; the model still
+      -- receives the full body. An empty sender is never queued.
+      local from = sessions.sender(current)
+      if not from then
+        return { is_error = true, llm_output = "cannot identify the calling session" }
+      end
       local path, perr = inbox.enqueue({ id = id, text = input.text, from = from })
       if not path then
         return { is_error = true, llm_output = "could not queue: " .. tostring(perr) }

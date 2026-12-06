@@ -107,6 +107,16 @@ json.dump(panes, open(path, "w"))
 PY
 }
 
+# drop_pane <title>: make the pane table look like that session's pane exited.
+drop_pane() {
+    python3 - "$PANES" "$1" <<'PY'
+import json, sys
+path, title = sys.argv[1], sys.argv[2]
+panes = [pane for pane in json.load(open(path)) if pane.get("title") != title]
+json.dump(panes, open(path, "w"))
+PY
+}
+
 @test "the dispatcher parses" {
     run python3 -c 'import py_compile,sys; py_compile.compile(sys.argv[1], doraise=True)' "$dispatch"
     assert_success
@@ -186,6 +196,8 @@ PY
     run env PATH="$fake:$PATH" "$dispatch" --repo "$repo" \
         --goal "check why the build is slow" --accept "a short answer" --slug check-why-the-build
     assert_success
+    id=$(printf '%s\n' "$output" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
+    assert_equal "$id" "check-why-the-build-2"
     assert_log "action new-pane --stacked --near-current-pane --name check-why-the-build-2 --cwd $repo --"
 }
 
@@ -223,4 +235,54 @@ PY
     assert_log "git -C $repo worktree remove --force $repo/.worktrees/fix-the-flaky-test"
     run bash -c 'ls "$1"/agents/workers/*.json' _ "$XDG_STATE_HOME"
     assert_failure
+}
+
+@test "a dispatched session id is the readable slug" {
+    run env PATH="$fake:$PATH" "$dispatch" --repo "$repo" \
+        --goal "fix the flaky test" --accept "the suite passes" --gate "mise run check"
+    assert_success
+    id=$(printf '%s\n' "$output" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
+    assert_equal "$id" "fix-the-flaky-test"
+    assert_log "agents-worker fix-the-flaky-test"
+    assert_log "action new-pane --stacked --near-current-pane --name fix-the-flaky-test --cwd $repo/.worktrees/fix-the-flaky-test --"
+    run python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); e=d["fix-the-flaky-test"]; assert e["id"]=="fix-the-flaky-test" and e["pane"]=="terminal_9" and isinstance(e["created"],int)' \
+        "$XDG_STATE_HOME/agents/sid-map.json"
+    assert_success
+    run python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["run"]=="fix-the-flaky-test" and d["task"]=="fix-the-flaky-test" and d["name"]=="fix-the-flaky-test"' \
+        "$XDG_STATE_HOME/agents/workers/fix-the-flaky-test.json"
+    assert_success
+}
+
+@test "a live slug is not reused; the next dispatch gets -2" {
+    run env PATH="$fake:$PATH" "$dispatch" --repo "$repo" \
+        --goal "check the build" --accept "a short answer" --slug same-slug
+    assert_success
+    first=$(printf '%s\n' "$output" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
+    assert_equal "$first" "same-slug"
+    run env PATH="$fake:$PATH" "$dispatch" --repo "$repo" \
+        --goal "check the build" --accept "a short answer" --slug same-slug
+    assert_success
+    second=$(printf '%s\n' "$output" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
+    assert_equal "$second" "same-slug-2"
+    assert_log "action new-pane --stacked --near-current-pane --name same-slug-2 --cwd $repo --"
+    run python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert set(d)=={"same-slug","same-slug-2"}; assert all(k==v["id"] for k,v in d.items())' \
+        "$XDG_STATE_HOME/agents/sid-map.json"
+    assert_success
+}
+
+@test "a stale slug is pruned and reused" {
+    run env PATH="$fake:$PATH" "$dispatch" --repo "$repo" \
+        --goal "check the build" --accept "a short answer" --slug same-slug
+    assert_success
+    first=$(printf '%s\n' "$output" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
+    assert_equal "$first" "same-slug"
+    drop_pane same-slug
+    run env PATH="$fake:$PATH" "$dispatch" --repo "$repo" \
+        --goal "check the build" --accept "a short answer" --slug same-slug
+    assert_success
+    second=$(printf '%s\n' "$output" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
+    assert_equal "$second" "same-slug"
+    run python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert set(d)=={"same-slug"} and d["same-slug"]["id"]=="same-slug"' \
+        "$XDG_STATE_HOME/agents/sid-map.json"
+    assert_success
 }

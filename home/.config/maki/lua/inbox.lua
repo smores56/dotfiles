@@ -125,7 +125,10 @@ local function normalize(decoded)
   return {
     op = "prompt",
     text = text,
-    from = type(from) == "string" and from ~= "" and from or nil,
+    -- Keep an empty string distinct from a missing field: only a missing
+    -- field is the shape of a message queued before send_message named a
+    -- sender.
+    from = type(from) == "string" and from or nil,
   }
 end
 
@@ -191,7 +194,10 @@ end
 -- the sender and carrying the text.
 function M.display(msg)
   local from = squeeze(msg.from)
-  if from == "" then from = "unknown" end
+  -- Only a message queued before send_message always named a sender has no
+  -- from field at all; an empty string is not that legacy shape and is not
+  -- hidden behind "unknown".
+  if msg.from == nil then from = "unknown" end
   local line = "[from " .. from .. "] " .. squeeze(msg.text)
   if #line > DISPLAY_MAX then line = line:sub(1, DISPLAY_MAX - 3) .. "..." end
   return line
