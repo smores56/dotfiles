@@ -115,6 +115,45 @@ setup() {
     assert_failure
 }
 
+@test "the orchestrator prompt pins the human's operative rules" {
+    prompt=$dotfiles_root/home/.local/bin/agents-orchestrator
+    run grep -q 'five concurrent workers' "$prompt"
+    assert_success
+    run grep -q 'asks for a spike' "$prompt"
+    assert_success
+    run grep -q 'SDLC item' "$prompt"
+    assert_success
+    run grep -q 'maki or zellij Rust source' "$prompt"
+    assert_success
+    run grep -q 'background' "$prompt"
+    assert_success
+    run grep -q 'exit code' "$prompt"
+    assert_success
+    run grep -q 'summary line' "$prompt"
+    assert_success
+    run grep -q 'cwd is that worktree' "$prompt"
+    assert_success
+    run grep -q 'Never close this orchestrator pane' "$prompt"
+    assert_success
+    run grep -q '🍣' "$prompt"
+    assert_success
+    run grep -q '🪄' "$prompt"
+    assert_success
+    run grep -q 'wake=true' "$prompt"
+    assert_success
+    run grep -q 'sender shown' "$prompt"
+    assert_success
+    run grep -q 'report at each milestone' "$prompt"
+    assert_success
+}
+
+@test "the orchestrator prompt leaves the shared gate in AGENTS.md" {
+    run grep -q 'mise run check:all' "$dotfiles_root/home/.config/maki/AGENTS.md"
+    assert_success
+    run grep -q 'mise run check' "$dotfiles_root/home/.local/bin/agents-orchestrator"
+    assert_failure
+}
+
 @test "no hotkey opens a second session" {
     run grep -q 'zellij-terminal agents' \
         "$dotfiles_root/desktop/.config/umbriel/config.toml.tera"
