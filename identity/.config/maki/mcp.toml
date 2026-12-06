@@ -1,8 +1,3 @@
-# The init.lua guard allows only this server's `search` tool.
-[mcp.tinyfish]
-url = "https://agent.tinyfish.ai/mcp"
-headers = { Authorization = "Bearer ${TINYFISH_API_KEY}" }
-
 # The local agents MCP server (systemd user unit agents-mcp.service). It binds
 # loopback only and refuses non-local Host and Origin headers.
 [mcp.agents]

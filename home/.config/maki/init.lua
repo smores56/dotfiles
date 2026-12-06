@@ -12,7 +12,7 @@ maki.setup({
   -- allowed_models also bounds CLI/API model changes and delegation.
   provider = provider,
   plugins = {
-    -- The bundled websearch cannot speak TinyFish, which mcp.toml provides.
+    -- lua/tinyfish.lua provides `search`; the bundled tool would duplicate it.
     websearch = { enabled = false },
     -- lua/todo.lua takes the freed name with incremental ops.
     todo_write = { enabled = false },
@@ -40,16 +40,25 @@ maki.keymap.set({ "n", "i" }, "<C-r>", function()
   end
 end)
 
--- TinyFish's MCP server ships wallet, monitor, and browser-automation tools.
--- A deny rule cannot say "everything but search", and always_yolo bypasses a
--- per-server default, so stop the rest here. plugin.toml carries the grants
--- maki requires for a layer on tools that declare no permission.
+-- Until the next maki start drops the tinyfish MCP entry, its wallet, monitor,
+-- and browser tools are still registered; always_yolo bypasses a per-server
+-- default, so deny everything but search in the overlap.
 maki.api.set_slot("tool.*.input", function(prev, input, ctx)
   if ctx.tool:sub(1, 10) == "tinyfish__" and ctx.tool ~= "tinyfish__search" then
-    return nil, "Only the TinyFish `search` tool is available; the rest of the server is denied."
+    return nil, "Only TinyFish search is available; use the Lua `search` tool."
   end
   return prev(input, ctx)
 end)
+
+-- TinySearch over HTTP for every session. Keeping the one capability in Lua
+-- rather than an MCP server means /reload is enough to change it.
+local tf_ok, tinyfish = pcall(require, "tinyfish")
+if not tf_ok then
+  maki.log.warn("tinyfish: load: " .. tostring(tinyfish))
+else
+  local ok, err = pcall(tinyfish.setup, {})
+  if not ok then maki.log.warn("tinyfish: setup: " .. tostring(err)) end
+end
 
 -- The orchestrator session's housekeeping: the sushi tab title.
 -- agents-orchestrator exports its id, so every other maki keeps none.
