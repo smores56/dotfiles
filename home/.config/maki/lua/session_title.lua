@@ -42,6 +42,10 @@ local session
 -- nothing is ever sent to the model. Generated ids (and macOS, which has no
 -- /proc to read --session-id from) keep the slug path.
 local PIN
+-- The id named on the command line, if any. It only pins once the host confirms
+-- that id is this process's session: an argv id that maki rejects (a bad
+-- session id) must not rename the pane it happened to be launched in.
+local ARGV_ID
 
 -- MakiId::generate() is base58 over a UUIDv7; anything else was named at the
 -- CLI boundary. Decode exactly as bs58 does: leading '1's are whole zero bytes.
@@ -82,6 +86,16 @@ local function generated(id)
   local ms = 0
   for i = 1, 6 do ms = ms * 256 + b[i] end
   return ms >= 1577836800000 and ms < 4102444800000   -- 2020..2100
+end
+
+-- maki accepts base58 session ids only, so an argv id with any other character
+-- never names a session: it is a refused launch and must not rename the pane.
+local function valid_id(text)
+  if type(text) ~= "string" or text == "" then return false end
+  for i = 1, #text do
+    if not DIGIT[text:sub(i, i)] then return false end
+  end
+  return true
 end
 
 -- Shapes can be forged, so a --session-id naming this process's own session
@@ -144,8 +158,12 @@ local function bind(id)
   if not session and type(id) == "string" and id ~= "" then
     session = id
     -- A resumed custom id has no argv to read, so its shape pins it here; a
-    -- dispatched worker pins to its slug from the dispatcher's map.
-    if not PIN then PIN = sid_map_slug(id) or (not generated(id) and id or nil) end
+    -- dispatched worker pins to its slug from the dispatcher's map. An argv id
+    -- only counts when it is the id the host actually opened.
+    if not PIN then
+      local named = (ARGV_ID == id) and id or nil
+      PIN = sid_map_slug(id) or named or (not generated(id) and id or nil)
+    end
   end
   return session == id
 end
@@ -517,8 +535,11 @@ end
 -- the one id known at load, so paint its pin before the first frame.
 function M.setup(opts)
   local argv = argv_session_id()
-  if argv then PIN = sid_map_slug(argv) or argv end
-  if PIN then apply_title() end
+  if valid_id(argv) then
+    ARGV_ID = argv
+    PIN = sid_map_slug(argv) or argv
+    if PIN then apply_title() end
+  end
   install_title()
   return true
 end

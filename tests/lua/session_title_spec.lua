@@ -246,6 +246,17 @@ test("only a base58 UUIDv7 counts as generated", function()
     end
 end)
 
+-- maki accepts base58 ids only, so a launch it refuses (an id with '-' or '_')
+-- must leave the pane it was started in alone instead of pinning that id.
+test("an invalid argv id never paints a title", function()
+    local title = reset()
+    host.session_id = GEN
+    host.cmdline = "maki\0--session-id\0probe_dash\0"
+    title.setup({})
+    eq(host.window_title, nil)
+    eq(#zellij_calls(), 0)
+end)
+
 -- An argv fixture pins at load even when the id's shape says generated, and
 -- paints before the first host event.
 test("--session-id in argv pins regardless of shape", function()
