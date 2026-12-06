@@ -26,6 +26,9 @@ end
 
 local host = {}
 
+-- A generated id: base58 over a UUIDv7 whose ms timestamp is 2023-11-14.
+local GEN = "C5Gabyw2W3dRvG6ZQo4e9"
+
 local function reset()
     host.autocmds = {}
     host.window_title = nil
@@ -40,6 +43,9 @@ local function reset()
     host.reply = "maki-agent-tab-title"
     host.net_error = nil
     host.pane = "80"
+    host.session_id = GEN
+    host.cmdline = nil
+    host.spawns = 0
 
     maki = {
         api = {
@@ -49,7 +55,10 @@ local function reset()
             end,
         },
         async = {
-            spawn = function(fn) fn() end,
+            spawn = function(fn)
+                host.spawns = host.spawns + 1
+                fn()
+            end,
         },
         uv = {
             os_getenv = function(name)
@@ -63,6 +72,7 @@ local function reset()
         fs = {
             read = function(path)
                 if path == "/state/maki/auth/neuralwatt.json" then return "AUTH" end
+                if path == "/proc/self/cmdline" then return host.cmdline end
                 return nil
             end,
             basename = function(path) return (path:gsub("/+$", ""):match("([^/]+)$")) end,
@@ -95,7 +105,9 @@ local function reset()
             end,
         },
         session = {
-            read = function() return { id = "S", cwd = host.cwd, title = host.stored_title } end,
+            read = function()
+                return { id = host.session_id, cwd = host.cwd, title = host.stored_title }
+            end,
             messages = function() return host.messages end,
             set_title = function(opts)
                 host.session_title = opts.title
@@ -119,10 +131,10 @@ local function reset()
 end
 
 local function turn_start(text)
-    host.autocmds.TurnStart({ data = { session_id = "S", text = text } })
+    host.autocmds.TurnStart({ data = { session_id = host.session_id, text = text } })
 end
 local function turn_end()
-    host.autocmds.TurnEnd({ data = { session_id = "S", reason = "finished" } })
+    host.autocmds.TurnEnd({ data = { session_id = host.session_id, reason = "finished" } })
 end
 local function user_message(text)
     return { id = "m1", role = "user", kind = "turn", content = { { type = "text", text = text } } }
@@ -145,7 +157,7 @@ test("a turn names the session and the window", function()
 
     eq(host.window_title, "🍣 maki-agent-tab-title")
     eq(host.session_title, "maki-agent-tab-title")
-    eq(host.session_title_id, "S")
+    eq(host.session_title_id, GEN)
     -- Each window title renames the pane to the same string.
     eq(zellij_calls(),
         "zellij --session smorespro action rename-pane -p 80 🍣 dotfiles\n" ..
@@ -202,6 +214,96 @@ test("a resumed session keeps its stored slug until the completion returns", fun
         "zellij --session smorespro action rename-pane -p 80 🍣 maki-agent-tab-title\n" ..
         "zellij --session smorespro action rename-pane -p 80 🍣 maki-agent-tab-title")
     eq(#host.bodies, 1)
+end)
+
+-- Shape table: only a base58 UUIDv7 is generated; every other id was named at
+-- the CLI boundary, so its own id is the title and no completion runs.
+test("only a base58 UUIDv7 counts as generated", function()
+    local cases = {
+        { "generated", GEN, true },
+        { "custom", "work", false },
+        { "forged version", "C5GabyvyF3t8tA2UGuei9", false },
+        { "forged timestamp", "1111117twkZmBXTc9mkR", false },
+        { "non-base58", "custom-id", false },
+    }
+    for _, case in ipairs(cases) do
+        local title = reset()
+        host.session_id = case[2]
+        title.setup({})
+        host.messages = { user_message(brief) }
+        turn_start(brief)
+        if case[3] then
+            if #host.bodies ~= 1 then error(case[1] .. ": expected a completion", 2) end
+            if host.window_title ~= "🍣 maki-agent-tab-title" then
+                error(case[1] .. ": got " .. tostring(host.window_title), 2)
+            end
+        else
+            if #host.bodies ~= 0 then error(case[1] .. ": expected no completion", 2) end
+            if host.window_title ~= "🍣 " .. case[2] then
+                error(case[1] .. ": got " .. tostring(host.window_title), 2)
+            end
+        end
+    end
+end)
+
+-- An argv fixture pins at load even when the id's shape says generated, and
+-- paints before the first host event.
+test("--session-id in argv pins regardless of shape", function()
+    local title = reset()
+    host.session_id = GEN
+    host.cmdline = "maki\0--session-id\0" .. GEN .. "\0"
+    title.setup({})
+    eq(host.window_title, "🍣 " .. GEN)
+    eq(zellij_calls(),
+        "zellij --session smorespro action rename-pane -p 80 🍣 " .. GEN)
+    host.messages = { user_message(brief) }
+    turn_start(brief)
+    turn_end()
+    eq(host.window_title, "🍣 " .. GEN)
+    eq(#host.bodies, 0)
+    eq(host.spawns, 0)
+end)
+
+test("a pinned session schedules no jobstart at all", function()
+    local title = reset()
+    host.pane = nil
+    host.session_id = "work"
+    title.setup({})
+    host.messages = { user_message(brief) }
+    turn_start(brief)
+    turn_end()
+    eq(#host.zellij, 0)
+    eq(#host.bodies, 0)
+    eq(host.spawns, 0)
+    eq(host.window_title, "🍣 work")
+end)
+
+test("a pinned session never requests a completion", function()
+    local title = reset()
+    host.session_id = "work"
+    title.setup({})
+    host.messages = { user_message(brief) }
+    turn_start(brief)
+    turn_end()
+    eq(#host.bodies, 0)
+    eq(host.spawns, 0)
+    eq(host.window_title, "🍣 work")
+    -- Only the pane rename that carries the fixed title.
+    eq(zellij_calls(), "zellij --session smorespro action rename-pane -p 80 🍣 work")
+end)
+
+test("a generated session still generates", function()
+    local title = reset()
+    title.setup({})
+    host.messages = { user_message(brief) }
+    turn_start(brief)
+    eq(#host.bodies, 1)
+    eq(host.spawns, 1)
+    eq(host.window_title, "🍣 maki-agent-tab-title")
+    host.reply = "second-title"
+    turn_end()
+    eq(#host.bodies, 2)
+    eq(host.window_title, "🍣 second-title")
 end)
 
 print(string.format("%d passed, %d failed", passed, failed))

@@ -38,6 +38,67 @@ local HEALTH_URL = BASE_URL .. "/health"
 -- maki.session.current() is nil while the config loads.
 local session
 
+-- A custom id names the session itself, so its title is fixed at "🍣 <id>" and
+-- nothing is ever sent to the model. Generated ids (and macOS, which has no
+-- /proc to read --session-id from) keep the slug path.
+local PIN
+
+-- MakiId::generate() is base58 over a UUIDv7; anything else was named at the
+-- CLI boundary. Decode exactly as bs58 does: leading '1's are whole zero bytes.
+local ALPHA = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
+local DIGIT = {}
+for i = 1, #ALPHA do DIGIT[ALPHA:sub(i, i)] = i - 1 end
+
+local function decode16(text)
+  if type(text) ~= "string" or text == "" then return nil end
+  local zeros = #(text:match("^1*"))
+  local acc = {}
+  for i = zeros + 1, #text do
+    local d = DIGIT[text:sub(i, i)]
+    if not d then return nil end
+    local carry = d
+    for j = #acc, 1, -1 do
+      local v = acc[j] * 58 + carry
+      acc[j] = v % 256
+      carry = math.floor(v / 256)
+    end
+    while carry > 0 do
+      table.insert(acc, 1, carry % 256)
+      carry = math.floor(carry / 256)
+    end
+  end
+  local out = {}
+  for _ = 1, zeros do out[#out + 1] = 0 end
+  for _, b in ipairs(acc) do out[#out + 1] = b end
+  if #out ~= 16 then return nil end
+  return out
+end
+
+local function generated(id)
+  local b = decode16(id)
+  if not b then return false end
+  if b[7] < 0x70 or b[7] > 0x7f then return false end  -- version 7
+  if b[9] < 0x80 or b[9] > 0xbf then return false end  -- variant 10
+  local ms = 0
+  for i = 1, 6 do ms = ms * 256 + b[i] end
+  return ms >= 1577836800000 and ms < 4102444800000   -- 2020..2100
+end
+
+-- Shapes can be forged, so a --session-id naming this process's own session
+-- pins regardless of shape. macOS has no /proc, so this is simply unavailable.
+local function argv_session_id()
+  local raw = maki.fs.read("/proc/self/cmdline")
+  if type(raw) ~= "string" or raw == "" then return nil end
+  local args = {}
+  for a in raw:gmatch("[^%z]+") do args[#args + 1] = a end
+  for i = 1, #args do
+    if args[i] == "--session-id" then return args[i + 1] end
+    local eq = args[i]:match("^%-%-session%-id=(.+)$")
+    if eq then return eq end
+  end
+  return nil
+end
+
 -- One session, so the title state is scalars rather than per-id tables.
 local first_prompt, latest_prompt, slug
 local busy, dirty
@@ -62,7 +123,11 @@ local BRANCH_DIRS = { main = true, master = true, dev = true, develop = true, tr
 -- The host events name the session, so the first one this process sees binds
 -- the module. A process with several sessions titles the first one it opens.
 local function bind(id)
-  if not session and type(id) == "string" and id ~= "" then session = id end
+  if not session and type(id) == "string" and id ~= "" then
+    session = id
+    -- A resumed custom id has no argv to read, so its shape pins it here.
+    if not PIN and not generated(id) then PIN = id end
+  end
   return session == id
 end
 
@@ -117,6 +182,12 @@ local function rename_pane(title)
 end
 
 local function apply_title()
+  if PIN then
+    local title = SUSHI .. " " .. PIN
+    maki.ui.set_window_title(title)
+    rename_pane(title)
+    return
+  end
   if not session then return end
   local s = maki.session.read({ session = session })
   if not s then return end
@@ -356,6 +427,9 @@ local function retitle()
 end
 
 local function generate()
+  -- A pinned title is already final, so no prompt, turn end, or idle tick may
+  -- spend a completion on it.
+  if PIN then return end
   if busy then
     dirty = true
     return
@@ -419,9 +493,13 @@ end
 
 --- API --------------------------------------------------------------------
 
--- No session id is needed at load: the host events name it, and the title
--- follows TurnStart/TurnEnd from then on.
+-- No session id is needed for a generated session: the host events name it, and
+-- the title follows TurnStart/TurnEnd from then on. A --session-id in argv is
+-- the one id known at load, so paint its pin before the first frame.
 function M.setup(opts)
+  local argv = argv_session_id()
+  if argv then PIN = argv end
+  if PIN then apply_title() end
   install_title()
   return true
 end
