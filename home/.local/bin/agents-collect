@@ -161,20 +161,10 @@ def live_panes(session):
     An unknown answer is not an empty one: sweeping against a failed probe would
     collect every worker the machine ever dispatched.
     """
-    try:
-        result = subprocess.run([agents_zellij.ZELLIJ_BIN, "--session", session, "action", "list-panes", "-j", "-a"],
-                                capture_output=True, text=True, env=agents_zellij.clean_env())
-    except OSError:
+    panes = agents_zellij.cli_panes(session)
+    if panes is None:
         return None
-    if result.returncode != 0:
-        return None
-    try:
-        panes = json.loads(result.stdout or "[]")
-    except ValueError:
-        return None
-    return {"terminal_%s" % pane.get("id")
-            for pane in panes
-            if not pane.get("is_plugin") and not pane.get("exited") and not pane.get("is_held")}
+    return {agents_zellij.pane_id(pane) for pane in panes if agents_zellij.is_live(pane)}
 
 
 def sweep(session, done):

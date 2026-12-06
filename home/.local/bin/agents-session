@@ -40,24 +40,20 @@ def presence(session_id):
     return None
 
 
-def terminal_pane(value):
-    """`terminal_<n>` for either spelling: presence stores the bare id."""
-    value = str(value)
-    return value if value.startswith("terminal_") else "terminal_" + value
-
-
 def focus(pane, session):
     """Focus the recorded pane, and report whether it was there to focus.
 
     The record survives a crash, so the pane table, not the record, decides
     whether the id is really open.
     """
-    want = terminal_pane(pane)
-    try:
-        panes = json.loads(action(session, "list-panes", "-j").stdout or "[]")
-    except ValueError:
+    kind, number = agents_zellij.pane_ref(pane)
+    if kind != "terminal":
         return False
-    if not any(not entry.get("is_plugin") and "terminal_%s" % entry.get("id") == want for entry in panes):
+    want = agents_zellij.pane_id({"id": number})
+    panes = agents_zellij.cli_panes(session)
+    if panes is None:
+        return False
+    if not any(agents_zellij.pane_id(entry) == want for entry in panes):
         return False
     return action(session, "focus-pane-id", want).returncode == 0
 
