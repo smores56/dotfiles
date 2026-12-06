@@ -20,8 +20,15 @@ local JOB_TIMEOUT_MS = 5000
 
 -- The statuses worth waking the orchestrator for. Done is quiet because the
 -- worker already reports completion with send_message; Working, Idle, Quiet,
--- and NewOutput are noise until Failed or NeedsYou wins.
+-- and NewOutput are noise until Failed or NeedsYou wins. A finish is handled
+-- separately: idle and done are quiet only when a report arrived this turn.
 M.WATCH = { Failed = true, NeedsYou = true }
+
+local REST = { idle = true, done = true }
+
+function M.rest(status)
+  return REST[tostring(status or ""):lower()] == true
+end
 
 function M.root(state)
   return state .. "/agents"
@@ -53,11 +60,14 @@ function M.workers(records, opts)
         or (dispatched and not dispatched[record.id])
       if not skip and pane ~= "" then
         local before = out[pane]
+        local slug = type(dispatched) == "table" and dispatched[record.id] or nil
+        if type(slug) ~= "string" or slug == "" then slug = nil end
         if not before or (tonumber(record.updated_at) or 0) >= (tonumber(before.updated_at) or 0) then
           out[pane] = {
             id = record.id,
             name = (type(record.title) == "string" and record.title ~= "")
               and record.title or record.id,
+            slug = slug,
             updated_at = record.updated_at,
           }
         end
@@ -90,38 +100,119 @@ function M.current(panes, workers)
   return out
 end
 
+-- The saved state predates the turn clock, so a bare status is still valid.
+local function entry(value)
+  if type(value) == "table" then
+    return {
+      status = value.status,
+      active_at = tonumber(value.active_at) or 0,
+      slug = type(value.slug) == "string" and value.slug or nil,
+      pane = value.pane ~= nil and tostring(value.pane) or nil,
+    }
+  end
+  if type(value) == "string" then return { status = value, active_at = 0 } end
+  return nil
+end
+
+local function report_at(source, id)
+  if type(source) == "function" then return tonumber(source(id)) end
+  if type(source) == "table" then return tonumber(source[id]) end
+  return nil
+end
+
 -- The notifications a tick owes, in a stable order, plus the state the next
 -- tick (or a reload) compares against. A worker seen for the first time seeds
--- without notifying; only a change into a watched status speaks.
-function M.diff(prev, current)
+-- without notifying. A change into a watched status speaks; a change into idle
+-- or done also speaks when no report arrived after the worker last woke. The
+-- report is timestamped at delivery, which can lag the status change, so the
+-- turn start is the reference, not the idle transition itself.
+function M.diff(prev, current, opts)
+  opts = opts or {}
+  local now = tonumber(opts.now) or os.time()
   local notes, next_prev = {}, {}
+
   for id, row in pairs(current) do
-    next_prev[id] = row.status
-    if prev[id] ~= nil and prev[id] ~= row.status and M.WATCH[row.status] then
-      notes[#notes + 1] = {
-        id = id,
-        pane = row.pane,
-        status = row.status,
-        text = row.text,
-        worker = row.worker,
-      }
+    local before = entry(prev[id])
+    local active_at
+    if M.rest(row.status) then
+      active_at = (before and M.rest(before.status)) and before.active_at or now
+    else
+      active_at = before and before.active_at or 0
+    end
+    next_prev[id] = {
+      status = row.status,
+      active_at = active_at,
+      slug = (row.worker and row.worker.slug) or (before and before.slug) or nil,
+      pane = row.pane,
+    }
+    if before and before.status ~= row.status then
+      if M.WATCH[row.status] then
+        notes[#notes + 1] = {
+          kind = "attention",
+          id = id,
+          pane = row.pane,
+          status = row.status,
+          text = row.text,
+          worker = row.worker,
+        }
+      elseif M.rest(row.status) and not M.rest(before.status) and opts.reported ~= nil then
+        local reported = report_at(opts.reported, id)
+        if reported == nil or reported < before.active_at then
+          notes[#notes + 1] = {
+            kind = "silent",
+            id = id,
+            pane = row.pane,
+            status = row.status,
+            worker = row.worker,
+            slug = row.worker and row.worker.slug or before.slug,
+          }
+        end
+      end
     end
   end
-  table.sort(notes, function(a, b) return a.pane < b.pane end)
+
+  -- Every id the watch carried last tick must still have a pane. An id the
+  -- dispatcher never recorded is not ours to report, and a missing presence
+  -- record with the pane still open is a bad tick, not a vanished pane.
+  local present = {}
+  for _, pane in ipairs(opts.panes or {}) do present[M.normalize(pane.id)] = true end
+  for id, value in pairs(prev or {}) do
+    local before = entry(value)
+    local gone = opts.panes == nil or not present[before and before.pane]
+    if before and gone and id ~= opts.session and current[id] == nil
+      and (opts.dispatched == nil or opts.dispatched[id]) then
+      notes[#notes + 1] = {
+        kind = "vanished",
+        id = id,
+        status = before.status,
+        slug = before.slug,
+        pane = before.pane,
+      }
+    elseif before and not gone and current[id] == nil then
+      -- Keep the id for the next tick; the pane is still there.
+      next_prev[id] = before
+    end
+  end
+
+  table.sort(notes, function(a, b)
+    local left, right = a.pane or "", b.pane or ""
+    if left ~= right then return left < right end
+    return a.id < b.id
+  end)
   return notes, next_prev
 end
 
--- A failed delivery leaves the old status in place, so the next tick retries
+-- A failed delivery leaves the old state in place, so the next tick retries
 -- the same transition instead of losing it.
 function M.tick(opts)
   local prev = opts.prev or {}
-  local notes, next_prev = M.diff(prev, M.current(opts.panes, opts.workers))
+  local notes, next_prev = M.diff(prev, M.current(opts.panes, opts.workers), opts)
   local sent = 0
   for _, note in ipairs(notes) do
     local ok = opts.notify(note)
     if ok then
       sent = sent + 1
-    else
+    elseif prev[note.id] ~= nil then
       next_prev[note.id] = prev[note.id]
     end
   end
@@ -137,11 +228,26 @@ local function clip(text, max)
   return text:sub(1, max)
 end
 
+-- The slug names the worker in the idle/vanished notices; the attention
+-- notice keeps the presence title the human already sees.
+local function title(note)
+  if note.kind == "silent" or note.kind == "vanished" then
+    local slug = (note.worker and note.worker.slug) or note.slug
+    if type(slug) == "string" and slug ~= "" then return slug end
+  end
+  return note.worker and (note.worker.name or note.worker.id) or note.id
+end
+
 -- One line for the session, one for the transcript. The model reads the text;
 -- the display note is what the human sees when the report lands.
 function M.notice(note)
-  local name = note.worker and (note.worker.name or note.worker.id) or nil
-  name = clip(squeeze(name or ("pane " .. tostring(note.pane))), 120)
+  local name = clip(squeeze(title(note) or ("pane " .. tostring(note.pane))), 120)
+  if note.kind == "silent" then
+    return "(" .. name .. ") went idle without a report - open its pane"
+  end
+  if note.kind == "vanished" then
+    return "(" .. name .. ") pane vanished - open its pane"
+  end
   local text = "[worker-watch] " .. name .. " (" .. note.pane .. ") " .. note.status
   local detail = squeeze(note.text)
   if detail ~= "" then text = text .. ": " .. clip(detail, 300) end
@@ -149,13 +255,26 @@ function M.notice(note)
 end
 
 function M.display(note)
-  local name = note.worker and (note.worker.name or note.worker.id) or ("pane " .. tostring(note.pane))
-  return clip(squeeze(name), 120) .. ": " .. tostring(note.status)
+  local name = clip(squeeze(title(note) or ("pane " .. tostring(note.pane))), 120)
+  if note.kind == "silent" then return name .. ": went idle without a report" end
+  if note.kind == "vanished" then return name .. ": pane vanished" end
+  return name .. ": " .. tostring(note.status)
+end
+
+local function fields(value)
+  if type(value) == "table" then
+    return value.status, tonumber(value.active_at) or 0, value.slug,
+      value.pane ~= nil and tostring(value.pane) or nil
+  end
+  return value, 0, nil, nil
 end
 
 function M.same(a, b)
   for key, value in pairs(a) do
-    if b[key] ~= value then return false end
+    if b[key] == nil then return false end
+    local sa, aa, ga, pa = fields(value)
+    local sb, ab, gb, pb = fields(b[key])
+    if sa ~= sb or aa ~= ab or ga ~= gb or pa ~= pb then return false end
   end
   for key in pairs(b) do
     if a[key] == nil then return false end
@@ -172,7 +291,8 @@ function M.load(root, session)
   if not ok or type(decoded) ~= "table" then return {} end
   local out = {}
   for key, value in pairs(decoded) do
-    if type(value) == "string" then out[tostring(key)] = value end
+    local normalized = entry(value)
+    if normalized then out[tostring(key)] = normalized end
   end
   return out
 end
@@ -233,9 +353,14 @@ end
 local function dispatched_ids(root)
   local ids = {}
   for _, entry in ipairs(sessions.list({ root = root })) do
-    if entry.dispatched then ids[entry.id] = true end
+    if entry.dispatched then ids[entry.id] = entry.slug or entry.id end
   end
   return ids
+end
+
+-- The report marker is one epoch second written by sessions.lua at delivery.
+function M.reported(root, id)
+  return tonumber(maki.fs.read(root .. "/workers/" .. id .. "/reported"))
 end
 
 local function deliver(note, session)
@@ -279,15 +404,20 @@ function M.setup(opts)
       return
     end
     last_error = nil
+    local dispatched = dispatched_ids(root)
     local workers = M.workers(read_records(root .. "/sessions"), {
       pane = pane,
       session = session,
-      dispatched = dispatched_ids(root),
+      dispatched = dispatched,
     })
     local _, next_prev = M.tick({
       prev = prev,
       workers = workers,
       panes = panes,
+      dispatched = dispatched,
+      session = session,
+      now = os.time(),
+      reported = function(id) return M.reported(root, id) end,
       notify = function(note) return deliver(note, session) end,
     })
     if not M.same(next_prev, prev) then M.save(root, session, next_prev) end

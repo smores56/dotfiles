@@ -70,26 +70,43 @@ test("a tick never notifies for the orchestrator's own pane", function()
         prev = { D8 = "Working" },
         workers = workers,
         panes = { pane(38, "NeedsYou", "permission: bash") },
+        session = "D8",
         notify = function(note) sent[#sent + 1] = note; return true end,
     })
     eq(n, 0)
     eq(#sent, 0)
 end)
 
-test("a pane that vanished before the status read is a close, not Done", function()
+test("a pane that vanished before the status read is reported once", function()
     local workers = watch.workers({
         { id = "w", title = "closed worker", pane = "88" },
     }, { pane = "38", session = "D8" })
     local sent = {}
     local n, prev = watch.tick({
-        prev = { w = "Working" },
+        prev = { w = { status = "Working", active_at = 100, slug = "lang-fix" } },
         workers = workers,
         panes = {},
+        dispatched = { w = "lang-fix" },
+        session = "D8",
         notify = function(note) sent[#sent + 1] = note; return true end,
     })
-    eq(n, 0)
-    eq(#sent, 0)
+    eq(n, 1)
+    eq(#sent, 1)
+    eq(sent[1].kind, "vanished")
+    truthy(watch.notice(sent[1]):find("(lang-fix) pane vanished", 1, true), "names the slug")
     eq(prev["w"], nil)
+
+    local again = 0
+    local n2 = watch.tick({
+        prev = prev,
+        workers = workers,
+        panes = {},
+        dispatched = { w = "lang-fix" },
+        session = "D8",
+        notify = function() again = again + 1; return true end,
+    })
+    eq(n2, 0)
+    eq(again, 0)
 end)
 
 test("only non-plugin panes owned by a session become observations", function()
@@ -110,7 +127,7 @@ test("the first observation seeds state without notifying", function()
         w = { status = "Done", worker = { id = "w" } },
     })
     eq(#notes, 0)
-    eq(next_prev["w"], "Done")
+    eq(next_prev["w"].status, "Done")
 end)
 
 test("only sessions the orchestrator dispatched are watched", function()
@@ -131,6 +148,7 @@ test("a human session's NeedsYou does not wake the orchestrator", function()
         prev = { human = "Working" },
         workers = workers,
         panes = { pane(80, "NeedsYou", "permission: bash") },
+        dispatched = {},
         notify = function(note) sent[#sent + 1] = note; return true end,
     })
     eq(n, 0)
@@ -148,7 +166,7 @@ test("one Working to Done transition is quiet", function()
     })
     eq(n, 0)
     eq(#sent, 0)
-    eq(prev["w"], "Done")
+    eq(prev["w"].status, "Done")
 end)
 
 test("Failed and NeedsYou are watched; Done and Working are not", function()
@@ -181,9 +199,9 @@ end)
 test("a worker that leaves the pane table drops its state", function()
     local _, prev = watch.diff({ w1 = "Done", w2 = "Working" }, {
         w2 = { status = "Working", worker = { id = "w2" } },
-    })
+    }, { dispatched = { w1 = "w1", w2 = "w2" } })
     eq(prev["w1"], nil)
-    eq(prev["w2"], "Working")
+    eq(prev["w2"].status, "Working")
 end)
 
 test("the notice is one line naming the worker, pane, and status", function()
@@ -195,6 +213,76 @@ test("the notice is one line naming the worker, pane, and status", function()
     })
     eq(note, "[worker-watch] Build #1425 (80) NeedsYou: permission: bash")
     eq(note:find("\n", 1, true), nil)
+end)
+
+test("an idle without a report wakes once and names the slug", function()
+    local workers = { ["80"] = { id = "w", name = "Build", slug = "lang-fix" } }
+    local sent = {}
+    local n, prev = watch.tick({
+        prev = { w = { status = "Working", active_at = 100, slug = "lang-fix" } },
+        workers = workers,
+        panes = { pane(80, "Idle", "") },
+        now = 200,
+        dispatched = { w = "lang-fix" },
+        reported = function() return 50 end,
+        notify = function(note) sent[#sent + 1] = note; return true end,
+    })
+    eq(n, 1)
+    eq(#sent, 1)
+    eq(sent[1].kind, "silent")
+    eq(watch.notice(sent[1]), "(lang-fix) went idle without a report - open its pane")
+
+    local again = 0
+    local n2 = watch.tick({
+        prev = prev,
+        workers = workers,
+        panes = { pane(80, "Idle", "") },
+        now = 201,
+        dispatched = { w = "lang-fix" },
+        reported = function() return 50 end,
+        notify = function() again = again + 1; return true end,
+    })
+    eq(n2, 0)
+    eq(again, 0)
+end)
+
+test("an idle after a report stays quiet", function()
+    local workers = { ["80"] = { id = "w", name = "Build", slug = "lang-fix" } }
+    local sent = {}
+    local n = watch.tick({
+        prev = { w = { status = "Working", active_at = 100, slug = "lang-fix" } },
+        workers = workers,
+        panes = { pane(80, "Idle", "") },
+        now = 200,
+        dispatched = { w = "lang-fix" },
+        reported = function() return 150 end,
+        notify = function(note) sent[#sent + 1] = note; return true end,
+    })
+    eq(n, 0)
+    eq(#sent, 0)
+end)
+
+test("non-dispatched and orchestrator ids never produce a notice", function()
+    local workers = watch.workers({
+        { id = "D8", title = "orchestrator", pane = "terminal_38" },
+        { id = "human", title = "human", pane = "terminal_80" },
+    }, { pane = "45", session = "D8", dispatched = {} })
+    local sent = {}
+    local n = watch.tick({
+        prev = {
+            D8 = { status = "Working", active_at = 100 },
+            human = { status = "Working", active_at = 100, slug = "human" },
+        },
+        workers = workers,
+        panes = { pane(38, "Idle", ""), pane(80, "Idle", "") },
+        now = 200,
+        dispatched = {},
+        session = "D8",
+        reported = {},
+        notify = function(note) sent[#sent + 1] = note; return true end,
+    })
+    eq(n, 0)
+    eq(#sent, 0)
 end)
 
 test("the last-status map round-trips through disk", function()
@@ -217,7 +305,7 @@ test("the last-status map round-trips through disk", function()
     }
     watch.save("/state/agents", "S", { w = "Done" })
     eq(files["/state/agents/watch/S.json"], '{"w":"Done"}')
-    eq(watch.load("/state/agents", "S")["w"], "Done")
+    eq(watch.load("/state/agents", "S")["w"].status, "Done")
 
     files["/state/agents/watch/S.json"] = "not json"
     eq(watch.load("/state/agents", "S")["w"], nil)

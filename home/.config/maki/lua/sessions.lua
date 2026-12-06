@@ -148,4 +148,56 @@ function M.resolve(target, opts)
   return nil, string.format('unknown session "%s"; candidates: %s', target, candidates(entries))
 end
 
+-- A dispatched worker's report is proven by the timestamp the orchestrator
+-- accepted it, never by the body: <state>/agents/workers/<id>/reported holds
+-- one epoch second. The directory sits beside the dispatcher's <id>.json and
+-- is ignored by the JSON listing above.
+function M.reported_path(root, id)
+  return ((root and root ~= "") and root or M.root()) .. "/workers/" .. id .. "/reported"
+end
+
+function M.record(id, opts)
+  opts = opts or {}
+  local path = M.reported_path(opts.root, id)
+  local ok, err = maki.fs.mkdir(maki.fs.dirname(path), { parents = true })
+  if not ok then return nil, err end
+  local wrote, werr = maki.fs.atomic_write(path, tostring(opts.now or os.time()))
+  if not wrote then return nil, werr end
+  return path
+end
+
+-- Only a sender with a dispatch record is a worker, so the orchestrator and
+-- the human's own sessions never leave a report marker.
+function M.delivered(msg, opts)
+  if type(msg) ~= "table" or msg.op ~= "prompt" then return nil end
+  local from = msg.from
+  if type(from) ~= "string" or from == "" then return nil end
+  local entry = M.resolve(from, opts)
+  if not entry or not entry.dispatched then return nil end
+  return M.record(entry.id, opts)
+end
+
+-- init.lua loads the inbox before this module, and its watch calls the module
+-- table's deliver, so wrapping here records a report without touching
+-- inbox.lua. The marker stops a /reload from stacking wrappers.
+local function hook_inbox()
+  local ok, inbox = pcall(require, "inbox")
+  if not ok or type(inbox) ~= "table" or type(inbox.deliver) ~= "function" then return end
+  if inbox.sessions_reports_hooked then return end
+  inbox.sessions_reports_hooked = true
+  local deliver = inbox.deliver
+  inbox.deliver = function(msg, id)
+    local delivered, err = deliver(msg, id)
+    if delivered then
+      local rok, rerr = pcall(M.delivered, msg)
+      if not rok and maki.log and maki.log.warn then
+        maki.log.warn("sessions: report: " .. tostring(rerr))
+      end
+    end
+    return delivered, err
+  end
+end
+
+hook_inbox()
+
 return M

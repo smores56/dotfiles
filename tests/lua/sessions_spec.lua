@@ -36,6 +36,9 @@ maki = {
     },
     fs = {
         read = function(path) return files[path] end,
+        dirname = function(path) return path:match("^(.*)/[^/]+$") end,
+        mkdir = function() return true end,
+        atomic_write = function(path, body) files[path] = body; return true end,
         dir = function(path)
             local entries = {}
             for name in pairs(files) do
@@ -46,9 +49,11 @@ maki = {
         end,
     },
     json = { decode = decode },
+    log = { warn = function() end },
 }
 
 local sessions = require("sessions")
+local inbox = require("inbox")
 
 local passed, failed = 0, 0
 local function test(name, fn)
@@ -69,6 +74,9 @@ local function contains(haystack, needle)
     if not (type(haystack) == "string" and haystack:find(needle, 1, true)) then
         error(string.format("expected %q to contain %q", tostring(haystack), needle), 2)
     end
+end
+local function truthy(value, what)
+    if not value then error("expected " .. (what or "a truthy value"), 2) end
 end
 
 files[ROOT .. "/workers/2GohDAjyiduY9ggfmURFd5.json"] =
@@ -138,6 +146,49 @@ test("an unrecorded id of id shape is still a target", function()
     local entry = sessions.resolve("Cgj3NpVKnw9jD4jWsYvsV")
     eq(entry.id, "Cgj3NpVKnw9jD4jWsYvsV")
     eq(entry.slug, nil)
+end)
+
+test("a dispatched worker's delivery writes a timestamp, never the body", function()
+    local path = ROOT .. "/workers/2GohDAjyiduY9ggfmURFd5/reported"
+    files[path] = nil
+    local wrote = sessions.delivered(
+        { op = "prompt", text = "the secret report body", from = "selinux-converge" },
+        { root = ROOT, now = 1234 }
+    )
+    eq(wrote, path)
+    eq(files[path], "1234")
+    eq(files[path]:find("secret", 1, true), nil)
+end)
+
+test("a delivery from a non-dispatched session writes no report", function()
+    local path = ROOT .. "/workers/5r43j1xSUuNsGFoC9DfN3R/reported"
+    files[path] = nil
+    eq(sessions.delivered(
+        { op = "prompt", text = "hello", from = "5r43j1xSUuNsGFoC9DfN3R" },
+        { root = ROOT, now = 1 }
+    ), nil)
+    eq(sessions.delivered(
+        { op = "prompt", text = "hello", from = "does-not-exist" },
+        { root = ROOT, now = 1 }
+    ), nil)
+    eq(files[path], nil)
+end)
+
+test("inbox delivery from a worker records the report sidecar", function()
+    local path = ROOT .. "/workers/2GohDAjyiduY9ggfmURFd5/reported"
+    files[path] = nil
+    maki.session = { notify = function() return true end }
+    eq(inbox.deliver({ op = "prompt", text = "body", from = "selinux-converge" }, "5r43j1xSUuNsGFoC9DfN3R"), true)
+    truthy(files[path] and files[path]:match("^%d+$"), "an epoch second")
+    eq(files[path]:find("body", 1, true), nil)
+end)
+
+test("inbox delivery from the orchestrator writes no report", function()
+    local path = ROOT .. "/workers/5r43j1xSUuNsGFoC9DfN3R/reported"
+    files[path] = nil
+    maki.session = { notify = function() return true end }
+    eq(inbox.deliver({ op = "prompt", text = "body", from = "5r43j1xSUuNsGFoC9DfN3R" }, "2GohDAjyiduY9ggfmURFd5"), true)
+    eq(files[path], nil)
 end)
 
 io.write(string.format("%d passed, %d failed\n", passed, failed))
