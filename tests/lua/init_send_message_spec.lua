@@ -11,12 +11,35 @@ os.execute("mkdir -p '" .. root .. "'")
 package.path = dir .. "/../../home/.config/maki/lua/?.lua;" .. package.path
 local inbox = require("inbox")
 
-local ORCHESTRATOR = "orch1"
-local CURRENT = "worker1"
+local ORCHESTRATOR = "2GohDAjyiduY9ggfmURFd5"
+local CURRENT = "4b2cAVXeAV5v7fUH8fPyuq"
 local PANE = "45"
 
 local registered = {}
 local writes = {}
+-- Dispatch records the sessions helper reads: <state>/agents/workers/<id>.json.
+local records = {}
+
+-- The fixtures are flat records, so a minimal reader stands in for
+-- maki.json.decode.
+local function decode(raw)
+  local out = {}
+  for key, value in raw:gmatch('"([%w_]+)"%s*:%s*([^,}]+)') do
+    value = value:gsub("^%s+", ""):gsub("%s+$", "")
+    if value == "null" then
+      out[key] = nil
+    elseif value == "true" then
+      out[key] = true
+    elseif value == "false" then
+      out[key] = false
+    elseif value:match('^".*"$') then
+      out[key] = value:sub(2, -2)
+    else
+      out[key] = tonumber(value)
+    end
+  end
+  return out
+end
 
 local function noop() end
 
@@ -85,6 +108,7 @@ maki = {
     joinpath = function(a, b) return a .. "/" .. b end,
     read = function(path)
       if path == root .. "/agents-mcp/orchestrator.pane" then return PANE .. "\n" end
+      if records[path] then return records[path] end
       return nil, "not found"
     end,
     metadata = function() return nil, nil end,
@@ -101,10 +125,17 @@ maki = {
       file:close()
       return true, nil
     end,
-    dir = function() return {} end,
+    dir = function(path)
+      local entries = {}
+      for name in pairs(records) do
+        local parent, leaf = name:match("^(.*)/([^/]+)$")
+        if parent == path then entries[#entries + 1] = { leaf, "file" } end
+      end
+      return entries
+    end,
   },
   json = {
-    decode = function() error("unexpected decode") end,
+    decode = decode,
     encode = function() error("unexpected encode") end,
   },
 }
@@ -139,7 +170,8 @@ local function reload(envvars, files)
   maki.uv.os_getenv = function(name) return envvars[name] end
   maki.fs.read = function(path)
     if path == root .. "/agents-mcp/orchestrator.pane" then return PANE .. "\n" end
-    if files then return files[path] end
+    if files and files[path] then return files[path] end
+    if records[path] then return records[path] end
     return nil, "not found"
   end
   dofile(dir .. "/../../home/.config/maki/init.lua")
@@ -157,6 +189,7 @@ check("the neuralwatt status tool registers in the orchestrator block", function
 end)
 
 check("a session may not queue a message to itself", function()
+  records = {}
   writes = {}
   local result = tool.handler({ id = CURRENT, text = "hello me" })
   truthy(result.is_error, "error result")
@@ -164,23 +197,24 @@ check("a session may not queue a message to itself", function()
   eq(#writes, 0, "files written")
 end)
 
-check("a worker may queue a message to the orchestrator", function()
+check("a worker may queue a message to the orchestrator id", function()
+  records = {}
   writes = {}
   local result = tool.handler({ id = ORCHESTRATOR, text = "report" })
   truthy(not result.is_error, tostring(result.llm_output))
-  eq(result, "queued for " .. ORCHESTRATOR, "ack")
+  eq(result, "queued for " .. ORCHESTRATOR .. ": report", "ack")
   eq(#writes, 1, "files written")
   truthy(
     writes[1].path:find("/agents/queue/" .. ORCHESTRATOR .. "/inbox/%d+%.json") ~= nil,
     "queue path: " .. tostring(writes[1].path)
   )
-  eq(writes[1].content, '{"op":"prompt","text":"report"}', "body")
+  eq(writes[1].content, '{"op":"prompt","text":"report","from":"' .. CURRENT .. '"}', "body")
 end)
 
 check("a queued message is delivered as a waking observation", function()
   local calls = {}
   maki.session.notify = function(text, opts)
-    calls.notify = { text = text, session = opts.session, wake = opts.wake }
+    calls.notify = { text = text, session = opts.session, wake = opts.wake, display = opts.display }
     return true
   end
   maki.session.prompt = function() error("a message must not become a user prompt") end
@@ -189,9 +223,101 @@ check("a queued message is delivered as a waking observation", function()
   eq(calls.notify.text, "report", "notify text")
   eq(calls.notify.session, ORCHESTRATOR, "notify session")
   eq(calls.notify.wake, true, "notify wake")
+  eq(calls.notify.display, "[from unknown] report", "display note")
+end)
+
+check("the sender is recorded by dispatch slug when one exists", function()
+  records = {
+    [root .. "/agents/workers/" .. CURRENT .. ".json"] =
+      '{"run":"worker-one","name":"worker-one","pane":"terminal_45"}',
+  }
+  writes = {}
+  local result = tool.handler({ id = ORCHESTRATOR, text = "report" })
+  truthy(not result.is_error, tostring(result.llm_output))
+  eq(writes[1].content, '{"op":"prompt","text":"report","from":"worker-one"}', "body")
+end)
+
+check("a delivered message shows its sender and text on one line", function()
+  local calls = {}
+  maki.session.notify = function(text, opts)
+    calls.notify = { text = text, display = opts.display }
+    return true
+  end
+  local ok, err = inbox.deliver({ op = "prompt", text = "gate is green", from = "selinux-converge" }, ORCHESTRATOR)
+  truthy(ok, tostring(err))
+  eq(calls.notify.text, "gate is green", "full body")
+  eq(calls.notify.display, "[from selinux-converge] gate is green", "display note")
+end)
+
+check("a dispatch slug resolves to its session id and is echoed by name", function()
+  records = {
+    [root .. "/agents/workers/2GohDAjyiduY9ggfmURFd5.json"] =
+      '{"run":"selinux-converge","task":"2GohDAjyiduY9ggfmURFd5","name":"selinux-converge","pane":"terminal_119"}',
+  }
+  writes = {}
+  local result = tool.handler({ id = "selinux-converge", text = "gate is green" })
+  truthy(not result.is_error, tostring(result.llm_output))
+  eq(result, "queued for selinux-converge (2GohDAjyiduY9ggfmURFd5): gate is green", "ack")
+  eq(#writes, 1, "files written")
+  truthy(
+    writes[1].path:find("/agents/queue/2GohDAjyiduY9ggfmURFd5/inbox/%d+%.json") ~= nil,
+    "queue path: " .. tostring(writes[1].path)
+  )
+end)
+
+check("a session id resolves back to the dispatch slug", function()
+  records = {
+    [root .. "/agents/workers/2GohDAjyiduY9ggfmURFd5.json"] =
+      '{"run":"selinux-converge","task":"2GohDAjyiduY9ggfmURFd5","name":"selinux-converge","pane":"terminal_119"}',
+  }
+  local result = tool.handler({ id = "2GohDAjyiduY9ggfmURFd5", text = "status" })
+  truthy(not result.is_error, tostring(result.llm_output))
+  eq(result, "queued for selinux-converge (2GohDAjyiduY9ggfmURFd5): status", "ack")
+end)
+
+check("a slug shared by two dispatches is an error naming both", function()
+  records = {
+    [root .. "/agents/workers/3ZzQdh1dzqX2Gmd4wFxE4s.json"] =
+      '{"run":"duplicate","name":"duplicate","pane":"terminal_99"}',
+    [root .. "/agents/workers/4WkQRkqCQA1dDuakEq2rry.json"] =
+      '{"run":"duplicate","name":"duplicate","pane":"terminal_65"}',
+  }
+  writes = {}
+  local result = tool.handler({ id = "duplicate", text = "hi" })
+  truthy(result.is_error, "error result")
+  truthy(result.llm_output:find("ambiguous", 1, true), "error says ambiguous")
+  truthy(result.llm_output:find("3ZzQdh1dzqX2Gmd4wFxE4s", 1, true), "first candidate")
+  truthy(result.llm_output:find("4WkQRkqCQA1dDuakEq2rry", 1, true), "second candidate")
+  eq(#writes, 0, "files written")
+end)
+
+check("an unknown slug is an error naming the candidates", function()
+  records = {
+    [root .. "/agents/workers/2GohDAjyiduY9ggfmURFd5.json"] =
+      '{"run":"selinux-converge","name":"selinux-converge","pane":"terminal_119"}',
+  }
+  writes = {}
+  local result = tool.handler({ id = "no-such-slug", text = "hi" })
+  truthy(result.is_error, "error result")
+  truthy(result.llm_output:find("unknown session", 1, true), "error says unknown")
+  truthy(result.llm_output:find("selinux-converge", 1, true), "error names the candidate")
+  eq(#writes, 0, "files written")
+end)
+
+check("the self guard applies after a slug resolves", function()
+  records = {
+    [root .. "/agents/workers/" .. CURRENT .. ".json"] =
+      '{"run":"me-slug","name":"me-slug","pane":"terminal_45"}',
+  }
+  writes = {}
+  local result = tool.handler({ id = "me-slug", text = "hi" })
+  truthy(result.is_error, "error result")
+  truthy(result.llm_output:find("itself", 1, true), "error names the self target")
+  eq(#writes, 0, "files written")
 end)
 
 check("a non-orchestrator session registers send_message and defaults to the orchestrator", function()
+  records = {}
   local worker_tool = reload({
     MAKI_ORCHESTRATOR_SESSION = ORCHESTRATOR,
     ZELLIJ_PANE_ID = "99",
@@ -201,7 +327,7 @@ check("a non-orchestrator session registers send_message and defaults to the orc
   writes = {}
   local result = worker_tool.handler({ text = "status" })
   truthy(not result.is_error, tostring(result.llm_output))
-  eq(result, "queued for " .. ORCHESTRATOR, "ack")
+  eq(result, "queued for " .. ORCHESTRATOR .. ": status", "ack")
   eq(#writes, 1, "files written")
   truthy(
     writes[1].path:find("/agents/queue/" .. ORCHESTRATOR .. "/inbox/%d+%.json") ~= nil,
@@ -210,6 +336,7 @@ check("a non-orchestrator session registers send_message and defaults to the orc
 end)
 
 check("without the env, the recorded orchestrator session is the default", function()
+  records = {}
   local worker_tool = reload({
     ZELLIJ_PANE_ID = "99",
     XDG_STATE_HOME = root,
@@ -220,10 +347,11 @@ check("without the env, the recorded orchestrator session is the default", funct
   writes = {}
   local result = worker_tool.handler({ text = "status" })
   truthy(not result.is_error, tostring(result.llm_output))
-  eq(result, "queued for " .. ORCHESTRATOR, "ack")
+  eq(result, "queued for " .. ORCHESTRATOR .. ": status", "ack")
 end)
 
 check("no orchestrator record is a clear error, not a wrong target", function()
+  records = {}
   local worker_tool = reload({ ZELLIJ_PANE_ID = "99", XDG_STATE_HOME = root })
   truthy(worker_tool, "send_message in a worker")
   writes = {}

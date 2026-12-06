@@ -61,14 +61,18 @@ else
 end
 
 -- Every session may message every other, so the tool registers outside the
--- orchestrator gate. A missing id targets the orchestrator: the env var
--- agents-dispatch exports, else the session the launcher recorded. With neither
--- there is no safe target, so refuse instead of guessing.
+-- orchestrator gate. A target is a dispatch slug or a session id, and a missing
+-- target names the orchestrator: the env var agents-dispatch exports, else the
+-- session the launcher recorded. With neither there is no safe target, so refuse
+-- instead of guessing.
 local state = maki.uv.os_getenv("XDG_STATE_HOME")
   or (maki.uv.os_homedir() .. "/.local/state")
 local iok, inbox = pcall(require, "inbox")
+local sok, sessions = pcall(require, "sessions")
 if not iok then
   maki.log.warn("inbox: load: " .. tostring(inbox))
+elseif not sok then
+  maki.log.warn("sessions: load: " .. tostring(sessions))
 else
   local function orchestrator_target()
     local from_env = maki.uv.os_getenv("MAKI_ORCHESTRATOR_SESSION")
@@ -82,35 +86,52 @@ else
     return nil
   end
 
+  -- No target means the orchestrator even before it has a record; an explicit
+  -- target must resolve through the dispatch and presence records.
+  local function resolve_target(target)
+    if target == nil or target == "" then
+      local id = orchestrator_target()
+      if not id then
+        return nil, "no orchestrator session: set MAKI_ORCHESTRATOR_SESSION or record one in <state>/agents-mcp/orchestrator.session"
+      end
+      return sessions.by_id(id) or { id = id }
+    end
+    return sessions.resolve(target)
+  end
+
   maki.api.register_tool({
     name = "send_message",
-    description = "Queue a message for a maki session. The owning session reads it as an observation and an idle one is woken; this returns once the message is on disk. Without an id it targets the orchestrator.",
+    description = "Queue a message for a maki session. The owning session reads it as an observation and an idle one is woken; this returns once the message is on disk. The target is a dispatch slug or a session id; without one it targets the orchestrator.",
     schema = {
       type = "object",
       properties = {
-        id = { type = "string", description = "The maki session id; defaults to the orchestrator." },
+        id = { type = "string", description = "The dispatch slug or maki session id; defaults to the orchestrator." },
         text = { type = "string", description = "What to say." },
       },
       required = { "text" },
     },
     handler = function(input)
-      local id = input.id
-      if id == nil or id == "" then
-        id = orchestrator_target()
-        if not id then
-          return { is_error = true, llm_output = "no orchestrator session: set MAKI_ORCHESTRATOR_SESSION or record one in <state>/agents-mcp/orchestrator.session" }
-        end
+      local target, err = resolve_target(input.id)
+      if not target then
+        return { is_error = true, llm_output = err }
       end
+      local id = target.id
+      local current = maki.session.current()
       -- A worker must be able to report to the orchestrator, so only a session
       -- addressing itself is pointless: its own inbox is its loop.
-      if id == maki.session.current() then
+      if id == current then
         return { is_error = true, llm_output = "refusing to queue for the current session itself" }
       end
-      local path, err = inbox.enqueue({ id = id, text = input.text })
+      -- The human-facing note names the sender by slug when the dispatch
+      -- recorded one; the model still receives the full body.
+      local me = current and sessions.by_id(current)
+      local from = current and ((me and me.slug) or current)
+      local path, perr = inbox.enqueue({ id = id, text = input.text, from = from })
       if not path then
-        return { is_error = true, llm_output = "could not queue: " .. tostring(err) }
+        return { is_error = true, llm_output = "could not queue: " .. tostring(perr) }
       end
-      return "queued for " .. id
+      local name = target.slug and (target.slug .. " (" .. id .. ")") or id
+      return "queued for " .. name .. ": " .. input.text
     end,
   })
 end

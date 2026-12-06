@@ -23,9 +23,12 @@ local function decode(raw)
     local op = raw:match('^{"op":"([a-z]+)"')
     if not op then error("bad json") end
     if op == "focus" then return { op = "focus" } end
-    local text = raw:match('^{"op":"prompt","text":"(.*)"}$')
+    local text, from = raw:match('^{"op":"prompt","text":"(.-)","from":"(.-)"}$')
+    if not text then
+        text = raw:match('^{"op":"prompt","text":"(.*)"}$')
+    end
     if not text then error("bad json") end
-    return { op = "prompt", text = text }
+    return { op = "prompt", text = text, from = from }
 end
 
 local function memory(files)
@@ -101,6 +104,22 @@ test("a bare text is a prompt", function()
     eq(n, 1)
     eq(got.op, "prompt")
     eq(got.text, "hello")
+end)
+
+test("a drained prompt keeps its sender", function()
+    local fs = memory()
+    fs.dirs["/q/abc/inbox"] = true
+    fs.files["/q/abc/inbox/1.json"] = '{"op":"prompt","text":"hi","from":"worker-one"}'
+    local got
+    local n = inbox.drain({
+        dir = "/q/abc/inbox",
+        io = fs,
+        decode = decode,
+        deliver = function(msg) got = msg; return true end,
+    })
+    eq(n, 1)
+    eq(got.text, "hi")
+    eq(got.from, "worker-one")
 end)
 
 test("a focus message carries no text", function()
@@ -212,6 +231,20 @@ test("enqueue writes a prompt atomically and escapes the text", function()
     eq(fs.files["/root/queue/abc/inbox/7.json"], '{"op":"prompt","text":"say \\"hi\\"\\nnow"}')
 end)
 
+test("enqueue records the sender in the message", function()
+    local fs = memory()
+    local path = inbox.enqueue({
+        id = "abc",
+        text = "hi",
+        from = 'work"er',
+        now = 9,
+        root = "/root",
+        io = fs,
+    })
+    eq(path, "/root/queue/abc/inbox/9.json")
+    eq(fs.files["/root/queue/abc/inbox/9.json"], '{"op":"prompt","text":"hi","from":"work\\"er"}')
+end)
+
 test("enqueue writes a focus op with no text", function()
     local fs = memory()
     local path = inbox.enqueue({ id = "abc", op = "focus", now = 8, root = "/root", io = fs })
@@ -238,7 +271,7 @@ test("a prompt is delivered as a waking observation, never a user prompt", funct
     maki = {
         session = {
             notify = function(text, opts)
-                calls.notify = { text = text, session = opts.session, wake = opts.wake }
+                calls.notify = { text = text, session = opts.session, wake = opts.wake, display = opts.display }
                 return true
             end,
             prompt = function() error("a message must not become a user prompt") end,
@@ -251,6 +284,51 @@ test("a prompt is delivered as a waking observation, never a user prompt", funct
     eq(calls.notify.text, "hello")
     eq(calls.notify.session, "abc")
     eq(calls.notify.wake, true)
+    eq(calls.notify.display, "[from unknown] hello")
+end)
+
+test("a delivered prompt shows its sender and text to the human", function()
+    local calls = {}
+    maki = {
+        session = {
+            notify = function(text, opts)
+                calls.notify = { text = text, display = opts.display }
+                return true
+            end,
+        },
+    }
+    eq(inbox.deliver({ op = "prompt", text = "gate is green", from = "selinux-converge" }, "abc"), true)
+    eq(calls.notify.text, "gate is green")
+    eq(calls.notify.display, "[from selinux-converge] gate is green")
+end)
+
+test("a prompt with no sender still renders its text", function()
+    local display
+    maki = {
+        session = {
+            notify = function(_, opts) display = opts.display; return true end,
+        },
+    }
+    eq(inbox.deliver({ op = "prompt", text = "hello" }, "abc"), true)
+    eq(display, "[from unknown] hello")
+end)
+
+test("the display note is one line and bounded, the body is not", function()
+    local calls = {}
+    maki = {
+        session = {
+            notify = function(text, opts)
+                calls.notify = { text = text, display = opts.display }
+                return true
+            end,
+        },
+    }
+    local body = string.rep("line\n", 100)
+    eq(inbox.deliver({ op = "prompt", text = body, from = "worker" }, "abc"), true)
+    eq(calls.notify.text, body)
+    eq(calls.notify.display:find("\n", 1, true), nil)
+    eq(#calls.notify.display <= 200, true)
+    eq(calls.notify.display:find("[from worker] ", 1, true), 1)
 end)
 
 test("a focus message still focuses the session", function()

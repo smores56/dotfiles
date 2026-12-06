@@ -76,8 +76,9 @@ function M.escape(text)
 end
 
 -- Queue one message for {id}. {op} is "prompt" by default and needs {text};
--- "focus" carries none. {now} (optional) and {root} (optional) pin the name
--- and the tree, which is how the spec reads the file back.
+-- "focus" carries none. {from} names the sender the human will see. {now}
+-- (optional) and {root} (optional) pin the name and the tree, which is how the
+-- spec reads the file back.
 function M.enqueue(opts)
   assert(opts.id and opts.id ~= "", "inbox.enqueue needs an id")
   local id = tostring(opts.id)
@@ -94,7 +95,10 @@ function M.enqueue(opts)
     if type(text) ~= "string" or text == "" then
       return nil, "a prompt needs text"
     end
-    body = '{"op":"prompt","text":"' .. M.escape(text) .. '"}'
+    local from = opts.from
+    local sender = type(from) == "string" and from ~= ""
+      and (',"from":"' .. M.escape(from) .. '"') or ""
+    body = '{"op":"prompt","text":"' .. M.escape(text) .. '"' .. sender .. "}"
   else
     body = '{"op":"focus"}'
   end
@@ -117,7 +121,12 @@ local function normalize(decoded)
   if op == "focus" then return { op = "focus" } end
   local text = decoded.text
   if type(text) ~= "string" or text == "" then return nil end
-  return { op = "prompt", text = text }
+  local from = decoded.from
+  return {
+    op = "prompt",
+    text = text,
+    from = type(from) == "string" and from ~= "" and from or nil,
+  }
 end
 
 -- Deliver everything currently queued, oldest first. Stops at the first
@@ -172,15 +181,36 @@ function M.drain(opts)
   return done
 end
 
+local DISPLAY_MAX = 200
+
+local function squeeze(text)
+  return (tostring(text or ""):gsub("%s+", " "):gsub("^%s+", ""):gsub("%s+$", ""))
+end
+
+-- What the human sees while the model receives the full body: one line naming
+-- the sender and carrying the text.
+function M.display(msg)
+  local from = squeeze(msg.from)
+  if from == "" then from = "unknown" end
+  local line = "[from " .. from .. "] " .. squeeze(msg.text)
+  if #line > DISPLAY_MAX then line = line:sub(1, DISPLAY_MAX - 3) .. "..." end
+  return line
+end
+
 -- Deliver one drained message. The queue's "prompt" op names a body, not a
 -- user turn: notify reports it as an observation so the receiver can act on it
 -- without the sender speaking as the user. wake starts an idle session so the
 -- orchestrator does not wait for the next turn; it needs the plugin's `agent`
 -- grant, which plugin.toml carries. Without wake an observation only lands at
--- the session's next turn.
+-- the session's next turn. display is the human-facing line: a delivered
+-- observation otherwise only surfaces in the next thinking block.
 function M.deliver(msg, id)
   if msg.op == "focus" then return maki.session.focus(id) end
-  return maki.session.notify(msg.text, { session = id, wake = true })
+  return maki.session.notify(msg.text, {
+    session = id,
+    wake = true,
+    display = M.display(msg),
+  })
 end
 
 -- Every session this process runs: the host's own answer, because only the

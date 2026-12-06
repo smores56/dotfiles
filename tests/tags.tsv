@@ -42,6 +42,7 @@ agents-run	home/.local/bin/agents-run tests/agents-run.bats
 agents-dispatch	home/.local/bin/agents-dispatch tests/agents-dispatch.bats
 agents-inbox	home/.config/maki/lua/inbox.lua home/.config/maki/init.lua home/.local/bin/agents-worker tests/lua/inbox_spec.lua tests/lua/init_send_message_spec.lua tests/agents-inbox.bats
 agents-presence	home/.config/maki/lua/presence.lua home/.config/maki/init.lua tests/lua/presence_spec.lua tests/agents-presence.bats
+maki-sessions	home/.config/maki/lua/sessions.lua home/.config/maki/init.lua tests/lua/sessions_spec.lua tests/maki-sessions.bats
 agents-session	home/.local/bin/agents-session home/.local/bin/agents-worker tests/agents-session.bats
 zellij-inbox	home/.local/bin/zellij-inbox desktop/.config/umbriel/config.toml.tera work/.config/aerospace/aerospace.toml.tera desktop/KEYBINDS.md tests/zellij-inbox.bats
 agents-collect	home/.local/bin/agents-collect desktop/.config/systemd/user/agents-collect.service scripts/bootstrap-task.sh tests/agents-collect.bats
