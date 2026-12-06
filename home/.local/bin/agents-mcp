@@ -386,6 +386,7 @@ def risky_panes(panes, tab=None, pane=None):
 
 
 def guard_close(session, pane_id=None, tab=None, force=False, owned=True):
+    pane = None
     if pane_id is not None:
         pane, panes = find_pane(session, pane_id)
         if pane.get("is_plugin"):
@@ -407,6 +408,21 @@ def guard_close(session, pane_id=None, tab=None, force=False, owned=True):
             guard_owned(session, pane=pane)
         else:
             guard_owned(session, tab=tab)
+    return pane
+
+
+def close_emptied_tab(session, tab_id):
+    """Close a tab once its last terminal pane is gone.
+
+    Zellij keeps the emptied tab around; closing it too means a closed session
+    never leaves an empty tab behind. Plugin panes are not tab content.
+    """
+    if tab_id is None:
+        return
+    if any(pane.get("tab_id") == tab_id and not pane.get("is_plugin")
+           for pane in zellij_list_panes(session)):
+        return
+    zellij_call(session, lambda: zellij_rpc.close_tab(session, tab_id))
 
 
 def tool_pane_spawn(session, args):
@@ -493,9 +509,10 @@ def tool_pane_close(session, args, owned=False):
     pane_id = args.get("pane")
     if pane_id is None:
         raise ToolError("pane is required")
-    guard_close(session, pane_id=pane_id, force=as_bool(args.get("force")), owned=owned)
+    pane = guard_close(session, pane_id=pane_id, force=as_bool(args.get("force")), owned=owned)
     kind, number = pane_ref(pane_id)
     zellij_call(session, lambda: zellij_rpc.close_pane(session, number, kind))
+    close_emptied_tab(session, pane.get("tab_id"))
     return {"session": session, "closed": str(pane_id)}
 
 
