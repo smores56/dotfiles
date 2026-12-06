@@ -28,7 +28,7 @@ local real_orchestrator = require("orchestrator")
 -- Run init.lua with the given process env and state files, and report which
 -- process-level pieces it started.
 local function run_init(envvars, files)
-    local calls = { setup = {}, watch = {}, titlers = {}, tools = {}, window_titles = {}, session_titles = {} }
+    local calls = { setup = {}, watch = {}, titlers = {}, tools = {}, thresholds = {}, window_titles = {}, session_titles = {} }
     local env = setmetatable({}, { __index = _G })
     env.require = function(name)
         if name == "orchestrator" then
@@ -45,7 +45,7 @@ local function run_init(envvars, files)
         elseif name == "todo" then
             return {}
         elseif name == "auto_compact" then
-            return { setup = function() end }
+            return { setup = function(opts) calls.thresholds[#calls.thresholds + 1] = opts.threshold end }
         elseif name == "model_choice" then
             return nil
         end
@@ -98,6 +98,8 @@ test("a worker keeps maki's auto title and runs no orchestrator block", function
     eq(#calls.titlers, 1)
     eq(#calls.window_titles, 0)
     eq(#calls.session_titles, 0)
+    -- A worker keeps the shared half-window threshold.
+    eq(calls.thresholds[1], 0.5)
 end)
 
 test("the recorded pane runs the block, the watcher, and send_message", function()
@@ -118,6 +120,8 @@ test("the recorded pane runs the block, the watcher, and send_message", function
     eq(calls.tools[2], "neuralwatt_status")
     -- The orchestrator registers none of the auto-titler.
     eq(#calls.titlers, 0)
+    -- The orchestrator compacts earlier than every worker.
+    eq(calls.thresholds[1], 0.2)
 end)
 
 test("a missing pane file is a no-op even when the env is set", function()

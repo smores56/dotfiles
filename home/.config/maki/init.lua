@@ -209,7 +209,9 @@ maki.defer_fn(function()
   end
 end, 0)
 
--- Reset this session's history once it passes half the context window instead
--- of waiting for agent.compaction_buffer's default backstop at 80%.
-require("auto_compact").setup({ threshold = 0.5 })
+-- Reset this session's history before it gets forgetful: the orchestrator
+-- compacts at a fifth of the window, every worker at half, and
+-- agent.compaction_buffer's default backstop stays at 80% for a single huge
+-- turn.
+require("auto_compact").setup({ threshold = orchestrator_session and 0.2 or 0.5 })
 
