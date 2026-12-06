@@ -31,6 +31,20 @@ load ../helpers
     assert_failure
 }
 
+# The digest reads the whole board, so only the process that owns the
+# orchestrator identity may load it; a worker requiring it would count itself.
+@test "housekeeping is required only on the orchestrator branch" {
+    local init="$dotfiles_root/home/.config/maki/init.lua"
+    run grep -c 'pcall(require, "housekeeping")' "$init"
+    assert_output "1"
+    run awk '
+        /^if orchestrator_session then$/ { branch = 1 }
+        /^else$/ { branch = 0 }
+        /pcall\(require, "housekeeping"\)/ { print branch ? "orchestrator" : "outside" }
+    ' "$init"
+    assert_output "orchestrator"
+}
+
 @test "the bash deny list covers absolute and home paths" {
     local perms="$dotfiles_root/home/.config/maki/permissions.toml"
     # The /** form is a path scope; bash commands need the string prefixes.

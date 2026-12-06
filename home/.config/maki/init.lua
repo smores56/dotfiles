@@ -187,6 +187,20 @@ if orchestrator_session then
       maki.log.warn("worker_watch: setup: " .. tostring(werr))
     end
   end
+  -- The headroom digest: live lanes, reported-but-open panes, and the approved
+  -- queue. Reads the watch and dispatch records; it never closes or dispatches.
+  local hok, housekeeping = pcall(require, "housekeeping")
+  if not hok then
+    maki.log.warn("housekeeping: load: " .. tostring(housekeeping))
+  else
+    local hok2, herr = pcall(housekeeping.setup, {
+      session = orchestrator_session,
+      state = state,
+    })
+    if not hok2 then
+      maki.log.warn("housekeeping: setup: " .. tostring(herr))
+    end
+  end
   -- Account status is read-only and belongs to the orchestrator alone: the
   -- same gate as the rest of this block keeps every worker from seeing it.
   maki.api.register_tool({

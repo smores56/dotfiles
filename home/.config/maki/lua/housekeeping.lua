@@ -1,0 +1,398 @@
+-- The orchestrator's headroom, summarised from records that already exist:
+-- the worker watch's live pane map, the dispatcher's worker records, and the
+-- `reported` sidecar sessions.lua writes. The digest names free lanes, panes
+-- that reported and stayed open, and the approved queue. It never closes a
+-- pane or dispatches: a change is only an observation.
+--
+-- The registry call shells out, so it runs as a job with a timeout and the
+-- digest is emitted from its exit callback. A failed call says
+-- `registry: unavailable` rather than guessing a queue depth.
+--
+-- Only init.lua's orchestrator branch loads this module. Delivery is gated by
+-- the interval and a persisted per-digest count: one digest speaks at most
+-- three times before it must change, so a steady board goes quiet.
+
+local M = {}
+
+local DEFAULT_INTERVAL = 300
+local DEFAULT_CAP = 5
+local MAX_DELIVERIES = 3
+local JOB_TIMEOUT_MS = 5000
+local REST = { idle = true, done = true }
+
+local function status(value)
+  return tostring(value or ""):lower()
+end
+
+local function env_number(name)
+  local raw = maki.uv.os_getenv(name)
+  if raw == nil then return nil end
+  return tonumber(raw)
+end
+
+local function slug_of(dispatched, entry)
+  local slug = dispatched
+  if type(slug) ~= "string" or slug == "" then slug = entry and entry.slug end
+  if type(slug) ~= "string" or slug == "" then slug = entry and entry.id end
+  return slug
+end
+
+-- Live dispatch-recorded workers from the watch map. The watch prunes a pane
+-- that left the pane table, and it carries the idle transition (`active_at`);
+-- an id without a dispatch record is never a lane.
+function M.live(watch, dispatched, session)
+  local out = {}
+  for id, raw in pairs(watch or {}) do
+    local entry = type(raw) == "table" and raw or { status = raw }
+    local pane = entry.pane ~= nil and tostring(entry.pane) or nil
+    if id ~= session and dispatched and dispatched[id] and pane and pane ~= "" then
+      out[#out + 1] = {
+        id = id,
+        slug = slug_of(dispatched[id], entry) or id,
+        status = entry.status,
+        active_at = tonumber(entry.active_at) or 0,
+        pane = pane,
+      }
+    end
+  end
+  table.sort(out, function(a, b)
+    if a.slug ~= b.slug then return a.slug < b.slug end
+    return a.id < b.id
+  end)
+  return out
+end
+
+function M.lanes(workers, cap)
+  cap = tonumber(cap)
+  if not cap or cap < 0 then cap = DEFAULT_CAP end
+  local names = {}
+  for _, worker in ipairs(workers or {}) do
+    names[#names + 1] = worker.slug or worker.id
+  end
+  table.sort(names)
+  return { count = #names, cap = math.floor(cap), names = names }
+end
+
+-- A worker that went idle or done and then reported still has an open pane the
+-- orchestrator owes a close. The report marker is newer than the transition
+-- only when its timestamp is strictly greater.
+function M.finished(workers, reported)
+  local names = {}
+  for _, worker in ipairs(workers or {}) do
+    if REST[status(worker.status)] then
+      local active_at = tonumber(worker.active_at) or 0
+      local at = tonumber((reported or {})[worker.id])
+      if active_at > 0 and at and at > active_at then
+        names[#names + 1] = worker.slug or worker.id
+      end
+    end
+  end
+  table.sort(names)
+  return names
+end
+
+-- `sdlc list` prints one line per open feature: `#1441 [todo+approved] repo
+-- title`. An item in flight is no longer `todo`, so only this exact token
+-- counts. nil means the call failed; an empty listing is a zero queue.
+function M.queue(output)
+  if output == nil then return nil end
+  local count = 0
+  for line in tostring(output):gmatch("[^\n]+") do
+    if line:match("^%s*#%d+%s+%[todo%+approved%]") then count = count + 1 end
+  end
+  return count
+end
+
+function M.render(opts)
+  opts = opts or {}
+  local lanes = opts.lanes or { count = 0, cap = DEFAULT_CAP, names = {} }
+  local lane_line
+  if #lanes.names > 0 then
+    lane_line = string.format(
+      "%d/%d lanes: %s",
+      lanes.count,
+      lanes.cap,
+      table.concat(lanes.names, ", ")
+    )
+  else
+    lane_line = string.format("%d/%d lanes", lanes.count, lanes.cap)
+  end
+
+  local finished = opts.finished or {}
+  local finished_line = "finished but open: "
+    .. (#finished > 0 and table.concat(finished, ", ") or "none")
+
+  local queue_line
+  if opts.registry_ok == false then
+    queue_line = "registry: unavailable"
+  else
+    queue_line = string.format("queue: %d todo+approved", tonumber(opts.queue) or 0)
+  end
+
+  return table.concat({ lane_line, finished_line, queue_line }, "\n")
+end
+
+function M.digest(opts)
+  opts = opts or {}
+  local workers = opts.workers or {}
+  local registry_ok = opts.registry_ok
+  if registry_ok == nil then registry_ok = opts.registry_output ~= nil end
+  return M.render({
+    lanes = M.lanes(workers, opts.cap),
+    finished = M.finished(workers, opts.reported),
+    registry_ok = registry_ok,
+    queue = M.queue(opts.registry_output),
+  })
+end
+
+local function deliveries(delivery)
+  return tonumber(delivery and delivery.count) or 0
+end
+
+-- The count belongs to the digest it was written for. Any other digest has
+-- no deliveries yet, which is what makes a change reset the cap.
+function M.allowed(delivery, digest, max)
+  max = tonumber(max) or MAX_DELIVERIES
+  if delivery and delivery.digest == digest and deliveries(delivery) >= max then
+    return false
+  end
+  return true
+end
+
+function M.record(delivery, digest)
+  local count = 1
+  if delivery and delivery.digest == digest then count = deliveries(delivery) + 1 end
+  return { digest = digest, count = count }
+end
+
+-- A digest may speak again after the interval until its count runs out. The
+-- first run has no prior delivery, so it speaks without waiting.
+function M.due(delivery, digest, last_at, now, interval, max)
+  if type(digest) ~= "string" or digest == "" then return false end
+  if not M.allowed(delivery, digest, max) then return false end
+  local wait = tonumber(interval) or DEFAULT_INTERVAL
+  local since = tonumber(last_at)
+  if not since then return true end
+  return (tonumber(now) or 0) - since >= wait
+end
+
+function M.display(digest)
+  return "housekeeping: " .. tostring(digest or ""):match("^[^\n]*")
+end
+
+local function read_json(path)
+  local raw = maki.fs.read(path)
+  if type(raw) ~= "string" then return nil end
+  local ok, decoded = pcall(maki.json.decode, raw)
+  if not ok or type(decoded) ~= "table" then return nil end
+  return decoded
+end
+
+local function read_dir(dir)
+  local ok, entries = pcall(maki.fs.dir, dir)
+  if not ok then return {} end
+  return entries or {}
+end
+
+-- The dispatcher's <state>/agents/workers/<id>.json, keyed by session id. A
+-- record's run slug, then its pane name, then the id itself names the lane.
+local function read_dispatched(root)
+  local out = {}
+  for _, entry in ipairs(read_dir(root .. "/workers")) do
+    local name, kind = entry[1], entry[2]
+    if kind == "file" and name:match("%.json$") then
+      local id = name:match("^(.*)%.json$")
+      local record = read_json(root .. "/workers/" .. name)
+      if id and record then
+        local slug = record.run
+        if type(slug) ~= "string" or slug == "" then slug = record.name end
+        out[id] = (type(slug) == "string" and slug ~= "") and slug or id
+      end
+    end
+  end
+  return out
+end
+
+-- worker_watch's per-session last-status map; the digest reads it rather than
+-- writing state of its own. Older string entries have no pane and drop out.
+local function read_watch(root, session)
+  local decoded = read_json(root .. "/watch/" .. session .. ".json") or {}
+  local out = {}
+  for id, value in pairs(decoded) do
+    if type(value) == "table" then
+      out[tostring(id)] = {
+        status = value.status,
+        active_at = tonumber(value.active_at) or 0,
+        slug = type(value.slug) == "string" and value.slug or nil,
+        pane = value.pane ~= nil and tostring(value.pane) or nil,
+      }
+    elseif type(value) == "string" then
+      out[tostring(id)] = { status = value, active_at = 0 }
+    end
+  end
+  return out
+end
+
+local function read_reported(root, workers)
+  local out = {}
+  for _, worker in ipairs(workers) do
+    local raw = maki.fs.read(root .. "/workers/" .. worker.id .. "/reported")
+    out[worker.id] = raw ~= nil and tonumber(raw) or nil
+  end
+  return out
+end
+
+local function snapshot(root, session)
+  local dispatched = read_dispatched(root)
+  local workers = M.live(read_watch(root, session), dispatched, session)
+  return { workers = workers, reported = read_reported(root, workers) }
+end
+
+-- The delivery count survives /reload and restarts. A corrupt or partial file
+-- seeds an empty count, which only costs the current digest its first three.
+local function load_delivery(root)
+  local decoded = read_json(root .. "/housekeeping.json")
+  if type(decoded) ~= "table" then return { digest = nil, count = 0 } end
+  return {
+    digest = type(decoded.digest) == "string" and decoded.digest or nil,
+    count = tonumber(decoded.count) or 0,
+  }
+end
+
+local function save_delivery(root, delivery)
+  local ok, body = pcall(maki.json.encode, delivery)
+  if not ok or type(body) ~= "string" then
+    maki.log.warn("housekeeping: state: could not encode")
+    return
+  end
+  local mok, merr = maki.fs.mkdir(root, { parents = true })
+  if not mok then
+    maki.log.warn("housekeeping: state dir: " .. tostring(merr))
+    return
+  end
+  local wrote, werr = maki.fs.atomic_write(root .. "/housekeeping.json", body)
+  if not wrote then maki.log.warn("housekeeping: state: " .. tostring(werr)) end
+end
+
+-- `sdlc list` as a plugin-scoped job. on_done always runs from a callback,
+-- never in the caller's stack: a failed start is deferred too.
+local function registry_list(on_done)
+  local lines, timed_out, finished = {}, false, false
+  local function done(output, err)
+    if finished then return end
+    finished = true
+    local ok, problem = pcall(on_done, output, err)
+    if not ok then maki.log.warn("housekeeping: callback: " .. tostring(problem)) end
+  end
+
+  local id, err = maki.fn.jobstart({ "sdlc", "list" }, {
+    scope = "plugin",
+    on_stdout = function(_, line) lines[#lines + 1] = line end,
+    on_exit = function(_, code)
+      local output = nil
+      local problem
+      if timed_out then
+        problem = "timeout"
+      elseif code ~= 0 then
+        problem = "exit " .. tostring(code)
+      else
+        output = table.concat(lines, "\n")
+      end
+      done(output, problem)
+    end,
+  })
+  if not id then
+    maki.defer_fn(function() done(nil, tostring(err or "jobstart failed")) end, 0)
+    return
+  end
+  maki.defer_fn(function()
+    if finished then return end
+    timed_out = true
+    maki.fn.jobstop(id)
+  end, JOB_TIMEOUT_MS)
+end
+
+-- {session} is the orchestrator id; {state} pins the state tree. Called only
+-- from init.lua's identity-gated block, so a worker never starts this loop.
+function M.setup(opts)
+  opts = opts or {}
+  local session = assert(opts.session, "housekeeping.setup needs the orchestrator session id")
+  local state = opts.state or maki.uv.os_getenv("XDG_STATE_HOME")
+    or (maki.uv.os_homedir() .. "/.local/state")
+  local root = state .. "/agents"
+
+  local interval = env_number("MAKI_HOUSEKEEPING_INTERVAL")
+  if not interval or interval <= 0 then interval = DEFAULT_INTERVAL end
+  local cap = env_number("MAKI_LANE_CAP")
+  if not cap or cap < 0 then cap = DEFAULT_CAP end
+  cap = math.floor(cap)
+
+  local polling, last_delivery = false, nil
+  local delivery = load_delivery(root)
+
+  local function poll()
+    if polling then return end
+    polling = true
+    local ok, snap = pcall(snapshot, root, session)
+    if not ok then
+      polling = false
+      maki.log.warn("housekeeping: snapshot: " .. tostring(snap))
+      return
+    end
+    registry_list(function(output, err)
+      polling = false
+      if err then maki.log.warn("housekeeping: registry: " .. tostring(err)) end
+      local digest = M.digest({
+        workers = snap.workers,
+        reported = snap.reported,
+        cap = cap,
+        registry_output = output,
+        registry_ok = output ~= nil,
+      })
+      -- A change resets the count even if the interval still suppresses the
+      -- delivery, so a reload cannot resurrect the old digest's silence.
+      if delivery.digest ~= digest then
+        delivery = { digest = digest, count = 0 }
+        save_delivery(root, delivery)
+      end
+      local now = os.time()
+      if not M.due(delivery, digest, last_delivery, now, interval, MAX_DELIVERIES) then
+        return
+      end
+      local sent, nerr = maki.session.notify("[housekeeping]\n" .. digest, {
+        session = session,
+        wake = true,
+        display = M.display(digest),
+      })
+      if not sent then
+        maki.log.warn("housekeeping: notify: " .. tostring(nerr))
+        return
+      end
+      last_delivery = now
+      delivery = M.record(delivery, digest)
+      save_delivery(root, delivery)
+    end)
+  end
+
+  maki.api.create_autocmd("TurnEnd", {
+    callback = function(ev)
+      local data = ev and ev.data or {}
+      if data.session_id and data.session_id ~= session then return end
+      poll()
+    end,
+  })
+
+  maki.async.spawn(function()
+    -- Let the TUI start before the first registry call, and never let one bad
+    -- poll end the loop.
+    maki.async.sleep(interval * 1000)
+    while true do
+      local ok, err = pcall(poll)
+      if not ok then maki.log.warn("housekeeping: poll: " .. tostring(err)) end
+      maki.async.sleep(interval * 1000)
+    end
+  end)
+  return true
+end
+
+return M

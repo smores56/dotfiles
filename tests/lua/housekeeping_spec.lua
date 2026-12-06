@@ -1,0 +1,178 @@
+-- The housekeeping digest is pure: live dispatch records become lane counts,
+-- a report newer than the idle transition becomes a pane to close, and the
+-- registry listing becomes the queue depth. Delivery gating is pure too.
+package.path = (os.getenv("DOTFILES_ROOT") or ".") .. "/home/.config/maki/lua/?.lua;"
+    .. package.path
+local house = require("housekeeping")
+
+local passed, failed = 0, 0
+local function test(name, fn)
+    local ok, err = pcall(fn)
+    if ok then
+        passed = passed + 1
+    else
+        failed = failed + 1
+        io.stderr:write("not ok: " .. name .. ": " .. tostring(err) .. "\n")
+    end
+end
+local function eq(got, want)
+    if got ~= want then
+        error(string.format("expected %q, got %q", tostring(want), tostring(got)), 2)
+    end
+end
+local function contains(haystack, needle)
+    if not (type(haystack) == "string" and haystack:find(needle, 1, true)) then
+        error(string.format("expected %q to contain %q", tostring(haystack), needle), 2)
+    end
+end
+
+local function worker(id, slug, status, active_at, pane)
+    return { id = id, slug = slug, status = status, active_at = active_at, pane = pane or "80" }
+end
+
+test("lanes count live dispatch-recorded workers only", function()
+    local live = house.live({
+        a = { status = "Working", active_at = 0, pane = "80", slug = "alpha" },
+        b = { status = "Working", active_at = 0, pane = "81" },
+        c = { status = "Idle", active_at = 10, pane = "82", slug = "gamma" },
+        -- The human's own session and the orchestrator are never lanes.
+        human = { status = "Working", active_at = 0, pane = "83", slug = "human" },
+        D8 = { status = "Working", active_at = 0, pane = "84", slug = "orchestrator" },
+        -- A watch entry with no pane is not a live lane.
+        gone = { status = "Working", active_at = 0, slug = "gone" },
+    }, { a = "alpha", b = "beta", c = "gamma", D8 = "orchestrator" }, "D8")
+    eq(#live, 3, "live workers")
+
+    local lanes = house.lanes(live, 5)
+    eq(lanes.count, 3)
+    eq(lanes.cap, 5)
+    eq(table.concat(lanes.names, ","), "alpha,beta,gamma")
+
+    local digest = house.digest({
+        workers = live,
+        reported = {},
+        cap = 5,
+        registry_output = "",
+    })
+    contains(digest, "3/5 lanes: alpha, beta, gamma")
+    contains(digest, "finished but open: none")
+    contains(digest, "queue: 0 todo+approved")
+end)
+
+test("a report newer than the idle transition is a pane to close", function()
+    local names = house.finished({
+        worker("a", "alpha", "Idle", 100),
+        worker("b", "beta", "Done", 100),
+        worker("c", "gamma", "Idle", 100),
+        worker("d", "delta", "Working", 0),
+        worker("e", "epsilon", "Done", 0),
+    }, {
+        a = 150, -- reported after it went idle: owed a close
+        b = 50, -- reported before it went idle: it is working again
+        c = 100, -- equal is not newer
+        d = 999, -- still working
+        e = 999, -- no recorded transition
+    })
+    eq(table.concat(names, ","), "alpha")
+end)
+
+test("the sdlc list output counts todo+approved items only", function()
+    local output = table.concat({
+        "#1441 [todo+approved] dotfiles Housekeeping",
+        "#1440 [todo+approved] dotfiles One map",
+        "#1432 [todo] dotfiles Trim the gate",
+        "#1438 [in_progress+approved] dotfiles Titles",
+        "#1000 [done+approved] dotfiles Landed",
+        "",
+    }, "\n")
+    eq(house.queue(output), 2)
+    eq(house.queue(""), 0)
+    eq(house.queue(nil), nil)
+end)
+
+test("a failed registry call renders unavailable instead of guessing", function()
+    local digest = house.digest({
+        workers = {},
+        reported = {},
+        cap = 5,
+        registry_output = nil,
+        registry_ok = false,
+    })
+    contains(digest, "0/5 lanes")
+    contains(digest, "registry: unavailable")
+    eq(digest:find("queue:", 1, true), nil, "no guessed queue line")
+
+    local ok = house.digest({
+        workers = {},
+        reported = {},
+        cap = 5,
+        registry_output = "#1 [todo+approved] dotfiles One",
+    })
+    contains(ok, "queue: 1 todo+approved")
+end)
+
+-- A delivery is one successful notify. These helpers model the setup loop:
+-- due applies the interval and the cap, then record advances the count.
+local function speak(delivery, digest, last_at, now)
+    if not house.due(delivery, digest, last_at, now, 300, 3) then
+        return delivery, false
+    end
+    return house.record(delivery, digest), true
+end
+
+test("a steady digest is delivered exactly three times then silent", function()
+    local digest = "1/5 lanes: alpha\nfinished but open: none\nqueue: 0 todo+approved"
+    local delivery, last, sent = { digest = nil, count = 0 }, nil, 0
+    for tick = 0, 5 do
+        local now = tick * 300
+        local delivered
+        delivery, delivered = speak(delivery, digest, last, now)
+        if delivered then
+            sent = sent + 1
+            last = now
+        end
+    end
+    eq(sent, 3, "deliveries")
+    eq(delivery.count, 3)
+    eq(house.allowed(delivery, digest, 3), false)
+end)
+
+test("a changed digest resets the count to zero", function()
+    local before = "1/5 lanes: alpha\nfinished but open: none\nqueue: 0 todo+approved"
+    local after = "2/5 lanes: alpha, beta\nfinished but open: alpha\nqueue: 0 todo+approved"
+    local delivery = { digest = nil, count = 0 }
+    for _ = 1, 3 do delivery = house.record(delivery, before) end
+    eq(delivery.digest, before)
+    eq(house.allowed(delivery, before, 3), false)
+
+    -- setup resets the state when the digest differs, even before a delivery.
+    delivery = { digest = after, count = 0 }
+    eq(house.allowed(delivery, after, 3), true)
+    eq(house.allowed(delivery, before, 3), true, "the old digest is a new occurrence")
+    delivery = house.record(delivery, after)
+    eq(delivery.count, 1)
+end)
+
+test("a digest that returns after changing is capped per occurrence", function()
+    local first = "0/5 lanes\nfinished but open: none\nqueue: 0 todo+approved"
+    local second = "1/5 lanes: alpha\nfinished but open: none\nqueue: 0 todo+approved"
+    local delivery = { digest = nil, count = 0 }
+    for _ = 1, 3 do delivery = house.record(delivery, first) end
+    eq(house.allowed(delivery, first, 3), false)
+
+    delivery = house.record(delivery, second)
+    eq(house.allowed(delivery, first, 3), true, "allowed again after the change")
+
+    local sent = 0
+    for _ = 1, 3 do
+        if house.allowed(delivery, first, 3) then
+            delivery = house.record(delivery, first)
+            sent = sent + 1
+        end
+    end
+    eq(sent, 3, "fresh occurrence deliveries")
+    eq(house.allowed(delivery, first, 3), false, "capped once more")
+end)
+
+print(string.format("%d passed, %d failed", passed, failed))
+os.exit(failed == 0 and 0 or 1)
