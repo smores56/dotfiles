@@ -59,6 +59,31 @@ test("lanes count live dispatch-recorded workers only", function()
     contains(digest, "queue: 0 todo+approved")
 end)
 
+-- A full board with nothing to act on cannot change what the orchestrator does,
+-- so the digest is suppressed instead of paying the human a status ping.
+test("a full board with nothing finished stays silent", function()
+    local full = {
+        worker("a", "alpha", "Working", 0),
+        worker("b", "beta", "Working", 0),
+        worker("c", "gamma", "Idle", 100),
+    }
+    eq(house.digest({
+        workers = full,
+        reported = {},
+        cap = 3,
+        registry_output = "",
+    }), nil, "full board speaks")
+
+    local digest = house.digest({
+        workers = full,
+        reported = { c = 200 },
+        cap = 3,
+        registry_output = "",
+    })
+    contains(digest, "3/3 lanes")
+    contains(digest, "finished but open: gamma")
+end)
+
 test("a report newer than the idle transition is a pane to close", function()
     local names = house.finished({
         worker("a", "alpha", "Idle", 100),

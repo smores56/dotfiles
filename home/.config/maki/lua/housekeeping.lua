@@ -132,14 +132,21 @@ function M.render(opts)
   return table.concat({ lane_line, finished_line, queue_line }, "\n")
 end
 
+-- A full board with nothing waiting on a human says nothing: headroom and queue
+-- depth cannot change what the orchestrator does, so the digest would only be
+-- noise. A finished lane breaks the silence immediately, because the next step
+-- is a decision.
 function M.digest(opts)
   opts = opts or {}
   local workers = opts.workers or {}
+  local lanes = M.lanes(workers, opts.cap)
+  local finished = M.finished(workers, opts.reported)
+  if lanes.count >= lanes.cap and #finished == 0 then return nil end
   local registry_ok = opts.registry_ok
   if registry_ok == nil then registry_ok = opts.registry_output ~= nil end
   return M.render({
-    lanes = M.lanes(workers, opts.cap),
-    finished = M.finished(workers, opts.reported),
+    lanes = lanes,
+    finished = finished,
     registry_ok = registry_ok,
     queue = M.queue(opts.registry_output),
   })
@@ -349,6 +356,7 @@ function M.setup(opts)
         registry_output = output,
         registry_ok = output ~= nil,
       })
+      if not digest then return end
       -- A change resets the count even if the interval still suppresses the
       -- delivery, so a reload cannot resurrect the old digest's silence.
       if delivery.digest ~= digest then
