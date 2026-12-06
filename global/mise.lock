@@ -2235,7 +2235,6 @@ url = "https://github.com/FiloSottile/age/releases/download/v1.3.2/age-v1.3.2-li
 url_api = "https://api.github.com/repos/FiloSottile/age/releases/assets/535541903"
 provenance = "github-attestations"
 
-
 [[tools."aqua:ajeetdsouza/zoxide"]]
 version = "0.10.0"
 backend = "aqua:ajeetdsouza/zoxide"
@@ -2258,6 +2257,23 @@ checksum = "sha256:b55ae6f2f5f23d0a6ccb3bd4eeb2af9c7e0a6556e5255c82100e40305129b
 checksum_source = "mise-versions"
 url = "https://github.com/ajeetdsouza/zoxide/releases/download/v0.10.0/zoxide-0.10.0-aarch64-apple-darwin.tar.gz"
 url_api = "https://api.github.com/repos/ajeetdsouza/zoxide/releases/assets/466316174"
+
+[[tools."aqua:aristocratos/btop"]]
+version = "1.4.8"
+backend = "aqua:aristocratos/btop"
+specifiers = ["1.4.8"]
+
+[tools."aqua:aristocratos/btop"."platforms.linux-arm64"]
+checksum = "sha256:95328e26ab08f42033af26628e2d169206a5a420f35669ce17459ef85114c14c"
+checksum_source = "mise-versions"
+url = "https://github.com/aristocratos/btop/releases/download/v1.4.8/btop-aarch64-unknown-linux-musl.tar.gz"
+url_api = "https://api.github.com/repos/aristocratos/btop/releases/assets/674452393"
+
+[tools."aqua:aristocratos/btop"."platforms.linux-x64"]
+checksum = "sha256:af589cf82cc9ea9c29ce050b9239a13bef2d1492256d476156e1054a42ce89ad"
+checksum_source = "mise-versions"
+url = "https://github.com/aristocratos/btop/releases/download/v1.4.8/btop-x86_64-unknown-linux-musl.tar.gz"
+url_api = "https://api.github.com/repos/aristocratos/btop/releases/assets/674452462"
 
 [[tools."aqua:astral-sh/ruff"]]
 version = "0.17.5"
@@ -2410,7 +2426,6 @@ checksum = "sha256:e5bec3346a873ae91d871550f3e698c1aad962aff462a080e40f25fde17fe
 url = "https://github.com/getsops/sops/releases/download/v3.13.3/sops-v3.13.3.linux.amd64"
 url_api = "https://api.github.com/repos/getsops/sops/releases/assets/486808201"
 provenance = "cosign"
-
 
 [[tools."aqua:helix-editor/helix"]]
 version = "25.07.1"
@@ -4135,7 +4150,6 @@ checksum = "sha256:f837ee7eea5a94c33366b7a78cd143a2a64a1cbae8532b58f16335ca05ccc
 checksum_source = "mise-versions"
 url = "https://github.com/olastor/age-plugin-fido2-hmac/releases/download/v0.5.0/age-plugin-fido2-hmac-v0.5.0-linux-amd64.tar.gz"
 url_api = "https://api.github.com/repos/olastor/age-plugin-fido2-hmac/releases/assets/417696844"
-
 
 [[tools."github:smores56/zellij-build"]]
 version = "zellij-793aa61-p2"

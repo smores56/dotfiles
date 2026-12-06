@@ -21,6 +21,8 @@ yq = "4.54.3"
 ripgrep = "15.2.0"
 fd = "10.5.2"
 bat = "0.26.1"
+# Resource TUI. Linux only: aqua's btop assets are linux-only from 1.4.6 on.
+"aqua:aristocratos/btop" = { version = "1.4.8", os = ["linux"] }
 # vfox, not aqua: aqua has no darwin asset and would need cargo on the work Mac.
 eza = "0.23.5"
 "aqua:bootandy/dust" = "1.2.8"
