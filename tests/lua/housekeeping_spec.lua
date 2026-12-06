@@ -139,10 +139,11 @@ end)
 -- A delivery is one successful notify. These helpers model the setup loop:
 -- due applies the interval and the cap, then record advances the count.
 local function speak(delivery, digest, last_at, now)
-    if not house.due(delivery, digest, last_at, now, 300, 3) then
+    local due, fresh = house.due(delivery, digest, last_at, now, 300, 3)
+    if not due then
         return delivery, false
     end
-    return house.record(delivery, digest), true
+    return house.record(delivery, digest, fresh), true
 end
 
 test("a steady digest is delivered exactly three times then silent", function()
@@ -160,6 +161,24 @@ test("a steady digest is delivered exactly three times then silent", function()
     eq(sent, 3, "deliveries")
     eq(delivery.count, 3)
     eq(house.allowed(delivery, digest, 3), false)
+end)
+
+test("a steady digest re-arms after ten quiet intervals", function()
+    local digest = "1/5 lanes: alpha\nfinished but open: none\nqueue: 0 todo+approved"
+    local delivery, last, sent = { digest = nil, count = 0 }, nil, 0
+    local ticks = {}
+    for tick = 0, 14 do
+        local now = tick * 300
+        local delivered
+        delivery, delivered = speak(delivery, digest, last, now)
+        if delivered then
+            sent = sent + 1
+            last = now
+            ticks[#ticks + 1] = tick
+        end
+    end
+    eq(table.concat(ticks, ","), "0,1,2,12,13,14", "three per ten-interval window")
+    eq(sent, 6, "deliveries")
 end)
 
 test("a changed digest resets the count to zero", function()

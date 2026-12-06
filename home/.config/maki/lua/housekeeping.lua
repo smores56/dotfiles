@@ -10,13 +10,16 @@
 --
 -- Only init.lua's orchestrator branch loads this module. Delivery is gated by
 -- the interval and a persisted per-digest count: one digest speaks at most
--- three times before it must change, so a steady board goes quiet.
+-- three times before it must change, so a steady board goes quiet. After ten
+-- quiet intervals the budget re-arms, so a board that never changes still
+-- reports periodically instead of going silent forever.
 
 local M = {}
 
 local DEFAULT_INTERVAL = 60
 local DEFAULT_CAP = 5
 local MAX_DELIVERIES = 3
+local REARM_INTERVALS = 10
 local JOB_TIMEOUT_MS = 5000
 local REST = { idle = true, done = true }
 
@@ -166,21 +169,35 @@ function M.allowed(delivery, digest, max)
   return true
 end
 
-function M.record(delivery, digest)
+-- `fresh` starts the count over for a re-armed window instead of extending the
+-- exhausted one.
+function M.record(delivery, digest, fresh)
   local count = 1
-  if delivery and delivery.digest == digest then count = deliveries(delivery) + 1 end
+  if not fresh and delivery and delivery.digest == digest then
+    count = deliveries(delivery) + 1
+  end
   return { digest = digest, count = count }
 end
 
+-- A digest that has been quiet for ten intervals gets a fresh delivery budget.
+local function rearmed(last_at, now, interval)
+  local since = tonumber(last_at)
+  if not since then return false end
+  local wait = tonumber(interval) or DEFAULT_INTERVAL
+  return (tonumber(now) or 0) - since >= wait * REARM_INTERVALS
+end
+
 -- A digest may speak again after the interval until its count runs out. The
--- first run has no prior delivery, so it speaks without waiting.
+-- first run has no prior delivery, so it speaks without waiting. The second
+-- return value says the window re-armed, so the caller resets the budget.
 function M.due(delivery, digest, last_at, now, interval, max)
   if type(digest) ~= "string" or digest == "" then return false end
-  if not M.allowed(delivery, digest, max) then return false end
   local wait = tonumber(interval) or DEFAULT_INTERVAL
   local since = tonumber(last_at)
-  if not since then return true end
-  return (tonumber(now) or 0) - since >= wait
+  local fresh = rearmed(since, now, wait)
+  if not fresh and not M.allowed(delivery, digest, max) then return false end
+  if not since then return true, false end
+  return (tonumber(now) or 0) - since >= wait, fresh
 end
 
 function M.display(digest)
@@ -364,7 +381,8 @@ function M.setup(opts)
         save_delivery(root, delivery)
       end
       local now = os.time()
-      if not M.due(delivery, digest, last_delivery, now, interval, MAX_DELIVERIES) then
+      local due, fresh = M.due(delivery, digest, last_delivery, now, interval, MAX_DELIVERIES)
+      if not due then
         return
       end
       local sent, nerr = maki.session.notify("[housekeeping]\n" .. digest, {
@@ -377,7 +395,7 @@ function M.setup(opts)
         return
       end
       last_delivery = now
-      delivery = M.record(delivery, digest)
+      delivery = M.record(delivery, digest, fresh)
       save_delivery(root, delivery)
     end)
   end
