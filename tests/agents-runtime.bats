@@ -16,6 +16,19 @@ printf '%s\n' "$*" >>"$FAKE_LOG"
 case $4 in
     list-tabs) cat "$FAKE_DIR/tabs.json" ;;
     list-panes) cat "$FAKE_DIR/panes.json" ;;
+    new-pane)
+        if [ -n "${FAKE_NEW_PANE:-}" ]; then
+            python3 - "$FAKE_DIR/panes.json" "$FAKE_NEW_PANE" "$FAKE_NEW_TAB" <<'PY'
+import json, sys
+path, pane, tab = sys.argv[1:]
+panes = json.load(open(path))
+panes.append({"id": int(pane), "is_plugin": False, "tab_id": int(tab),
+              "is_focused": True, "exited": False, "is_held": False,
+              "title": "orchestrator"})
+json.dump(panes, open(path, "w"))
+PY
+        fi
+        ;;
 esac
 exit 0
 FAKE
@@ -195,25 +208,33 @@ JSON
     assert_failure
 }
 
-@test "the tab helper rejoins an existing agents tab without splitting it" {
+@test "the tab helper puts the new orchestrator first in the agents stack and focuses it" {
     fake_zellij
     orchestrator_records smorespro terminal_98
     cat >"$FAKE_DIR/panes.json" <<'JSON'
-[{"id": 25, "is_plugin": false, "tab_id": 3, "tab_name": "agents", "is_focused": false, "exited": false, "is_held": false, "title": "orchestrator"}]
+[{"id": 0, "is_plugin": true, "tab_id": 3, "tab_name": "agents", "is_focused": false, "exited": false, "is_held": false, "title": "zellij:bars"},
+ {"id": 25, "is_plugin": false, "tab_id": 3, "tab_name": "agents", "is_focused": true, "exited": false, "is_held": false, "title": "🍣 fix-the-flaky"},
+ {"id": 41, "is_plugin": false, "tab_id": 3, "tab_name": "agents", "is_focused": false, "exited": false, "is_held": false, "title": "🍣 other-worker"},
+ {"id": 50, "is_plugin": false, "tab_id": 4, "tab_name": "workers", "is_focused": false, "exited": false, "is_held": false, "title": "🍣 elsewhere"}]
 JSON
     cat >"$FAKE_DIR/tabs.json" <<'JSON'
 [{"tab_id": 2, "name": "workers", "active": false},
  {"tab_id": 3, "name": "agents", "active": false}]
 JSON
+    export FAKE_NEW_PANE=30 FAKE_NEW_TAB=3
     run_agents_tab
     assert_success
     run grep -q 'action go-to-tab-by-id 3' "$FAKE_LOG"
     assert_success
     run grep -q "action new-pane --stacked --near-current-pane -- $HOME/.local/bin/agents-orchestrator" "$FAKE_LOG"
     assert_success
-    run grep -q 'new-tab' "$FAKE_LOG"
+    run grep -q 'action stack-panes -- terminal_30 terminal_25 terminal_41' "$FAKE_LOG"
+    assert_success
+    run grep -q 'action focus-pane-id terminal_30' "$FAKE_LOG"
+    assert_success
+    run grep -q 'terminal_50' "$FAKE_LOG"
     assert_failure
-    run grep -q 'focus-pane-id' "$FAKE_LOG"
+    run grep -q 'new-tab' "$FAKE_LOG"
     assert_failure
 }
 

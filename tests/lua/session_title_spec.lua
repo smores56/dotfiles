@@ -1,7 +1,6 @@
 -- The auto-titler every non-orchestrator maki runs: names the session from its
--- transcript and shows "🍣 <slug>" on the window. The pane keeps its OSC title;
--- agents-dispatch clears the spawn name once. A stubbed maki host keeps the
--- spec offline.
+-- transcript and shows "🍣 <slug>" on the window and pane. A stubbed maki host
+-- keeps the spec offline.
 local script = (arg and arg[0]) or ""
 local dir = script:match("^(.*)[/\\][^/\\]+$") or "."
 package.path = dir .. "/../../home/.config/maki/lua/?.lua;" .. package.path
@@ -128,6 +127,11 @@ end
 local function user_message(text)
     return { id = "m1", role = "user", kind = "turn", content = { { type = "text", text = text } } }
 end
+local function zellij_calls()
+    local out = {}
+    for _, cmd in ipairs(host.zellij) do out[#out + 1] = table.concat(cmd, " ") end
+    return table.concat(out, "\n")
+end
 
 local brief = "Goal: Build #1420 (Auto-title and static agent tab in the Lua plugin, " ..
     "not the maki core). Everything is in home/.config/maki/lua/orchestrator.lua: " ..
@@ -142,8 +146,10 @@ test("a turn names the session and the window", function()
     eq(host.window_title, "🍣 maki-agent-tab-title")
     eq(host.session_title, "maki-agent-tab-title")
     eq(host.session_title_id, "S")
-    -- The pane name is cleared once by agents-dispatch, not rewritten here.
-    eq(#host.zellij, 0)
+    -- Each window title renames the pane to the same string.
+    eq(zellij_calls(),
+        "zellij --session smorespro action rename-pane -p 80 🍣 dotfiles\n" ..
+        "zellij --session smorespro action rename-pane -p 80 🍣 maki-agent-tab-title")
 end)
 
 test("the window follows every later title", function()
@@ -155,7 +161,10 @@ test("the window follows every later title", function()
     host.reply = "second-title"
     turn_end()
     eq(host.window_title, "🍣 second-title")
-    eq(#host.zellij, 0)
+    eq(zellij_calls(),
+        "zellij --session smorespro action rename-pane -p 80 🍣 dotfiles\n" ..
+        "zellij --session smorespro action rename-pane -p 80 🍣 maki-agent-tab-title\n" ..
+        "zellij --session smorespro action rename-pane -p 80 🍣 second-title")
 end)
 
 test("a failed completion leaves the checkout name on the window", function()
@@ -166,7 +175,8 @@ test("a failed completion leaves the checkout name on the window", function()
     turn_start(brief)
 
     eq(host.window_title, "🍣 dotfiles")
-    eq(#host.zellij, 0)
+    eq(zellij_calls(),
+        "zellij --session smorespro action rename-pane -p 80 🍣 dotfiles")
     eq(host.session_title, nil)
     eq(#host.warnings, 1)
     truthy(host.warnings[1]:find("offline", 1, true), "the failure is logged")
@@ -188,7 +198,9 @@ test("a resumed session keeps its stored slug until the completion returns", fun
     turn_start(brief)
 
     eq(host.window_title, "🍣 maki-agent-tab-title")
-    eq(#host.zellij, 0)
+    eq(zellij_calls(),
+        "zellij --session smorespro action rename-pane -p 80 🍣 maki-agent-tab-title\n" ..
+        "zellij --session smorespro action rename-pane -p 80 🍣 maki-agent-tab-title")
     eq(#host.bodies, 1)
 end)
 

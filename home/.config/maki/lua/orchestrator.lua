@@ -2,8 +2,8 @@
 -- init.lua enables this only for the pane agents-orchestrator recorded, because
 -- agents-dispatch exports MAKI_ORCHESTRATOR_SESSION to workers too. The name is
 -- static: unlike a worker, the orchestrator never lets a completion retitle it
--- on TurnStart/TurnEnd, so the tab is a stable landmark. Its pane stays unnamed;
--- the OSC title carries the static name.
+-- on TurnStart/TurnEnd, so the tab is a stable landmark. A stacked pane's row
+-- shows the pane name over the OSC title, so both carry the static name.
 
 local M = {}
 
@@ -162,8 +162,11 @@ end
 function M.setup(opts)
   local session = assert(opts and opts.session, "orchestrator.setup needs a session id")
   -- The name is static, so it is written once at setup and never regenerated
-  -- on a turn. The pane is left unnamed, so zellij shows this OSC title.
+  -- on a turn. A stacked pane's row shows the pane name over the OSC title, so
+  -- set both to the same string.
   maki.ui.set_window_title(TITLE)
+  local pane = maki.uv.os_getenv("ZELLIJ_PANE_ID")
+  if pane and pane ~= "" then zellij({ "rename-pane", "-p", pane, TITLE }) end
   local ok, err = maki.session.set_title({ id = session, title = TITLE })
   if not ok then maki.log.warn("orchestrator: session title: " .. tostring(err)) end
   pin_tab()

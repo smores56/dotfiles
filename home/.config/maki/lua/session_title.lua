@@ -4,8 +4,9 @@
 -- orchestrator pane, so the orchestrator's static title and this dynamic slug
 -- never contend for the same tab.
 --
--- agents-dispatch clears the pane's spawn --name once the pane exists, so
--- zellij reports this OSC title instead of the slug it was opened with.
+-- agents-dispatch clears the pane's spawn --name once the pane exists, but a
+-- stacked pane's row shows the pane name over the OSC title, so each title also
+-- renames the pane; the OSC title stays for surfaces that read it.
 --
 -- The Neuralwatt status reader lives here too: it is the module that already
 -- knows the provider, and orchestrator.lua re-exports it for the account tool.
@@ -107,6 +108,14 @@ local function dir_slug(dir)
   return slugify(base)
 end
 
+local function rename_pane(title)
+  local host = maki.uv.os_getenv("ZELLIJ_SESSION_NAME")
+  local pane = maki.uv.os_getenv("ZELLIJ_PANE_ID")
+  if not host or not pane or pane == "" then return end
+  maki.fn.jobstart({ "zellij", "--session", host, "action",
+                     "rename-pane", "-p", pane, title }, { scope = "plugin" })
+end
+
 local function apply_title()
   if not session then return end
   local s = maki.session.read({ session = session })
@@ -128,7 +137,9 @@ local function apply_title()
     end
   end
   if not current or current == "" then current = "maki" end
-  maki.ui.set_window_title(SUSHI .. " " .. current)
+  local title = SUSHI .. " " .. current
+  maki.ui.set_window_title(title)
+  rename_pane(title)
 end
 
 local function reply_text(msg)

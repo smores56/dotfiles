@@ -200,6 +200,7 @@ test("the tab is pinned once and the session keeps one static name", function()
     orchestrator.setup({ session = "D8" })
 
     eq(zellij_calls(),
+        "zellij --session smorespro action rename-pane -p 45 🪄 orchestrator\n" ..
         "zellij --session smorespro action list-panes -j\n" ..
         "zellij --session smorespro action rename-tab -t 3 agents")
     eq(host.window_title, "🪄 orchestrator")
@@ -229,18 +230,23 @@ test("a reload re-pins the same static name without regenerating it", function()
     eq(host.window_title, "🪄 orchestrator")
     eq(host.session_title, "🪄 orchestrator")
     eq(zellij_calls(),
-        first .. "\nzellij --session smorespro action rename-tab -t 3 agents")
+        first .. "\nzellij --session smorespro action rename-pane -p 45 🪄 orchestrator" ..
+        "\nzellij --session smorespro action rename-tab -t 3 agents")
     eq(host.net_calls, 0)
 end)
 
-test("the orchestrator never renames its pane", function()
+test("the orchestrator renames its pane to the same static title", function()
     local orchestrator = reset()
     orchestrator.setup({ session = "D8" })
+    local renames = {}
     for _, cmd in ipairs(host.zellij) do
-        if cmd[5] == "rename-pane" then
-            error("the orchestrator pane must keep its OSC title")
-        end
+        if cmd[5] == "rename-pane" then renames[#renames + 1] = cmd end
     end
+    eq(#renames, 1)
+    eq(renames[1][6], "-p")
+    eq(renames[1][7], host.pane)
+    eq(renames[1][8], host.window_title)
+    eq(host.window_title, "🪄 orchestrator")
 end)
 
 test("the account status stays available without a key", function()

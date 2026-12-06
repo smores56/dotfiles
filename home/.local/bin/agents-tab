@@ -51,6 +51,21 @@ def recorded_pane():
     return next((pane for pane in recorded if isinstance(pane, str) and pane), None)
 
 
+def tab_panes(panes, tab_id):
+    """The non-plugin panes of one tab, in listing order."""
+    return [pane for pane in panes or []
+            if pane.get("tab_id") == tab_id and not pane.get("is_plugin")]
+
+
+def new_pane(before, after, tab_id):
+    """The pane id in `tab_id` that `before` did not list, or None."""
+    seen = {agents_zellij.pane_id(pane) for pane in before or []}
+    for pane in tab_panes(after, tab_id):
+        if agents_zellij.pane_id(pane) not in seen:
+            return agents_zellij.pane_id(pane)
+    return None
+
+
 def main():
     parser = argparse.ArgumentParser(prog="agents-tab")
     parser.add_argument("--session", help="Zellij session to act in (default: the host name)")
@@ -77,12 +92,33 @@ def main():
             sys.stderr.write("agents-tab: could not focus the %s tab in %s: %s\n"
                              % (TAB, session, focused.stderr.strip()))
             return 1
+        before = agents_zellij.cli_panes(session)
         opened = action(session, "new-pane", "--stacked", "--near-current-pane",
                         "--", str(ORCHESTRATOR))
         if opened.returncode != 0:
             sys.stderr.write("agents-tab: could not stack the orchestrator in the %s tab of %s: %s\n"
                              % (TAB, session, opened.stderr.strip()))
             return 1
+        after = agents_zellij.cli_panes(session)
+        if before is not None and after is not None:
+            fresh = new_pane(before, after, tab.get("tab_id"))
+            if fresh:
+                others = [agents_zellij.pane_id(pane)
+                          for pane in tab_panes(after, tab.get("tab_id"))
+                          if agents_zellij.pane_id(pane) != fresh]
+                # A stack row shows the pane name, so the new pane goes first;
+                # zellij focuses the last id it is given, so focus after.
+                if others:
+                    stacked = action(session, "stack-panes", "--", fresh, *others)
+                    if stacked.returncode != 0:
+                        sys.stderr.write("agents-tab: could not reorder the %s stack in %s: %s\n"
+                                         % (TAB, session, stacked.stderr.strip()))
+                        return 1
+                focused = action(session, "focus-pane-id", fresh)
+                if focused.returncode != 0:
+                    sys.stderr.write("agents-tab: could not focus the new %s pane in %s: %s\n"
+                                     % (TAB, session, focused.stderr.strip()))
+                    return 1
         return 0
 
     opened = action(session, "new-tab", "--name", TAB, "--", str(ORCHESTRATOR))
