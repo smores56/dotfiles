@@ -145,6 +145,7 @@ lid_open = "umbriel msg output-enable eDP-1"
 # the helper maximizes when the toggle opened it.
 "Mod+I" = { action = "spawn zellij-inbox", repeat = false }
 "Mod+B" = "spawn flatpak run net.waterfox.waterfox"
+"Mod+E" = "spawn flatpak run org.mozilla.thunderbird_esr"
 "Mod+O" = "spawn flatpak run org.kde.dolphin"
 
 # Umbriel itself. The overview and utility chords live on Mod+Alt.
@@ -194,7 +195,7 @@ lid_open = "umbriel msg output-enable eDP-1"
 "Mod+V" = "window-toggle-floating"
 "Mod+Ctrl+V" = "window-focus-switch-floating"
 "Mod+W" = "column-set-display tabbed"
-"Mod+E" = "column-set-display normal"
+"Mod+D" = "column-set-display normal"
 
 # Wheel: Page targets, Shift sends and follows, horizontal moves columns.
 "Mod+WheelDown" = { action = "workspace-switch secondary", cooldown_ms = 150 }

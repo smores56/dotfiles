@@ -41,6 +41,7 @@ outer.bottom = [{ monitor.built-in = 6 }, 12]
 cmd-ctrl-t = 'exec-and-forget "$HOME/.local/bin/zellij-terminal" {{ vars.hostname }}'
 cmd-ctrl-i = 'exec-and-forget "$HOME/.local/bin/zellij-inbox"'
 cmd-ctrl-b = "exec-and-forget /usr/bin/open -b com.google.Chrome"
+cmd-ctrl-e = "exec-and-forget /usr/bin/open -b com.apple.mail"
 cmd-ctrl-o = "exec-and-forget /usr/bin/open -b com.apple.finder"
 cmd-ctrl-comma = "exec-and-forget /usr/bin/open -b com.apple.systempreferences"
 
@@ -49,8 +50,8 @@ cmd-q = "close --quit-if-last-window"
 # Lock the screen; fall back to display sleep if System Events is slow.
 cmd-ctrl-l = """exec-and-forget /usr/bin/osascript -e 'with timeout of 5 seconds' -e 'tell application "System Events" to key code 12 using {control down, command down}' -e 'end timeout' || /usr/bin/pmset displaysleepnow"""
 
-# Layout: same letters as Umbriel (E flat, W stacked, V floating, F maximize).
-cmd-ctrl-e = "layout tiles horizontal vertical"
+# Layout: same letters as Umbriel (D tiled, W stacked, V floating, F maximize).
+cmd-ctrl-d = "layout tiles horizontal vertical"
 cmd-ctrl-w = "layout accordion horizontal vertical"
 cmd-ctrl-v = "layout floating tiling"
 cmd-ctrl-f = "fullscreen"

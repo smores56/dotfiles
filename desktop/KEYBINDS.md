@@ -58,7 +58,7 @@ one.
 
 | Action | Linux | macOS |
 | --- | --- | --- |
-| tiles / flat | `Mod+E` | `cmd-ctrl-e` |
+| tiles / flat | `Mod+D` | `cmd-ctrl-d` |
 | tabbed | `Mod+W` | `cmd-ctrl-w` |
 | toggle floating | `Mod+V` | `cmd-ctrl-v` |
 | maximize | `Mod+F` | `cmd-ctrl-f` |
@@ -69,6 +69,7 @@ one.
 | inbox | `Mod+I` | `cmd-ctrl-i` |
 | browser | `Mod+B` | `cmd-ctrl-b` |
 | files | `Mod+O` | `cmd-ctrl-o` |
+| email | `Mod+E` | `cmd-ctrl-e` |
 | launcher | `Mod+Space` | `Cmd+Space` (native) |
 | settings | `Mod+Comma` | `cmd-ctrl-comma` |
 | lock | `Mod+L` | `cmd-ctrl-l` |
