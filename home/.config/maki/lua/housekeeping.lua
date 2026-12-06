@@ -14,7 +14,7 @@
 
 local M = {}
 
-local DEFAULT_INTERVAL = 300
+local DEFAULT_INTERVAL = 60
 local DEFAULT_CAP = 5
 local MAX_DELIVERIES = 3
 local JOB_TIMEOUT_MS = 5000
