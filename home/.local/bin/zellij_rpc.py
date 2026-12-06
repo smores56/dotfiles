@@ -31,9 +31,8 @@ _UNBLOCK, _EXIT, _LOG, _LOG_ERROR = 2, 3, 5, 6
 (_DUMP_SCREEN, _NEW_FLOATING_PANE, _NEW_TILED_PANE, _NEW_STACKED_PANE, _NEW_TAB,
  _GO_TO_TAB_NAME, _LIST_CLIENTS, _STACK_PANES, _LIST_PANES, _WRITE_CHARS_PANE,
  _WRITE_PANE, _GO_TO_TAB_BY_ID, _CLOSE_TAB_BY_ID, _LIST_TABS, _CLOSE_PANE,
- _RENAME_PANE, _FOCUS_PANE, _TILED_SWAP, _TILED_SWAP_BY_TAB) = (
-    15, 33, 34, 36, 42, 48, 86, 88, 98, 99, 100, 101, 102, 104, 125, 126, 135,
-    152, 154)
+ _RENAME_PANE, _FOCUS_PANE) = (
+    15, 33, 34, 36, 42, 48, 86, 88, 98, 99, 100, 101, 102, 104, 125, 126, 135)
 
 _DIRECTIONS = {"left": 1, "right": 2, "up": 3, "down": 4}
 # KeyWithModifier::serialize_non_kitty(): xterm encoding, no application
@@ -431,9 +430,3 @@ def stack_panes(session, panes):
     payload = b"".join(_blob(1, _pane(kind, number)) for kind, number in panes)
     return _text(session, _blob(_STACK_PANES, payload))
 
-
-def apply_tiled_swap_layout(session, name, tab=None):
-    """`zellij action apply-tiled-swap-layout <name> [-t <tab>]`."""
-    if tab is None:
-        return _text(session, _blob(_TILED_SWAP, _blob(1, name)))
-    return _text(session, _blob(_TILED_SWAP_BY_TAB, _number(1, tab) + _blob(2, name)))

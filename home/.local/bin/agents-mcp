@@ -7,13 +7,9 @@ Bound to the host session unless AGENTS_SESSION or --session says otherwise;
 every call targets it explicitly. A missing socket is an error, never a silent CLI call.
 
 Read tools are always available. Write tools (spawn, focus, close, rename,
-stack, layouts, docs) can be disabled with --read-only, which also filters
-them out of tools/list. Closing refuses unseen NeedsYou or Failed attention
-unless the caller passes force=true.
-
-The socket carries the same action the CLI sends, except for a layout: the CLI
-parses a layout from KDL into a pane tree, so layout_apply and the layout flags
-of tab_create still exec it.
+stack, docs) can be disabled with --read-only, which also filters them out of
+tools/list. Closing refuses unseen NeedsYou or Failed attention unless the
+caller passes force=true.
 """
 
 import argparse
@@ -67,22 +63,6 @@ PROCESS_LOCK = threading.Lock()
 
 class ToolError(Exception):
     pass
-
-
-def zellij_cli(session, *args, timeout=20):
-    """Run the CLI for the one job the socket cannot do: parse a layout."""
-    cmd = ["zellij", "--session", session, "action"] + list(args)
-    LOG.debug("run zellij --session %s action %s", session, args[0] if args else "")
-    try:
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
-    except FileNotFoundError:
-        raise ToolError("zellij is not on PATH")
-    except subprocess.TimeoutExpired:
-        raise ToolError("zellij timed out after %ss: %s" % (timeout, " ".join(cmd)))
-    if proc.returncode != 0:
-        detail = (proc.stderr or proc.stdout or "exit %d" % proc.returncode).strip()
-        raise ToolError(detail)
-    return proc.stdout
 
 
 def zellij_call(session, call):
@@ -541,53 +521,6 @@ def tool_panes_stack(session, args):
     return {"session": session, "stacked": values}
 
 
-def tool_tab_create(session, args):
-    cmd = ["new-tab"]
-    name = args.get("name")
-    cwd = args.get("cwd")
-    no_focus = as_bool(args.get("no_focus"))
-    close_on_exit = as_bool(args.get("close_on_exit"))
-    if name:
-        cmd += ["-n", str(name)]
-    if cwd:
-        cmd += ["-c", str(cwd)]
-    if args.get("layout"):
-        cmd += ["-l", str(args["layout"])]
-    if args.get("layout_string"):
-        cmd += ["--layout-string", str(args["layout_string"])]
-    if no_focus:
-        cmd.append("--no-focus")
-    if close_on_exit:
-        cmd.append("--close-on-exit")
-    command = args.get("command")
-    extra = []
-    if command:
-        extra = args.get("args") or []
-        if not isinstance(extra, list) or not all(isinstance(item, str) for item in extra):
-            raise ToolError("args must be a list of strings")
-        cmd += ["--", str(command)] + extra
-    spend_spawn()
-    if args.get("layout") or args.get("layout_string"):
-        # The CLI parses a layout; clap needs a command for --close-on-exit.
-        tab = zellij_cli(session, *cmd).strip()
-    else:
-        if close_on_exit and not command:
-            raise ToolError("close_on_exit requires a command")
-        tab = zellij_call(
-            session,
-            lambda: zellij_rpc.new_tab(
-                session,
-                name=str(name) if name else None,
-                cwd=str(cwd) if cwd else None,
-                command=str(command) if command else None,
-                args=extra,
-                close_on_exit=close_on_exit,
-                no_focus=no_focus,
-            ),
-        ).strip()
-    return {"session": session, "tab": tab}
-
-
 def tool_tab_list(session, _args):
     return {"session": session, "tabs": zellij_list_tabs(session)}
 
@@ -610,41 +543,6 @@ def tool_tab_close(session, args):
     guard_close(session, tab=tab_id, force=as_bool(args.get("force")), owned=False)
     zellij_call(session, lambda: zellij_rpc.close_tab(session, tab_id))
     return {"session": session, "closed_tab": tab_id}
-
-
-def tool_layout_apply(session, args):
-    force = as_bool(args.get("force"))
-    active = next((tab.get("tab_id") for tab in zellij_list_tabs(session) if tab.get("active")), None)
-    if active is not None:
-        guard_close(session, tab=active, force=force)
-    spend_spawn()
-    # A layout is KDL: the CLI parses it into the panes it describes, so this
-    # one action still goes through the CLI.
-    cmd = ["override-layout"]
-    if args.get("layout_string"):
-        cmd += ["--layout-string", str(args["layout_string"])]
-    elif args.get("layout"):
-        cmd.append(str(args["layout"]))
-    else:
-        raise ToolError("layout or layout_string is required")
-    if as_bool(args.get("only_active")):
-        cmd.append("--apply-only-to-active-tab")
-    if as_bool(args.get("retain_existing")):
-        cmd.append("--retain-existing-terminal-panes")
-    zellij_cli(session, *cmd)
-    return {"session": session, "applied": "active tab"}
-
-
-def tool_swap_apply(session, args):
-    name = args.get("name")
-    if not name:
-        raise ToolError("name is required")
-    cmd = ["apply-tiled-swap-layout", str(name)]
-    tab = as_int(args.get("tab"), "tab")
-    if tab is not None:
-        cmd += ["-t", str(tab)]
-    zellij_call(session, lambda: zellij_rpc.apply_tiled_swap_layout(session, str(name), tab))
-    return {"session": session, "swap": str(name), "tab": args.get("tab")}
 
 
 def resolve_doc_path(path):
@@ -1122,24 +1020,6 @@ TOOLS = [
         },
     },
     {
-        "name": "tab_create",
-        "description": "Create a tab, optionally with a name, cwd, layout, or an initial command. Returns the tab id.",
-        "inputSchema": {
-            "type": "object",
-            "properties": {
-                "name": {"type": "string", "description": "Tab name."},
-                "cwd": {"type": "string", "description": "Working directory for the tab's panes."},
-                "layout": {"type": "string", "description": "Named layout or path to a layout file."},
-                "layout_string": {"type": "string", "description": "Raw KDL layout string."},
-                "command": {"type": "string", "description": "Initial command for the tab's pane."},
-                "args": {"type": "array", "items": {"type": "string"}, "description": "Arguments for command."},
-                "no_focus": {"type": "boolean", "description": "Create without changing any client's focus."},
-                "close_on_exit": {"type": "boolean", "description": "Close the pane as soon as its command exits."},
-            },
-            "additionalProperties": False,
-        },
-    },
-    {
         "name": "run_collect",
         "description": "Run the delegation verdict for a task directory: re-runs its gate in the recorded worktree and returns verdict.json. Blocks until the gate finishes (up to 30 minutes).",
         "inputSchema": {
@@ -1178,34 +1058,6 @@ TOOLS = [
                 "force": {"type": "boolean", "description": "Close despite unseen attention."},
             },
             "required": ["id"],
-            "additionalProperties": False,
-        },
-    },
-    {
-        "name": "layout_apply",
-        "description": "Apply a layout to the active tab, by named layout/path or raw KDL. Keeps the tab's panes only when retain_existing is true.",
-        "inputSchema": {
-            "type": "object",
-            "properties": {
-                "layout": {"type": "string", "description": "Named layout or path to a layout file."},
-                "layout_string": {"type": "string", "description": "Raw KDL layout string."},
-                "only_active": {"type": "boolean", "description": "Apply only the layout's first tab."},
-                "retain_existing": {"type": "boolean", "description": "Keep existing terminal panes that do not fit."},
-                "force": {"type": "boolean", "description": "Apply despite unseen NeedsYou or Failed attention in the active tab."},
-            },
-            "additionalProperties": False,
-        },
-    },
-    {
-        "name": "swap_apply",
-        "description": "Apply a named tiled swap layout, optionally to a specific tab. Swap layouts rearrange panes for a given pane count.",
-        "inputSchema": {
-            "type": "object",
-            "properties": {
-                "name": {"type": "string", "description": "Swap layout name from the layout file."},
-                "tab": {"type": "integer", "description": "Target tab id. Default: active tab."},
-            },
-            "required": ["name"],
             "additionalProperties": False,
         },
     },
@@ -1302,12 +1154,9 @@ HANDLERS = {
     "pane_close": tool_pane_close,
     "pane_rename": tool_pane_rename,
     "panes_stack": tool_panes_stack,
-    "tab_create": tool_tab_create,
     "tab_list": tool_tab_list,
     "tab_focus": tool_tab_focus,
     "tab_close": tool_tab_close,
-    "layout_apply": tool_layout_apply,
-    "swap_apply": tool_swap_apply,
     "doc_open": tool_doc_open,
     "doc_reveal": tool_doc_reveal,
     "doc_update": tool_doc_update,

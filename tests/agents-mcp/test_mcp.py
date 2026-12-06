@@ -358,7 +358,7 @@ def socket_unit(env):
                 125: socket_log([]), 126: socket_log([]), 135: socket_log([]), 88: socket_log([]),
                 34: socket_log(["terminal_41"]), 33: socket_log(["terminal_42"]), 36: socket_log(["terminal_43"]),
                 42: socket_log(["7"]), 48: socket_log([]), 101: socket_log([]), 102: socket_log([]),
-                152: socket_log([]), 154: socket_log([]), 99: socket_log([]), 100: socket_log([]),
+                99: socket_log([]), 100: socket_log([]),
             })
 
             def action_body(variant):
@@ -423,20 +423,6 @@ def socket_unit(env):
             result, text = client.call("panes_stack", {"panes": ["terminal_1", "pane-2"]})
             expect(result["isError"] and "Malformed pane ids: pane-2" in text, text)
 
-            result, tab = client.call("tab_create", {"name": "docs", "cwd": "/repo", "command": "hx", "args": ["README.md"], "no_focus": True})
-            expect(tab["tab"] == "7", tab)
-            new_tab = action_body(42)
-            expect(field_bytes(new_tab, 5) == b"docs" and field_bytes(new_tab, 7) == b"/repo", new_tab)
-            expect(number(new_tab, 6) is None, new_tab)
-            initial = field_bytes(field_bytes(new_tab, 8), 1)
-            expect(field_bytes(initial, 1) == b"hx" and field_bytes(initial, 2) == b"README.md", initial)
-
-            # A layout is parsed by the CLI itself, so that flag stays on the CLI.
-            result, layout_tab = client.call("tab_create", {"name": "sheets", "layout_string": "layout { pane }"})
-            expect(layout_tab["tab"] == "2", layout_tab)
-            last = json.loads(open(os.path.join(env["FIX"], "args.log"), encoding="utf-8").read().strip().splitlines()[-1])
-            expect("--layout-string" in last, last)
-
             result, by_id = client.call("tab_focus", {"id": 5})
             expect(by_id["focused_tab"] == 5, by_id)
             expect(number(action_body(101), 1) == 5, action_body(101))
@@ -450,14 +436,6 @@ def socket_unit(env):
             result, closed = client.call("tab_close", {"id": 3, "force": True})
             expect(not result["isError"] and closed["closed_tab"] == 3, closed)
             expect(number(action_body(102), 1) == 3, action_body(102))
-
-            result, swap = client.call("swap_apply", {"name": "wall4", "tab": 3})
-            expect(swap["swap"] == "wall4", swap)
-            expect(number(action_body(154), 1) == 3, action_body(154))
-            expect(field_bytes(action_body(154), 2) == b"wall4", action_body(154))
-            result, swap = client.call("swap_apply", {"name": "wall4"})
-            expect(swap["tab"] is None, swap)
-            expect(field_bytes(action_body(152), 1) == b"wall4", action_body(152))
 
             # The doc tools: helix typing and the pane actions ride the same socket.
             replies[42] = socket_log(["3"])
@@ -760,19 +738,10 @@ def unit():
         result, closed = client.call("tab_close", {"id": 0, "force": True})
         expect(not result["isError"] and closed["closed_tab"] == 0, closed)
 
-        result, text = client.call("tab_create", {"name": "docs", "cwd": "/repo", "command": "hx", "args": ["README.md"], "no_focus": True})
-        expect(result["isError"] is False and text["tab"] == "2", text)
-
         result, text = client.call("tab_focus", {"id": 1})
         expect(result["isError"] is False, text)
         result, text = client.call("tab_focus", {"name": "agents"})
         expect(result["isError"] is False, text)
-
-        result, text = client.call("layout_apply", {"layout_string": "layout { pane }", "force": True})
-        expect(result["isError"] and "no dispatch owns it" in text, text)
-
-        result, text = client.call("swap_apply", {"name": "wall4", "tab": 1})
-        expect(result["isError"] is False and text["swap"] == "wall4", text)
 
         result, text = client.call("panes_stack", {"panes": ["terminal_1", "terminal_2"]})
         expect(result["isError"] is False, text)
@@ -828,11 +797,6 @@ def unit():
 
         result, text = client.call("pane_close", {"pane": "plugin_1"})
         expect(result["isError"] and "plugin pane" in text, text)
-
-        result, text = client.call("layout_apply", {"layout_string": "layout { pane }"})
-        expect(result["isError"] and "refusing to close" in text, text)
-        result, text = client.call("layout_apply", {"layout_string": "layout { pane }", "force": True})
-        expect(result["isError"] and "no dispatch owns it" in text, text)
 
         result, text = client.call("doc_reload", {"pane": "terminal_1"})
         expect(result["isError"] and "only targets helix" in text, text)
