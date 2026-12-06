@@ -208,7 +208,9 @@ JSON
 }
 
 @test "the MCP server follows the host session" {
-    run grep -q 'socket.gethostname()' "$dotfiles_root/home/.local/bin/agents-mcp"
+    run grep -q 'socket.gethostname()' "$dotfiles_root/home/.local/bin/agents_zellij.py"
+    assert_success
+    run grep -q 'scutil' "$dotfiles_root/home/.local/bin/agents_zellij.py"
     assert_success
     run grep -q -- '--session "$(hostname -s)"' \
         "$dotfiles_root/desktop/.config/systemd/user/agents-mcp.service"

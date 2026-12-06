@@ -21,18 +21,17 @@ import json
 import os
 import re
 import signal
-import socket
 import subprocess
 import sys
 import threading
 import time
 from pathlib import Path
 
-ZELLIJ = os.environ.get("ZELLIJ_BIN") or "zellij"
+import agents_zellij
+
 AGENTS_RUN = os.environ.get("AGENTS_RUN_BIN") or "agents-run"
-STATE = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state") / "agents"
-WORKERS = STATE / "workers"
-RUNS = STATE / "runs"
+WORKERS = agents_zellij.agents_state() / "workers"
+RUNS = agents_zellij.agents_state() / "runs"
 
 # The shape agents-run accepts: a component that does not match it, or one that
 # is only dots, would escape the runs directory this path is built from.
@@ -63,25 +62,6 @@ retry = {}
 def log(message):
     sys.stderr.write("agents-collect: %s\n" % message)
     sys.stderr.flush()
-
-
-def env():
-    # A stale pane context would send every call to the wrong session.
-    return {name: value for name, value in os.environ.items() if not name.startswith("ZELLIJ_")}
-
-
-def host_session():
-    """The machine's one Zellij session, named by its hostname."""
-    if sys.platform == "darwin":
-        for argv in (["scutil", "--get", "LocalHostName"], ["/usr/sbin/scutil", "--get", "LocalHostName"]):
-            try:
-                result = subprocess.run(argv, capture_output=True, text=True)
-            except OSError:
-                continue
-            name = result.stdout.strip()
-            if result.returncode == 0 and name:
-                return name
-    return socket.gethostname().split(".")[0]
 
 
 def safe_id(value):
@@ -137,7 +117,7 @@ def collect(record, done):
     try:
         with collect_lock:
             result = subprocess.run([AGENTS_RUN, "collect", "--task-dir", str(task_dir)],
-                                    capture_output=True, text=True, env=env())
+                                    capture_output=True, text=True, env=agents_zellij.clean_env())
     except OSError as error:
         result = None
         log("cannot run %s for %s/%s: %s" % (AGENTS_RUN, record["run"], record["task"], error))
@@ -182,8 +162,8 @@ def live_panes(session):
     collect every worker the machine ever dispatched.
     """
     try:
-        result = subprocess.run([ZELLIJ, "--session", session, "action", "list-panes", "-j", "-a"],
-                                capture_output=True, text=True, env=env())
+        result = subprocess.run([agents_zellij.ZELLIJ_BIN, "--session", session, "action", "list-panes", "-j", "-a"],
+                                capture_output=True, text=True, env=agents_zellij.clean_env())
     except OSError:
         return None
     if result.returncode != 0:
@@ -228,8 +208,8 @@ def stream_events(session, done):
     """Read pane exits until the stream ends; report whether it delivered any."""
     try:
         child = subprocess.Popen(
-            [ZELLIJ, "--session", session, "events", "--type", "pane_exited", "pane_closed", "--no-initial-state"],
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env(),
+            [agents_zellij.ZELLIJ_BIN, "--session", session, "events", "--type", "pane_exited", "pane_closed", "--no-initial-state"],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=agents_zellij.clean_env(),
         )
     except OSError as error:
         return False, str(error)
@@ -270,7 +250,7 @@ def main(argv=None):
     )
     parser.add_argument("--session", help="Zellij session to watch (default: this machine's host session)")
     args = parser.parse_args(argv)
-    session = args.session or host_session()
+    session = agents_zellij.session(args.session)
 
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)

@@ -15,10 +15,8 @@ import os
 import re
 import subprocess
 import sys
-from pathlib import Path
 
-ZELLIJ = os.environ.get("ZELLIJ_BIN") or "zellij"
-STATE = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state")
+import agents_zellij
 
 
 def usage(stream):
@@ -26,16 +24,14 @@ def usage(stream):
 
 
 def action(session, *argv):
-    # A stale pane context would send the action to the wrong session.
-    env = {name: value for name, value in os.environ.items() if not name.startswith("ZELLIJ_")}
-    return subprocess.run([ZELLIJ, "--session", session, "action", *argv],
-                          capture_output=True, text=True, env=env)
+    return subprocess.run([agents_zellij.ZELLIJ_BIN, "--session", session, "action", *argv],
+                          capture_output=True, text=True, env=agents_zellij.clean_env())
 
 
 def presence(session_id):
     """(pane, zellij session) when a presence record says this id is open."""
     try:
-        record = json.loads((STATE / "agents" / "sessions" / (session_id + ".json")).read_text())
+        record = json.loads((agents_zellij.agents_state() / "sessions" / (session_id + ".json")).read_text())
     except (OSError, ValueError):
         return None
     pane, session = record.get("pane"), record.get("zellij_session")

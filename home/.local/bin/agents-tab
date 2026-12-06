@@ -10,42 +10,20 @@ already live is focused, never duplicated.
 
 import argparse
 import json
-import os
-import socket
 import subprocess
 import sys
 from pathlib import Path
 
+import agents_zellij
+
 TAB = "agents"
 ORCHESTRATOR_ID = "D8ji69XbVZJDpber7Mt5G1"
-ZELLIJ = os.environ.get("ZELLIJ_BIN") or "zellij"
 ORCHESTRATOR = Path.home() / ".local" / "bin" / "agents-orchestrator"
-STATE = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state")
-
-
-def host_session():
-    """The machine's one Zellij session, named by its hostname."""
-    if sys.platform == "darwin":
-        for argv in (["scutil", "--get", "LocalHostName"], ["/usr/sbin/scutil", "--get", "LocalHostName"]):
-            try:
-                result = subprocess.run(argv, capture_output=True, text=True)
-            except OSError:
-                continue
-            name = result.stdout.strip()
-            if result.returncode == 0 and name:
-                return name
-    return socket.gethostname().split(".")[0]
-
-
-def client_env():
-    # Actions route to the client that owns the caller's pane, so a stale pane
-    # context would send the action to the wrong session. A keybind has none.
-    return {name: value for name, value in os.environ.items() if not name.startswith("ZELLIJ_")}
 
 
 def action(session, *argv):
-    return subprocess.run([ZELLIJ, "--session", session, "action", *argv],
-                          capture_output=True, text=True, env=client_env())
+    return subprocess.run([agents_zellij.ZELLIJ_BIN, "--session", session, "action", *argv],
+                          capture_output=True, text=True, env=agents_zellij.clean_env())
 
 
 def listed(session, what):
@@ -81,12 +59,12 @@ def recorded_pane():
     """
     recorded = []
     try:
-        record = json.loads((STATE / "agents" / "sessions" / (ORCHESTRATOR_ID + ".json")).read_text())
+        record = json.loads((agents_zellij.agents_state() / "sessions" / (ORCHESTRATOR_ID + ".json")).read_text())
         recorded.append(record.get("pane"))
     except (OSError, ValueError):
         pass
     try:
-        recorded.append((STATE / "agents-mcp" / "orchestrator.pane").read_text().strip())
+        recorded.append((agents_zellij.state_root() / "agents-mcp" / "orchestrator.pane").read_text().strip())
     except OSError:
         pass
     return next((pane for pane in recorded if isinstance(pane, str) and pane), None)
@@ -97,7 +75,7 @@ def main():
     parser.add_argument("--session", help="Zellij session to act in (default: the host name)")
     args = parser.parse_args()
 
-    session = args.session or host_session()
+    session = agents_zellij.session(args.session)
     recorded = recorded_pane()
     want = terminal_pane(recorded) if recorded else None
     if want and any(live(pane) and pane_id(pane) == want for pane in listed(session, "panes")):

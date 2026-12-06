@@ -18,6 +18,8 @@ import time
 import tomllib
 import uuid
 
+import agents_zellij
+
 SCHEMA = 1
 DEFAULT_DEADLINE_S = 3600
 DEFAULT_CHILD = ["maki", "-p", "--output-format", "json"]
@@ -25,11 +27,7 @@ ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 
 
 def state_dir():
-    return os.path.join(
-        os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"),
-        "agents",
-        "runs",
-    )
+    return str(agents_zellij.agents_state() / "runs")
 
 
 def fail(message):

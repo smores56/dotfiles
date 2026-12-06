@@ -13,7 +13,6 @@ caller passes force=true.
 """
 
 import argparse
-import socket
 import hashlib
 import json
 import logging
@@ -30,12 +29,12 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import zellij_rpc
+import agents_zellij
 
 LOG = logging.getLogger("agents-mcp")
 SERVER_NAME = "agents-mcp"
 SERVER_VERSION = "0.1.0"
 PROTOCOL_VERSIONS = ("2024-11-05", "2025-03-26", "2025-06-18")
-DEFAULT_SESSION = os.environ.get("AGENTS_SESSION") or socket.gethostname().split(".")[0]
 MAX_BYTES = 64 * 1024
 MAX_DOC_BYTES = 1024 * 1024
 MAX_LINE_BYTES = 4 * 1024 * 1024
@@ -301,8 +300,7 @@ def find_pane(session, pane_id):
 
 def worker_panes():
     """The pane ids and tab names a dispatch recorded. Nothing else is a worker."""
-    root = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"),
-                        "agents", "workers")
+    root = str(agents_zellij.agents_state() / "workers")
     tabs = set()
     panes = set()
     try:
@@ -865,11 +863,7 @@ RUN_TIMEOUT_S = 1800
 
 
 def runs_root():
-    return os.path.join(
-        os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"),
-        "agents",
-        "runs",
-    )
+    return str(agents_zellij.agents_state() / "runs")
 
 
 def tool_run_collect(session, args):
@@ -1396,7 +1390,7 @@ def run_http(host, port, session):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--session", default=os.environ.get("AGENTS_SESSION", DEFAULT_SESSION))
+    parser.add_argument("--session", default=agents_zellij.session())
     parser.add_argument("--log", default=None, help="Log file; MCP uses stdout, so logs go to stderr or this file.")
     parser.add_argument("--verbose", action="store_true")
     parser.add_argument("--read-only", action="store_true", help="Expose only the read tools, regardless of what the client asks for.")
