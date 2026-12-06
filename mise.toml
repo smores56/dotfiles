@@ -7,7 +7,19 @@ min_version = "2026.11.9"
 # Run the pure maki plugin specs outside maki.
 "conda:lua" = "5.4.8"
 
+# The obvious gate is the narrow one: the suites the changed paths select, plus
+# the statics tags.sh --run always appends, so an inner loop pays only for what
+# it touched. `check:changed` stays an alias for the docs and hooks that name it.
 [tasks.check]
+description = "Run the suites the changed paths select against origin/main"
+alias = "check:changed"
+run = '''sh tests/tags.sh --changed --base origin/main --run &&
+. ./scripts/check-gate.sh &&
+{ gate_stamp_write || :; }'''
+
+# The full suite, explicitly: CI runs it directly, and a merge to main runs it
+# through this task.
+[tasks."check:all"]
 description = "Run the gate: every suite and static check, in parallel"
 # One path with -r: a directory argument is not recursive on its own, and a suite
 # in a subdirectory must not need a second argument here to be gated.
@@ -17,12 +29,6 @@ description = "Run the gate: every suite and static check, in parallel"
 # A green run stamps the exact tree/base so the pre-push hook skips what it just
 # ran; a dirty tree cannot stamp, so that stays a plain green gate.
 run = '''TMPDIR=/var/tmp bats --jobs "$(nproc)" -r tests/ &&
-. ./scripts/check-gate.sh &&
-{ gate_stamp_write || :; }'''
-
-[tasks."check:changed"]
-description = "Run the suites the changed paths select against origin/main"
-run = '''sh tests/tags.sh --changed --base origin/main --run &&
 . ./scripts/check-gate.sh &&
 { gate_stamp_write || :; }'''
 
