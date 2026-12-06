@@ -106,6 +106,13 @@ load ../helpers
     assert_success
 }
 
+# The orchestrator tracks live sessions; zellij resurrecting a stale one would
+# leave tabs whose owner is gone.
+@test "zellij does not serialize sessions" {
+    run grep -qxF 'session_serialization false' "$dotfiles_root/home/.config/zellij/config.kdl.tera"
+    assert_success
+}
+
 # A bare `zellij` has to land in the one session the launcher uses, so the
 # session name comes from the machine layer rather than a per-environment var.
 @test "the zellij session is named by the machine layer" {
