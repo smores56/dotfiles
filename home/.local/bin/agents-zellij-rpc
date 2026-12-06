@@ -51,6 +51,7 @@ import argparse
 import json
 import os
 import sys
+import time
 
 BIN_DIR = os.path.dirname(os.path.abspath(__file__))
 if BIN_DIR not in sys.path:
@@ -180,9 +181,41 @@ def op_focus_pane(session, request):
     return _result(session, zellij_rpc.focus_pane(session, number, kind))
 
 
+def _mark_closed(kind, number):
+    """Leave the marker worker_watch consumes beside the worker's dispatch record.
+
+    The Lua pane_close tool writes the same marker, but the orchestrator closes
+    through this helper directly; writing it at the close choke point is what
+    keeps those closes out of the vanished notice. A write failure must not turn
+    a successful close into an error.
+    """
+    if kind != "terminal":
+        return
+    for record in agents_zellij.agents_state().joinpath("workers").glob("*.json"):
+        try:
+            doc = json.loads(record.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if not isinstance(doc, dict) or doc.get("pane") is None:
+            continue
+        pane_kind, pane_number = agents_zellij.pane_ref(doc["pane"])
+        if pane_kind != kind or str(pane_number) != str(number):
+            continue
+        marker = record.with_suffix("") / "closed"
+        try:
+            marker.parent.mkdir(parents=True, exist_ok=True)
+            pending = marker.with_name(marker.name + ".tmp")
+            pending.write_text(str(int(time.time())), encoding="utf-8")
+            os.replace(pending, marker)
+        except OSError:
+            return
+
+
 def op_close_pane(session, request):
     kind, number = _pane(request)
-    return _result(session, zellij_rpc.close_pane(session, number, kind))
+    result = zellij_rpc.close_pane(session, number, kind)
+    _mark_closed(kind, number)
+    return _result(session, result)
 
 
 def op_rename_pane(session, request):

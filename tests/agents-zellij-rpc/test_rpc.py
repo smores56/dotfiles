@@ -279,6 +279,31 @@ def run():
         code, out = call(env, {"op": "close_pane", "session": "main", "pane": "plugin_1"})
         expect(code == 0 and out["ok"], out)
         expect(number_field(field_bytes(last_action(125), 1), 2) == 1, last_action(125))
+        expect(not os.path.exists(os.path.join(state, "agents", "workers")),
+               "a plugin close created a worker marker")
+
+        # A deliberate close of a dispatched worker leaves the marker the watch
+        # consumes; the orchestrator reaches this same op, so the test closes
+        # through the helper and then runs the watch against the real state.
+        worker = "2GohDAjyiduY9ggfmURFd5"
+        workers_dir = os.path.join(state, "agents", "workers")
+        os.makedirs(workers_dir, exist_ok=True)
+        with open(os.path.join(workers_dir, worker + ".json"), "w", encoding="utf-8") as handle:
+            json.dump({"pane": "terminal_7", "tab": "2", "run": "gap"}, handle)
+        code, out = call(env, {"op": "close_pane", "session": "main", "pane": "terminal_7"})
+        expect(code == 0 and out["ok"], out)
+        marker = os.path.join(workers_dir, worker, "closed")
+        expect(os.path.isfile(marker), "close_pane left no marker for the worker")
+        expect(open(marker, encoding="utf-8").read().isdigit(), "the marker holds an epoch second")
+        lua_env = dict(env)
+        lua_env["DOTFILES_ROOT"] = ROOT
+        lua_env["CLOSED_WORKER"] = worker
+        proc = subprocess.run(
+            ["lua", os.path.join(HERE, "close_watch.lua")],
+            capture_output=True, text=True, env=lua_env,
+        )
+        expect(proc.returncode == 0, "worker_watch: %s%s" % (proc.stdout, proc.stderr))
+        expect(not os.path.exists(marker), "the watch consumed the marker")
 
         code, out = call(env, {"op": "rename_pane", "session": "main", "pane": "6", "name": "doc"})
         expect(code == 0 and out["ok"], out)
