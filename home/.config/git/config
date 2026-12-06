@@ -23,6 +23,10 @@
 [merge]
     conflictstyle = zdiff3
 
+[alias]
+    # Git has no config that makes a bare merge squash; this is the default here.
+    squash = merge --squash
+
 [rerere]
     enabled = true
 

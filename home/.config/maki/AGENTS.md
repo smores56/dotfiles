@@ -14,7 +14,7 @@
 - After opening a PR, run the `resolve-pr` skill until it is ready to merge
 - Push immediately after committing (`git push -u origin HEAD`); no `Co-Authored-By` trailers
 - How changes land follows the repo, independent of the classify step:
-  - personal (`/srv/git/github.com/smores56/*`): no PR. Features → worktree → commit and push per change → `review` → merge to `main` → push → remove the worktree and branch (`-D` after confirming a squash merge landed). Quick fixes commit to `main`. `Refs #<issue>` is fine; close issues with `sdlc`/`gh issue close`
+  - personal (`/srv/git/github.com/smores56/*`): no PR. Features → worktree → commit and push per change → `review` → **squash merge** to `main` (`git merge --squash`, also `git squash <branch>`; GitHub repos are set to squash-only) → push → remove the worktree and branch (`-D` after confirming the squash landed). Quick fixes commit to `main`. `Refs #<issue>` is fine; close issues with `sdlc`/`gh issue close`
   - employer (any other `/srv/git/<host>/<org>/<repo>`): every change lands through a PR (`gh pr create`); one PR may cover several SDLC tasks; never merge to main yourself; never file work features in the personal `sdlc` registry — run sdlc phases in conversation with the human approving in chat
   - third-party checkouts: follow the repo's contribution rules
 
