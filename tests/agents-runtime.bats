@@ -189,6 +189,54 @@ JSON
     assert_success
     run grep -q 'focus-pane-id' "$FAKE_LOG"
     assert_failure
+    run grep -q 'go-to-tab-by-id' "$FAKE_LOG"
+    assert_failure
+    run grep -q 'new-pane' "$FAKE_LOG"
+    assert_failure
+}
+
+@test "the tab helper rejoins an existing agents tab without splitting it" {
+    fake_zellij
+    orchestrator_records smorespro terminal_98
+    cat >"$FAKE_DIR/panes.json" <<'JSON'
+[{"id": 25, "is_plugin": false, "tab_id": 3, "tab_name": "agents", "is_focused": false, "exited": false, "is_held": false, "title": "orchestrator"}]
+JSON
+    cat >"$FAKE_DIR/tabs.json" <<'JSON'
+[{"tab_id": 2, "name": "workers", "active": false},
+ {"tab_id": 3, "name": "agents", "active": false}]
+JSON
+    run_agents_tab
+    assert_success
+    run grep -q 'action go-to-tab-by-id 3' "$FAKE_LOG"
+    assert_success
+    run grep -q "action new-pane --stacked --near-current-pane -- $HOME/.local/bin/agents-orchestrator" "$FAKE_LOG"
+    assert_success
+    run grep -q 'new-tab' "$FAKE_LOG"
+    assert_failure
+    run grep -q 'focus-pane-id' "$FAKE_LOG"
+    assert_failure
+}
+
+@test "the tab helper never creates a second tab with an existing name" {
+    fake_zellij
+    cat >"$FAKE_DIR/tabs.json" <<'JSON'
+[{"tab_id": 3, "name": "agents", "active": false}]
+JSON
+    run_agents_tab
+    assert_success
+    run grep -q 'new-tab' "$FAKE_LOG"
+    assert_failure
+    run grep -q "action new-pane --stacked --near-current-pane -- $HOME/.local/bin/agents-orchestrator" "$FAKE_LOG"
+    assert_success
+}
+
+@test "the tab helper refuses to guess when the tab listing is unreadable" {
+    fake_zellij
+    printf 'not json\n' >"$FAKE_DIR/tabs.json"
+    run_agents_tab
+    assert_failure
+    run grep -q 'new-tab' "$FAKE_LOG"
+    assert_failure
 }
 
 @test "the tab helper is idempotent" {

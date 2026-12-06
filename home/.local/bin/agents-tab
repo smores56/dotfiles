@@ -1,11 +1,15 @@
 #!/usr/bin/env python3
-"""Focus the orchestrator's pane, or open the tab that runs it.
+"""Focus the orchestrator's pane, or reopen it in the agents tab.
 
 The Zellij inbox (Mod+I) is the dashboard: it lists every session, whatever
 opened it, so nothing needs a tab of its own to be observable. This helper only
 returns the human to the orchestrator, which keeps one fixed conversation. A
 second orchestrator would be a second writer of the queues, so a pane that is
 already live is focused, never duplicated.
+
+A relaunch after a quit must not abandon the tab's workers and layout either, so
+an existing agents tab receives the orchestrator as a stacked pane instead of a
+second tab of the same name.
 """
 
 import argparse
@@ -60,6 +64,26 @@ def main():
         if any(agents_zellij.is_live(pane) and agents_zellij.pane_id(pane) == want
                for pane in agents_zellij.cli_panes(session) or []):
             return 0 if action(session, "focus-pane-id", want).returncode == 0 else 1
+
+    tabs = agents_zellij.cli_tabs(session)
+    if tabs is None:
+        sys.stderr.write("agents-tab: could not list the tabs in %s; "
+                         "not risking a second %s tab\n" % (session, TAB))
+        return 1
+    tab = agents_zellij.find_by_title(tabs, TAB)
+    if tab is not None:
+        focused = action(session, "go-to-tab-by-id", str(tab.get("tab_id")))
+        if focused.returncode != 0:
+            sys.stderr.write("agents-tab: could not focus the %s tab in %s: %s\n"
+                             % (TAB, session, focused.stderr.strip()))
+            return 1
+        opened = action(session, "new-pane", "--stacked", "--near-current-pane",
+                        "--", str(ORCHESTRATOR))
+        if opened.returncode != 0:
+            sys.stderr.write("agents-tab: could not stack the orchestrator in the %s tab of %s: %s\n"
+                             % (TAB, session, opened.stderr.strip()))
+            return 1
+        return 0
 
     opened = action(session, "new-tab", "--name", TAB, "--", str(ORCHESTRATOR))
     if opened.returncode != 0:
