@@ -131,6 +131,10 @@ check("the tool registers", function()
   truthy(tool, "send_message")
 end)
 
+check("the neuralwatt status tool registers in the orchestrator block", function()
+  truthy(registered.neuralwatt_status, "neuralwatt_status")
+end)
+
 check("a session may not queue a message to itself", function()
   writes = {}
   local result = tool.handler({ id = CURRENT, text = "hello me" })

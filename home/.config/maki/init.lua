@@ -79,6 +79,19 @@ if orchestrator_session and orchestrator_session ~= "" then
     if not sok then
       maki.log.warn("orchestrator: setup: " .. tostring(serr))
     end
+    -- Account status is read-only and belongs to the orchestrator alone: the
+    -- same gate as the rest of this block keeps every worker from seeing it.
+    maki.api.register_tool({
+      name = "neuralwatt_status",
+      description = "Report the Neuralwatt account's quota, rate-limit state and service health. Read-only; the API key is never returned.",
+      schema = { type = "object", properties = {} },
+      permission = "net",
+      handler = function()
+        local out, err = orchestrator.status()
+        if not out then return { is_error = true, llm_output = err } end
+        return out
+      end,
+    })
     -- Steering a live worker: the message lands on disk and the worker's own
     -- plugin delivers it, because prompt cannot cross processes.
     local iok, inbox = pcall(require, "inbox")

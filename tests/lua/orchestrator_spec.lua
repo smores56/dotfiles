@@ -6,6 +6,11 @@ local script = (arg and arg[0]) or ""
 local dir = script:match("^(.*)[/\\][^/\\]+$") or "."
 package.path = dir .. "/../../home/.config/maki/lua/?.lua;" .. package.path
 
+local SECRET = "sk-test-never-print"
+local QUOTA_URL = "https://api.neuralwatt.com/v1/quota"
+local RATE_LIMITS_URL = "https://api.neuralwatt.com/v1/rate_limits?model=deepseek-v4.1-flash"
+local HEALTH_URL = "https://api.neuralwatt.com/health"
+
 local passed, failed = 0, 0
 local function test(name, fn)
     local ok, err = pcall(fn)
@@ -37,10 +42,14 @@ local function reset()
     host.session_title_id = nil
     host.zellij = {}
     host.bodies = {}
+    host.encoded = {}
+    host.requests = {}
+    host.responses = {}
     host.warnings = {}
     host.messages = nil
     host.cwd = "/srv/git/github.com/smores56/dotfiles"
     host.stored_title = "New session"
+    host.stored_key = SECRET
     host.reply = "maki-agent-tab-title"
     host.net_error = nil
     host.pane = "80"
@@ -66,7 +75,9 @@ local function reset()
         },
         fs = {
             read = function(path)
-                if path == "/state/maki/auth/neuralwatt.json" then return "AUTH" end
+                if path == "/state/maki/auth/neuralwatt.json" then
+                    return host.stored_key and "AUTH" or nil
+                end
                 return nil
             end,
             basename = function(path) return (path:gsub("/+$", ""):match("([^/]+)$")) end,
@@ -74,14 +85,59 @@ local function reset()
         },
         json = {
             encode = function(value)
-                host.bodies[#host.bodies + 1] = value
-                return "encoded"
+                if type(value) == "table" and value.messages then
+                    host.bodies[#host.bodies + 1] = value
+                    return "encoded"
+                end
+                host.encoded[#host.encoded + 1] = value
+                local parts = {}
+                local function walk(v, path)
+                    if type(v) == "table" then
+                        for k, item in pairs(v) do
+                            walk(item, path == "" and tostring(k) or (path .. "." .. tostring(k)))
+                        end
+                    else
+                        parts[#parts + 1] = path .. "=" .. tostring(v)
+                    end
+                end
+                walk(value, "")
+                return table.concat(parts, "\n")
             end,
             decode = function(raw)
-                if raw == "AUTH" then return { api_key = "key" } end
+                if raw == "AUTH" then return { api_key = SECRET } end
                 if raw == "PANES" then return { { id = 80, tab_id = 3 } } end
                 if raw == "REPLY" then
                     return { choices = { { message = { content = host.reply } } } }
+                end
+                if raw == "QUOTA" then
+                    return {
+                        snapshot_at = "2026-12-06T20:08:49Z",
+                        balance = { credits_remaining_usd = 40.6302 },
+                        usage = { current_month = { cost_usd = 48.9173 } },
+                        limits = { rate_limit_tier = "pro" },
+                        subscription = {
+                            status = "active",
+                            current_period_end = "2026-12-08T06:08:16Z",
+                            kwh_included = 10,
+                            kwh_used = 3.5,
+                            in_overage = false,
+                        },
+                    }
+                end
+                if raw == "RATE_LIMITS" then
+                    return {
+                        tier = "pro",
+                        models = { {
+                            model = "deepseek-ai/DeepSeek-V4.1-Flash",
+                            floor = 10,
+                            burst_ceiling = 14,
+                            effective_concurrency = 14,
+                            burst_active = true,
+                        } },
+                    }
+                end
+                if raw == "HEALTH" then
+                    return { status = "healthy", service = "api-gateway" }
                 end
                 return nil, "unexpected input"
             end,
@@ -94,8 +150,14 @@ local function reset()
             jobwait = function() return { stdout = "PANES" } end,
         },
         net = {
-            request = function(_, opts)
+            request = function(url, opts)
+                host.requests[#host.requests + 1] = { url = url, headers = opts and opts.headers }
                 if host.net_error then return nil, host.net_error end
+                local canned = host.responses[url]
+                if canned then
+                    if canned.error then return nil, canned.error end
+                    return { status = canned.status or 200, body = canned.body or "" }
+                end
                 return { status = 200, body = "REPLY" }
             end,
         },
@@ -229,6 +291,75 @@ test("later completions reuse the generated slug", function()
     eq(#host.bodies, 2)
     truthy(host.bodies[2].messages[2].content:find(
         "Current slug: maki-agent-tab-title", 1, true), "the good slug is offered back")
+end)
+
+local function canned_status()
+    host.responses[QUOTA_URL] = { body = "QUOTA" }
+    host.responses[RATE_LIMITS_URL] = { body = "RATE_LIMITS" }
+    host.responses[HEALTH_URL] = { body = "HEALTH" }
+end
+
+test("status reports quota, rate limits and health without the key", function()
+    local orchestrator = reset()
+    orchestrator.setup({ session = "S" })
+    canned_status()
+    local out, err = orchestrator.status()
+    truthy(out, tostring(err))
+    eq(err, nil)
+    eq(#host.requests, 3)
+    eq(host.requests[1].url, QUOTA_URL)
+    eq(host.requests[2].url, RATE_LIMITS_URL)
+    eq(host.requests[3].url, HEALTH_URL)
+    eq(host.requests[1].headers.Authorization, "Bearer " .. SECRET)
+    eq(host.requests[2].headers.Authorization, "Bearer " .. SECRET)
+    eq(host.requests[3].headers, nil)
+    local summary = host.encoded[#host.encoded]
+    eq(summary.quota.used_kwh, 3.5)
+    eq(summary.quota.limit_kwh, 10)
+    eq(summary.quota.reset_at, "2026-12-08T06:08:16Z")
+    eq(summary.quota.status, "active")
+    eq(summary.rate_limit.tier, "pro")
+    eq(summary.rate_limit.effective_concurrency, 14)
+    eq(summary.health.status, "healthy")
+    truthy(out:find("used_kwh", 1, true), "the summary carries used")
+    truthy(out:find("limit_kwh", 1, true), "the summary carries limit")
+    truthy(out:find("reset_at", 1, true), "the summary carries reset")
+    truthy(out:find("healthy", 1, true), "the summary carries status")
+    eq(out:find(SECRET, 1, true), nil)
+end)
+
+test("an empty quota body is a clear error without the key", function()
+    local orchestrator = reset()
+    orchestrator.setup({ session = "S" })
+    canned_status()
+    host.responses[QUOTA_URL] = { body = "" }
+    local out, err = orchestrator.status()
+    eq(out, nil)
+    truthy(err:find("quota: empty response", 1, true), err)
+    eq(err:find(SECRET, 1, true), nil)
+end)
+
+test("an auth failure is a clear error without the key", function()
+    local orchestrator = reset()
+    orchestrator.setup({ session = "S" })
+    canned_status()
+    host.responses[QUOTA_URL] = { status = 401, body = "denied" }
+    local out, err = orchestrator.status()
+    eq(out, nil)
+    truthy(err:find("HTTP 401", 1, true), err)
+    truthy(err:find("unauthorized", 1, true), err)
+    eq(err:find(SECRET, 1, true), nil)
+end)
+
+test("a missing key is a clear error before any request", function()
+    local orchestrator = reset()
+    orchestrator.setup({ session = "S" })
+    host.stored_key = nil
+    local out, err = orchestrator.status()
+    eq(out, nil)
+    truthy(err:find("no Neuralwatt key", 1, true), err)
+    eq(#host.requests, 0)
+    eq(err:find(SECRET, 1, true), nil)
 end)
 
 print(string.format("%d passed, %d failed", passed, failed))
