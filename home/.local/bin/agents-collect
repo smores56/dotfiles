@@ -39,6 +39,7 @@ PARKED = agents_zellij.agents_state() / "parked"
 SESSIONS = agents_zellij.agents_state() / "sessions"
 SID_MAP = agents_zellij.agents_state() / "sid-map.json"
 SID_LOCK = agents_zellij.agents_state() / "sid-map.lock"
+QUEUE = agents_zellij.agents_state() / "queue"
 
 # The shape agents-run accepts: a component that does not match it, or one that
 # is only dots, would escape the runs directory this path is built from.
@@ -47,6 +48,9 @@ ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 # the states this collector settles itself. A `pending`/`running`/`exited` task
 # is still owed a collect.
 VERDICTS = ("green", "red", "blocked", "killed", "unverified", "merged", "closed")
+# The orchestrator cannot see a lane end unless this process tells it; a fixed
+# trailing token lets it grep its inbox for exactly these notices.
+END_MARKER = "[lane-end]"
 
 BACKOFF_FIRST_S = 1
 BACKOFF_MAX_S = 30
@@ -65,6 +69,10 @@ collect_lock = threading.Lock()
 active = set()
 failures = {}
 retry = {}
+# At most one end notice per lane per process, however many paths reach it.
+notified = set()
+notify_seq = [0]
+notify_lock = threading.Lock()
 
 
 def log(message):
@@ -232,6 +240,71 @@ def write_atomic(path, text):
     os.replace(str(pending), str(path))
 
 
+def lane_label(record):
+    name = record.get("name")
+    if safe_id(name):
+        return name
+    return "%s/%s" % (record.get("run"), record.get("task"))
+
+
+def verdict_of(task_dir):
+    """The verdict already on disk for this task, or None when there is none."""
+    try:
+        document = json.loads((task_dir / "verdict.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        document = None
+    if isinstance(document, dict) and isinstance(document.get("verdict"), str):
+        return document["verdict"]
+    try:
+        status = (task_dir / "status").read_text(encoding="utf-8").strip()
+    except OSError:
+        return None
+    return status if status in VERDICTS else None
+
+
+def head_of(contract, record):
+    """The short commit the lane reached, or None when git cannot say."""
+    info = lane(contract, record)
+    if info is None or not isinstance(info[2], str):
+        return None
+    return info[2][:7]
+
+
+def notify_end(record, outcome, detail=None, commit=None, live=None):
+    """Queue the orchestrator one message that this lane has ended.
+
+    Best-effort by design: nothing a notice can do may fail the collect it
+    describes. A lane whose pane is still live is never announced, and a lane
+    is announced at most once per process.
+    """
+    session = (os.environ.get("MAKI_ORCHESTRATOR_SESSION") or "").strip()
+    if not session or ".." in session or not re.match(r"^[A-Za-z0-9][A-Za-z0-9._-]*$", session):
+        return
+    label = lane_label(record)
+    pane = record.get("pane")
+    with notify_lock:
+        if label in notified:
+            return
+        if live is not None and isinstance(pane, str) and pane in live:
+            return
+        notified.add(label)
+        notify_seq[0] += 1
+        stamp = int(time.time() * 1000) + (notify_seq[0] % 1000)
+    parts = ["lane", label, outcome]
+    if commit:
+        parts.append("(commit %s)" % commit)
+    if detail:
+        parts.append("-- " + " ".join(str(detail).split()))
+    text = " ".join(parts) + " " + END_MARKER
+    try:
+        directory = QUEUE / session / "inbox"
+        directory.mkdir(parents=True, exist_ok=True)
+        body = json.dumps({"op": "prompt", "text": text}, separators=(",", ":"))
+        write_atomic(directory / ("%d.json" % stamp), body)
+    except OSError as error:
+        log("cannot queue lane-end for %s: %s" % (label, error))
+
+
 @contextlib.contextmanager
 def sid_lock():
     """The same lock agents-dispatch takes around the one slug map."""
@@ -285,7 +358,7 @@ def retire(path):
         pass
 
 
-def report(record, task_dir, contract, verdict, reason):
+def report(record, task_dir, contract, verdict, reason, live=None):
     """Record a verdict that needs no gate, so it is never collected again."""
     document = {
         "schema": contract.get("schema", 1) if isinstance(contract, dict) else 1,
@@ -305,6 +378,9 @@ def report(record, task_dir, contract, verdict, reason):
         write_atomic(task_dir / "status", verdict + "\n")
     except OSError as error:
         log("cannot report %s/%s as %s: %s" % (record["run"], record["task"], verdict, error))
+    else:
+        notify_end(record, "settled with verdict %s" % verdict, detail=reason,
+                   commit=head_of(contract, record), live=live)
     log("%s/%s %s: %s" % (record["run"], record["task"], verdict, reason))
 
 
@@ -330,6 +406,7 @@ def retire_parked(path, record, live):
         return
     log("retired parked lane %s (%s)" % (name, path.stem))
     retire(path)
+    notify_end(record, "retired parked", live=live)
 
 
 def collect(path, record, done, live=None):
@@ -355,7 +432,7 @@ def collect(path, record, done, live=None):
     already = settle(path, record, contract)
     if already is not None:
         verdict, reason = already
-        report(record, task_dir, contract, verdict, reason)
+        report(record, task_dir, contract, verdict, reason, live)
         if verdict == "closed":
             retire(path)
         with worker_lock:
@@ -373,23 +450,29 @@ def collect(path, record, done, live=None):
         log("cannot run %s for %s/%s: %s" % (AGENTS_RUN, record["run"], record["task"], error))
     with worker_lock:
         active.discard(key)
-        if result is not None and (result.returncode == 0 or collected(task_dir)):
+        settled = result is not None and (result.returncode == 0 or collected(task_dir))
+        if settled:
             done.add(key)
             failures.pop(key, None)
             retry.pop(key, None)
-            if result.returncode != 0:
-                detail = (result.stdout + result.stderr).strip() or "no output"
-                log("collect %s/%s exited %d: %s" % (record["run"], record["task"],
-                                                     result.returncode, detail))
-            return True
-        delay = min(RETRY_MAX_S, RETRY_FIRST_S * (2 ** failures.get(key, 0)))
-        failures[key] = failures.get(key, 0) + 1
-        retry[key] = (path, record, time.monotonic() + delay)
-        if result is not None:
+        else:
+            delay = min(RETRY_MAX_S, RETRY_FIRST_S * (2 ** failures.get(key, 0)))
+            failures[key] = failures.get(key, 0) + 1
+            retry[key] = (path, record, time.monotonic() + delay)
+    if settled:
+        if result.returncode != 0:
             detail = (result.stdout + result.stderr).strip() or "no output"
-            log("collect %s/%s exited %d: %s; retrying in %.1fs"
-                % (record["run"], record["task"], result.returncode, detail, delay))
-        return False
+            log("collect %s/%s exited %d: %s" % (record["run"], record["task"],
+                                                 result.returncode, detail))
+        verdict = verdict_of(task_dir)
+        outcome = "settled with verdict %s" % verdict if verdict else "ended without a report"
+        notify_end(record, outcome, commit=head_of(contract, record), live=live)
+        return True
+    if result is not None:
+        detail = (result.stdout + result.stderr).strip() or "no output"
+        log("collect %s/%s exited %d: %s; retrying in %.1fs"
+            % (record["run"], record["task"], result.returncode, detail, delay))
+    return False
 
 
 def retry_loop(done):

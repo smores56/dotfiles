@@ -23,6 +23,8 @@ setup() {
     export PARKED=$XDG_STATE_HOME/agents/parked
     export SESSIONS=$XDG_STATE_HOME/agents/sessions
     export SID_MAP=$XDG_STATE_HOME/agents/sid-map.json
+    export MAKI_ORCHESTRATOR_SESSION=orch123
+    export INBOX=$XDG_STATE_HOME/agents/queue/$MAKI_ORCHESTRATOR_SESSION/inbox
     mkdir -p "$WORKERS" "$PARKED"
     # The pane table decides the sweep, and this mapping's pane is still live:
     # the exit event below is what collects it.
@@ -118,6 +120,45 @@ verdict() {
     run python3 -c 'import json,sys; assert json.load(open(sys.argv[1]))["verdict"] == sys.argv[2]' \
         "$RUNS/$1/tasks/$2/verdict.json" "$3"
     assert_success
+}
+
+# inbox_texts: each queued message's prompt text, proving the on-disk shape
+# inbox.lua enqueue writes ({"op":"prompt","text":...}).
+inbox_texts() {
+    python3 - "$INBOX" <<'PY'
+import json, pathlib, sys
+directory = pathlib.Path(sys.argv[1])
+paths = sorted(directory.glob("*.json")) if directory.is_dir() else []
+for path in paths:
+    document = json.loads(path.read_text())
+    assert document["op"] == "prompt", document
+    print(document["text"])
+PY
+}
+
+assert_inbox() {
+    inbox_texts >"$BATS_TEST_TMPDIR/inbox"
+    run grep -qF -- "$1" "$BATS_TEST_TMPDIR/inbox"
+    assert_success
+}
+
+inbox_count() { inbox_texts | wc -l | tr -d ' '; }
+
+# watch_inbox: run the daemon until it queues a message, then linger briefly so
+# a duplicate would show up, and stop it the way the unit does.
+watch_inbox() {
+    "$collector" --session host >"$OUT" 2>&1 &
+    pid=$!
+    i=0
+    while [ "$i" -lt 100 ]; do
+        [ "$(inbox_count)" -ge 1 ] && break
+        sleep 0.1
+        i=$((i + 1))
+    done
+    sleep 0.3
+    kill -TERM "$pid" 2>/dev/null
+    wait "$pid"
+    daemon_status=$?
 }
 
 # watch [<log line>]: run the daemon until it logs <log line>, or for one full
@@ -409,5 +450,71 @@ PY
     run test -e "$SESSIONS/w1.json"
     assert_success
     run python3 -c 'import json,sys; assert json.load(open(sys.argv[1]))["w1"]["id"] == "w1"' "$SID_MAP"
+    assert_success
+}
+
+@test "a settled lane queues one end message naming its verdict" {
+    worker w1 run1 task1 terminal_7
+    task_dir run1 task1
+    mkdir -p "$WORKERS/w1"
+    : >"$WORKERS/w1/closed"
+    printf '{"event":"pane_closed","pane_id":"terminal_7","tab_id":0}\n' > "$EVENTS"
+    watch_inbox
+    assert_equal "$daemon_status" 0
+    verdict run1 task1 closed
+    [ "$(inbox_count)" -eq 1 ]
+    assert_inbox 'lane w1 settled with verdict closed'
+    assert_inbox '[lane-end]'
+}
+
+@test "a retired parked lane queues one end message" {
+    worker w1 run1 task1 terminal_7
+    task_dir run1 task1
+    mkdir -p "$WORKERS/w1" "$SESSIONS"
+    printf '{"id": "w1", "updated_at": 1}\n' > "$SESSIONS/w1.json"
+    parked_brief w1 w1
+    printf '[]\n' > "$PANES"
+    : > "$EVENTS"
+    watch_inbox
+    assert_equal "$daemon_status" 0
+    [ "$(inbox_count)" -eq 1 ]
+    assert_inbox 'lane w1 retired parked'
+    assert_inbox '[lane-end]'
+    run test ! -e "$WORKERS/w1.json"
+    assert_success
+}
+
+@test "a lane that ends with no report queues that it ended" {
+    worker w1 run1 task1 terminal_7
+    task_dir run1 task1
+    watch_inbox
+    assert_equal "$daemon_status" 0
+    [ "$(inbox_count)" -eq 1 ]
+    assert_inbox 'lane w1 ended without a report'
+    assert_inbox '[lane-end]'
+}
+
+@test "a second pass over the same lane queues no second message" {
+    worker w1 run1 task1 terminal_7
+    task_dir run1 task1
+    printf '%s\n%s\n' \
+        '{"event":"pane_exited","pane_id":"terminal_7","tab_id":0,"exit_status":0}' \
+        '{"event":"pane_exited","pane_id":"terminal_7","tab_id":0,"exit_status":0}' > "$EVENTS"
+    watch_inbox
+    assert_equal "$daemon_status" 0
+    [ "$(inbox_count)" -eq 1 ]
+}
+
+@test "a missing orchestrator session queues nothing and still exits 0" {
+    unset MAKI_ORCHESTRATOR_SESSION
+    worker w1 run1 task1 terminal_7
+    task_dir run1 task1
+    mkdir -p "$WORKERS/w1"
+    : >"$WORKERS/w1/closed"
+    printf '{"event":"pane_closed","pane_id":"terminal_7","tab_id":0}\n' > "$EVENTS"
+    watch
+    assert_equal "$daemon_status" 0
+    verdict run1 task1 closed
+    run test ! -d "$XDG_STATE_HOME/agents/queue"
     assert_success
 }
