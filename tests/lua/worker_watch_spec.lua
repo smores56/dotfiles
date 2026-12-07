@@ -908,5 +908,128 @@ test("a finished lane's close marker keeps the vanish silent", function()
     eq(markers["w"], nil, "the marker was consumed")
 end)
 
+-- setup's loop needs a host: these stubs record what it did so the spec can
+-- step one tick. Documents map the sentinel bytes a read returns to the table
+-- the decoder should produce.
+local function host_stub(opts)
+    opts = opts or {}
+    local files = opts.files or {}
+    local listings = opts.listings or {}
+    local documents = opts.documents or {}
+    local writes, jobs, logs = {}, {}, {}
+    maki = {
+        uv = {
+            os_getenv = function(name) return (opts.env or {})[name] end,
+            os_homedir = function() return "/home/u" end,
+        },
+        fs = {
+            read = function(path) return files[path] end,
+            dir = function(path) return listings[path] or {} end,
+            mkdir = function() return true end,
+            atomic_write = function(path, body) writes[path] = body; return true end,
+            dirname = function(path) return path:match("^(.*)/[^/]*$") or "." end,
+            rm = function() return true end,
+        },
+        json = {
+            encode = function() return "{}" end,
+            decode = function(raw) return documents[raw] end,
+        },
+        fn = {
+            jobstart = function(cmd) jobs[#jobs + 1] = cmd; return 1 end,
+            jobwait = function() return { exit_code = 0, stdout = opts.panes or "" } end,
+        },
+        log = { warn = function(line) logs[#logs + 1] = line end },
+        async = { spawn = function() end, sleep = function() end },
+        session = { notify = function() return true end },
+        api = { create_autocmd = function() end },
+    }
+    return { writes = writes, jobs = jobs, logs = logs }
+end
+
+-- One dispatched lane that is live in pane 80, so a tick has a row to persist.
+local function live_lane(root, files, documents, listings)
+    local dispatch, presence = "dispatch:w", "presence:w"
+    files[root .. "/workers/w.json"] = dispatch
+    documents[dispatch] = { name = "lane", pane = "80" }
+    files[root .. "/sessions/w.json"] = presence
+    documents[presence] = { id = "w", pane = "80", status = "Idle", updated_at = 4 }
+    listings[root .. "/workers"] = { { "w.json", "file" } }
+    listings[root .. "/sessions"] = { { "w.json", "file" } }
+end
+
+test("setup starts from the presence record when ZELLIJ_PANE_ID is gone", function()
+    local root, files, documents, listings = "/state/agents", {}, {}, {}
+    local record = "presence:D8"
+    files[root .. "/sessions/D8.json"] = record
+    documents[record] = { id = "D8", pane = "45", zellij_session = "work" }
+    live_lane(root, files, documents, listings)
+    listings[root .. "/sessions"][2] = { "D8.json", "file" }
+    local panes = "panes"
+    documents[panes] = {
+        { id = "terminal_45", is_plugin = false, tab_id = 7 },
+        { id = "80", is_plugin = false, tab_id = 7, attention = { status = "Idle" } },
+    }
+    local host = host_stub({
+        files = files,
+        documents = documents,
+        listings = listings,
+        panes = panes,
+    })
+    local ok, tick = watch.setup({ session = "D8", state = "/state" })
+    eq(ok, true)
+    truthy(type(tick) == "function", "a tick to step")
+    tick()
+    eq(#host.logs, 0, "no warning when the record resolves")
+    eq(host.jobs[1][3], "work", "the record's zellij session names the pane listing")
+    truthy(host.writes[root .. "/watch/D8.json"], "the live lane persists watch state")
+end)
+
+test("setup still starts from ZELLIJ_PANE_ID when the record is missing", function()
+    local root, files, documents, listings = "/state/agents", {}, {}, {}
+    live_lane(root, files, documents, listings)
+    local panes = "panes"
+    documents[panes] = {
+        { id = "terminal_45", is_plugin = false, tab_id = 7 },
+        { id = "80", is_plugin = false, tab_id = 7, attention = { status = "Idle" } },
+    }
+    local host = host_stub({
+        env = { ZELLIJ_SESSION_NAME = "work", ZELLIJ_PANE_ID = "45" },
+        files = files,
+        documents = documents,
+        listings = listings,
+        panes = panes,
+    })
+    local ok, tick = watch.setup({ session = "D8", state = "/state" })
+    eq(ok, true)
+    tick()
+    eq(#host.logs, 0, "no warning when the environment resolves")
+    eq(host.jobs[1][3], "work", "the env session names the pane listing")
+    truthy(host.writes[root .. "/watch/D8.json"], "the live lane persists watch state")
+end)
+
+test("setup with no record and no pane logs once and watches nothing", function()
+    local host = host_stub({})
+    local ok, tick = watch.setup({ session = "D8", state = "/state" })
+    eq(ok, true)
+    truthy(type(tick) == "function", "the loop keeps its tick")
+    tick()
+    tick()
+    eq(#host.logs, 1, "one warning across ticks")
+    eq(#host.jobs, 0, "no pane listing")
+    eq(next(host.writes), nil, "no state written")
+end)
+
+test("orchestrator_tab uses the pane resolved from the presence record", function()
+    local panes = { pane(45, "Working", "", 7), pane(80, "Idle", "", 8) }
+    local read = function(path)
+        if path == "/state/agents/sessions/D8.json" then return "record" end
+    end
+    local decode = function() return { id = "D8", pane = "terminal_45", zellij_session = "work" } end
+    local host, resolved = watch.locate("/state/agents", "D8", {}, { read = read, decode = decode })
+    eq(host, "work")
+    eq(resolved, "45")
+    eq(watch.orchestrator_tab(panes, resolved), 7)
+end)
+
 print(string.format("%d passed, %d failed", passed, failed))
 os.exit(failed == 0 and 0 or 1)

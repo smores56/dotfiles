@@ -139,6 +139,33 @@ local function report_at(source, id)
   return nil
 end
 
+-- The orchestrator's own pane comes from the presence record it wrote while it
+-- was still in its pane. ZELLIJ_PANE_ID is a plugin-host variable and need not
+-- survive a /reload, but the record does; the environment is only the fallback
+-- for a record that has not been written. {env} and {opts} pin the host for the
+-- spec. A nil host or pane means the caller must wait, not guess.
+function M.locate(root, session, env, opts)
+  opts = opts or {}
+  env = env or {}
+  local read = opts.read or maki.fs.read
+  local decode = opts.decode or maki.json.decode
+  local host, pane
+  local raw = read(root .. "/sessions/" .. session .. ".json")
+  if type(raw) == "string" then
+    local ok, record = pcall(decode, raw)
+    if ok and type(record) == "table" then
+      host, pane = record.zellij_session, record.pane
+    end
+  end
+  if type(host) ~= "string" or host == "" then host = env.host end
+  if type(pane) ~= "string" or pane == "" then pane = env.pane end
+  if type(host) ~= "string" or host == "" then host = nil end
+  if pane == nil then return host, nil end
+  pane = M.normalize(pane)
+  if pane == "" then return host, nil end
+  return host, pane
+end
+
 -- The orchestrator's own live row is its presence in the pane listing: the
 -- session record carries a pane but no tab, so the listing is the only source
 -- for the tab. No row means no tab, and the tick must not guess one.
@@ -712,9 +739,10 @@ end
 function M.setup(opts)
   opts = opts or {}
   local session = assert(opts.session, "worker_watch.setup needs the orchestrator session id")
-  local host = maki.uv.os_getenv("ZELLIJ_SESSION_NAME")
-  local pane = maki.uv.os_getenv("ZELLIJ_PANE_ID")
-  if not host or not pane then return nil, "not in a zellij pane" end
+  local env = {
+    host = maki.uv.os_getenv("ZELLIJ_SESSION_NAME"),
+    pane = maki.uv.os_getenv("ZELLIJ_PANE_ID"),
+  }
 
   local state = opts.state or maki.uv.os_getenv("XDG_STATE_HOME")
     or (maki.uv.os_homedir() .. "/.local/state")
@@ -724,8 +752,20 @@ function M.setup(opts)
   local prev = M.load(root, session)
   local last_error
   local missing_logged = false
+  local unresolved_logged = false
 
   local function tick()
+    local host, pane = M.locate(root, session, env)
+    if not host or not pane then
+      -- A reload may drop ZELLIJ_PANE_ID before the presence record is
+      -- readable; warn once and keep looking on later ticks instead of ending
+      -- the watch.
+      if not unresolved_logged then
+        unresolved_logged = true
+        maki.log.warn("worker_watch: no orchestrator pane in the presence record or environment; waiting")
+      end
+      return
+    end
     local panes, perr = list_panes(host)
     if not panes then
       -- A missing zellij or a dead server would otherwise log every second.
@@ -787,7 +827,9 @@ function M.setup(opts)
       maki.async.sleep(interval)
     end
   end)
-  return true
+  -- The tick is returned so the spec steps the loop without a host; the caller
+  -- only checks the boolean.
+  return true, tick
 end
 
 return M
