@@ -199,6 +199,21 @@ check("the neuralwatt status tool registers in the orchestrator block", function
   truthy(registered.neuralwatt_status, "neuralwatt_status")
 end)
 
+check("the reload tool registers in the orchestrator block", function()
+  truthy(registered.reload, "reload")
+end)
+
+check("the reload tool queues this session's sentinel and names the teardown", function()
+  writes = {}
+  local result = registered.reload.handler({})
+  truthy(not result.is_error, tostring(result.llm_output))
+  truthy(result:find("next idle tick", 1, true), "message names the idle tick: " .. tostring(result))
+  truthy(result:find("every session", 1, true), "message names the teardown: " .. tostring(result))
+  eq(#writes, 1, "files written")
+  eq(writes[1].path, root .. "/agents/reload/" .. ORCHESTRATOR, "sentinel path")
+  truthy(writes[1].content:match("^%d+\n$") ~= nil, "sentinel content: " .. tostring(writes[1].content))
+end)
+
 check("a session may not queue a message to itself", function()
   records = {}
   writes = {}
@@ -374,6 +389,16 @@ check("a non-orchestrator session registers send_message and defaults to the orc
     writes[1].path:find("/agents/queue/" .. ORCHESTRATOR .. "/inbox/%d+%.json") ~= nil,
     "queue path: " .. tostring(writes[1].path)
   )
+end)
+
+check("a worker branch registers no reload tool", function()
+  local worker_tool = reload({
+    MAKI_ORCHESTRATOR_SESSION = ORCHESTRATOR,
+    ZELLIJ_PANE_ID = "99",
+    XDG_STATE_HOME = root,
+  })
+  truthy(worker_tool, "send_message in a worker")
+  eq(registered.reload, nil, "worker reload")
 end)
 
 check("without the env, the recorded orchestrator session is the default", function()

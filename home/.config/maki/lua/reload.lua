@@ -21,7 +21,26 @@ function M.io()
   return {
     read = function(path) return maki.fs.read(path) end,
     rename = function(from, to) return maki.fs.rename(from, to) end,
+    mkdir = function(path) return maki.fs.mkdir(path, { parents = true }) end,
+    write = function(path, text) return maki.fs.atomic_write(path, text) end,
   }
+end
+
+-- The one writer of the sentinel, for the `reload` tool and anything else in
+-- Lua; agents-reload writes the same file from outside maki. The stamp, not an
+-- empty file, is what lets a stale request show its age.
+function M.request(session, opts)
+  opts = opts or {}
+  if type(session) ~= "string" or session == "" or session:find("[/\\]")
+      or session:find("..", 1, true) then
+    return nil, "invalid session id"
+  end
+  local root = opts.root or M.root()
+  local io = opts.io or M.io()
+  local now = opts.now or os.time
+  local ok, err = io.mkdir(root)
+  if not ok then return nil, err end
+  return io.write(root .. "/" .. session, string.format("%d\n", now()))
 end
 
 -- `idle` already means no turn, no queued input and no background task. A

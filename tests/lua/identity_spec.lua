@@ -115,9 +115,10 @@ test("the recorded pane runs the block, the watcher, and send_message", function
     eq(calls.setup[1].session, orchestrator_id)
     eq(#calls.watch, 1)
     eq(calls.watch[1].session, orchestrator_id)
-    eq(#calls.tools, 2)
+    eq(#calls.tools, 3)
     eq(calls.tools[1], "send_message")
-    eq(calls.tools[2], "neuralwatt_status")
+    eq(calls.tools[2], "reload")
+    eq(calls.tools[3], "neuralwatt_status")
     -- The orchestrator registers none of the auto-titler.
     eq(#calls.titlers, 0)
     -- The orchestrator compacts earlier than every worker.

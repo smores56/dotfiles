@@ -22,12 +22,20 @@ end
 local ROOT = "/state/agents/reload"
 
 local function memory(files)
-    local fs = { files = files or {} }
+    local fs = { files = files or {}, dirs = {} }
     function fs.read(path) return fs.files[path] end
     function fs.rename(from, to)
         if fs.files[from] == nil then return nil, "missing " .. from end
         fs.files[to] = fs.files[from]
         fs.files[from] = nil
+        return true
+    end
+    function fs.mkdir(path)
+        fs.dirs[path] = true
+        return true
+    end
+    function fs.write(path, text)
+        fs.files[path] = text
         return true
     end
     return fs
@@ -131,6 +139,40 @@ test("a host that cannot answer is treated as busy", function()
     eq(ok, nil)
     eq(called, false)
     eq(fs.files[ROOT .. "/a"], "")
+end)
+
+test("the tool writes the same sentinel agents-reload writes", function()
+    local fs = memory()
+    local ok = reload.request("a", {
+        root = ROOT, io = fs, now = function() return 1700000000 end,
+    })
+    eq(ok, true)
+    eq(fs.dirs[ROOT], true)
+    eq(fs.files[ROOT .. "/a"], "1700000000\n")
+end)
+
+test("a request written by the tool is consumed by the next idle tick", function()
+    local fs = memory()
+    eq(reload.request("a", { root = ROOT, io = fs, now = function() return 1 end }), true)
+    local seen
+    local ok = reload.tick({
+        root = ROOT, io = fs, live = idle,
+        reload = function()
+            seen = fs.files[ROOT .. "/a.taken"]
+            return true
+        end,
+    })
+    eq(ok, true)
+    eq(seen, "1\n")
+    eq(fs.files[ROOT .. "/a"], nil)
+end)
+
+test("a path-like session id is refused before it reaches the state tree", function()
+    local fs = memory()
+    local ok, err = reload.request("../a", { root = ROOT, io = fs })
+    eq(ok, nil)
+    eq(err, "invalid session id")
+    eq(next(fs.files), nil)
 end)
 
 print(string.format("%d passed, %d failed", passed, failed))

@@ -232,6 +232,27 @@ if orchestrator_session then
     local fok2, ferr = pcall(factory.setup, {})
     if not fok2 then maki.log.warn("factory: setup: " .. tostring(ferr)) end
   end
+  -- Asking for a reload is the orchestrator's alone: /reload rebuilds every
+  -- session this process runs, so a worker must not be able to trigger it.
+  -- The request is the same sentinel agents-reload writes; reload.lua's tick
+  -- consumes it once every session is idle.
+  local relok, reload = pcall(require, "reload")
+  if not relok then
+    maki.log.warn("reload: load: " .. tostring(reload))
+  else
+    maki.api.register_tool({
+      name = "reload",
+      description = "Queue a reload of this maki process for its next idle tick. It tears down every session the process runs, so it must not run with lanes in flight.",
+      schema = { type = "object", properties = {} },
+      handler = function()
+        local ok, err = reload.request(orchestrator_session)
+        if not ok then
+          return { is_error = true, llm_output = "could not queue a reload: " .. tostring(err) }
+        end
+        return "reload queued for the next idle tick; it tears down every session in this process, so it must not run with lanes in flight"
+      end,
+    })
+  end
   -- Account status is read-only and belongs to the orchestrator alone: the
   -- same gate as the rest of this block keeps every worker from seeing it.
   maki.api.register_tool({
