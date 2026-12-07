@@ -433,9 +433,8 @@ def socket_unit(env):
 
             result, text = client.call("tab_close", {"id": 3})
             expect(result["isError"] and "refusing to close" in text, text)
-            result, closed = client.call("tab_close", {"id": 3, "force": True})
-            expect(not result["isError"] and closed["closed_tab"] == 3, closed)
-            expect(number(action_body(102), 1) == 3, action_body(102))
+            result, text = client.call("tab_close", {"id": 3, "force": True})
+            expect(result["isError"] and "no dispatch owns it" in text, text)
 
             # The doc tools: helix typing and the pane actions ride the same socket.
             replies[42] = socket_log(["3"])
@@ -695,6 +694,10 @@ def unit():
     env["AGENTS_SESSION"] = "main"
     state = tempfile.mkdtemp(prefix="agents-state.")
     env["XDG_STATE_HOME"] = state
+    workers = os.path.join(state, "agents", "workers")
+    os.makedirs(workers)
+    with open(os.path.join(workers, "w1.json"), "w", encoding="utf-8") as handle:
+        json.dump({"tab": 1, "pane": "terminal_2"}, handle)
     socktmp = tempfile.mkdtemp(prefix="agents-mcp-socket.")
     overrides, sockdir = socket_env(socktmp)
     env.update(overrides)
@@ -797,8 +800,8 @@ def unit():
         expect(result["isError"] and "Failed" in text, text)
         result, closed = client.call("pane_close", {"pane": "terminal_5", "force": True})
         expect(not result["isError"] and closed["closed"] == "terminal_5", closed)
-        # Force covers unseen attention, not ownership: a quiet foreign pane and
-        # tab close without it.
+        # Force covers unseen attention, not ownership: a quiet foreign pane
+        # closes without it, while tab close stays ownership-gated.
         result, closed = client.call("pane_close", {"pane": "terminal_3"})
         expect(not result["isError"] and closed["closed"] == "terminal_3", closed)
         result, closed = client.call("tab_close", {"id": 1})
@@ -806,8 +809,8 @@ def unit():
 
         result, text = client.call("tab_close", {"id": 0})
         expect(result["isError"] and "refusing to close" in text, text)
-        result, closed = client.call("tab_close", {"id": 0, "force": True})
-        expect(not result["isError"] and closed["closed_tab"] == 0, closed)
+        result, text = client.call("tab_close", {"id": 0, "force": True})
+        expect(result["isError"] and "no dispatch owns it" in text, text)
 
         result, text = client.call("tab_focus", {"id": 1})
         expect(result["isError"] is False, text)
@@ -866,8 +869,8 @@ def unit():
         result, text = client.call("pane_close", {"pane": "terminal_1", "force": "false"})
         expect(result["isError"] and "refusing" in text, text)
 
-        result, text = client.call("pane_close", {"pane": "plugin_1"})
-        expect(result["isError"] and "plugin pane" in text, text)
+        result, closed = client.call("pane_close", {"pane": "plugin_1", "force": True})
+        expect(not result["isError"] and closed["closed"] == "plugin_1", closed)
 
         result, text = client.call("doc_reload", {"pane": "terminal_1"})
         expect(result["isError"] and "only targets helix" in text, text)

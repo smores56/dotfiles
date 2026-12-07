@@ -314,8 +314,9 @@ def worker_panes():
 def guard_owned(session, pane=None, tab=None):
     """Refuse a pane or tab this server did not spawn and no dispatch owns.
 
-    force does not bypass this: a shared session must not let one agent close
-    the human's panes.
+    Ownership gates rename and tab close. Pane close deliberately skips this:
+    a pane the human can see is a pane the agent may close. force never
+    bypasses ownership; it covers only unseen attention.
     """
     _, panes = worker_panes()
     if pane is not None:
@@ -354,8 +355,6 @@ def guard_close(session, pane_id=None, tab=None, force=False):
     pane = None
     if pane_id is not None:
         pane, panes = require_pane(session, pane_id)
-        if pane.get("is_plugin"):
-            raise ToolError("refusing to close a plugin pane: %s" % pane_id)
         risky = risky_panes(panes, pane=pane)
     else:
         panes = zellij_list_panes(session)
@@ -522,6 +521,7 @@ def tool_tab_close(session, args):
         raise ToolError("id is required")
     tab_id = as_int(args["id"], "id")
     guard_close(session, tab=tab_id, force=as_bool(args.get("force")))
+    guard_owned(session, tab=tab_id)
     zellij_call(session, lambda: zellij_rpc.close_tab(session, tab_id))
     return {"session": session, "closed_tab": tab_id}
 
