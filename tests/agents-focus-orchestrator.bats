@@ -82,6 +82,12 @@ elif op == "new_pane":
         "pane_x": 0, "pane_y": 1, "pane_rows": 40, "pane_columns": 100,
     })
     out = pid(state["panes"][-1])
+elif op == "rename_pane":
+    want = req["pane"]
+    for pane in state["panes"]:
+        if pid(pane) == want:
+            pane["title"] = req["name"]
+    out = ""
 elif op == "go_to_tab":
     for tab in state["tabs"]:
         tab["active"] = tab["tab_id"] == req["tab"]
@@ -337,11 +343,15 @@ PY
     pane 25 3 /usr/local/bin/maki 0 0 0 21
     run_helper
     assert_success
+    run cat "$FAKE_LOG"
+    assert_line "new_pane session=testhost tab=3 name=📊 agents-status command=$fake/agents-status"
+    refute_line --partial 'rename_pane'
     : >"$FAKE_LOG"
     run_helper
     assert_success
     run cat "$FAKE_LOG"
     refute_line --partial 'new_pane'
+    refute_line --partial 'rename_pane'
     run python3 - "$FAKE_STATE" <<'PY'
 import json, sys
 state = json.load(open(sys.argv[1]))

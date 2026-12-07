@@ -345,6 +345,13 @@ def main():
                 if status is None:
                     raise FocusError("%s did not come up in the %s tab"
                                      % (STATUS_NAME, TAB))
+        if status is not None and status.get("title") != STATUS_TITLE:
+            # A pane opened before the glyph existed is adopted, not duplicated,
+            # and renamed so the stack reads the same on every machine.
+            rpc(session, {"op": "rename_pane",
+                          "pane": agents_zellij.pane_id(status),
+                          "name": STATUS_TITLE})
+            status["title"] = STATUS_TITLE
 
         # Creating the status pane moves focus, so use its fresh row.
         orchestrator = agents_zellij.find_pane(panes, orch_id) or orchestrator
