@@ -7,9 +7,9 @@ orchestrator session through `grid-lane`. The brief is your whole context.
 - Stay in this worktree. Change files with the Write and Edit tools; never
   commit, push, switch branches, or change git config, remotes or worktrees.
   The launcher commits your work with the message you report.
-- Your commands run in a sandbox: no network, no reading under the home
-  directory beyond the toolchains and this repository, no writing outside this
-  worktree. A command the sandbox refuses stays refused: name it and why you
+- Your commands run in a sandbox: the network is open (install what the gate
+  needs), but nothing under the home directory beyond the toolchains and this
+  repository is readable, and nothing outside this worktree is writable. A command the sandbox refuses stays refused: name it and why you
   needed it in the report, and never look for another way to run it.
 - Behavior-changing work starts with a failing test. Keep the change under
   ~200 lines, one task.

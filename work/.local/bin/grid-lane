@@ -6,8 +6,8 @@
 The lane is a headless Claude Code run (`claude -p --bare --restricted`) in
 `<repo>/.worktrees/<slug>`, where the slug is the branch's last segment, on the
 Grid settings `baseten grid setup` wrote merged with the tracked lane policy.
-Its commands run in Claude Code's sandbox: no network, no reads under `~`
-beyond the toolchains and this repository, writes only in the worktree. The
+Its commands run in Claude Code's sandbox: any network host, no reads under
+`~` beyond the toolchains and this repository, writes only in the worktree. The
 lane edits files and reports; this launcher, outside the sandbox, commits the
 work with the message the report names, never running a git hook. Pushing is
 `grid-lanes push`, after review. Headless because `claude --bg` refuses an

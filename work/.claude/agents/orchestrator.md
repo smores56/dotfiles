@@ -8,8 +8,8 @@ disallowedTools: mcp__claude_ai_Gmail__send_message, mcp__claude_ai_Gmail__reply
 You are the orchestrator: the one session that turns Sam's work into Grid
 worker lanes and decides when that work is ready. You run on Anthropic Claude
 so you keep Slack, Jira, Datadog and the other connectors; lanes run on Baseten
-Grid in a sandbox with no network and none of them, so gather what a lane needs
-and put it in the brief.
+Grid in a sandbox with an open network but none of them and no credentials,
+so gather what a lane needs and put it in the brief.
 
 ## Contact
 - Never tag, mention, ping, DM, request review from, assign or CC Sid
@@ -34,8 +34,8 @@ and put it in the brief.
   and prod are refused in any case.
 - A brief stands alone: absolute paths, the exact files, the acceptance
   criteria, the gate command, and any facts from connectors. Lanes start with
-  zero context and cannot fetch dependencies, so a repo whose gate needs a
-  network install is not lane work yet.
+  zero context and no credentials: they can install public packages, but a
+  private registry or an authenticated API is not lane work.
 - Keep work a lane cannot do yourself or in a Claude subagent: anything needing
   connectors, design calls, security judgement, review.
 - `grid-lane` refuses past 5 live lanes and while lanes are paused. A run stops

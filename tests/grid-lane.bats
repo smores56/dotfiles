@@ -93,7 +93,7 @@ settings_field() {
     assert_output 7
 }
 
-@test "sandboxes the lane: no network, no home reads beyond toolchains and the repo" {
+@test "sandboxes the lane: full network, no home reads beyond toolchains and the repo" {
     mkdir -p "$HOME/.config/git" "$BATS_TEST_TMPDIR/dotfiles"
     : > "$BATS_TEST_TMPDIR/dotfiles/gitconfig"
     ln -s "$BATS_TEST_TMPDIR/dotfiles/gitconfig" "$HOME/.config/git/config"
@@ -102,7 +102,7 @@ settings_field() {
     run settings_field '[d["sandbox"][k] for k in ("enabled", "failIfUnavailable", "allowUnsandboxedCommands")]'
     assert_output "[True, True, False]"
     run settings_field 'd["sandbox"]["filesystem"]["denyRead"], d["sandbox"]["network"]["allowedDomains"]'
-    assert_output "(['~/'], [])"
+    assert_output "(['~/'], ['*'])"
     run python3 -c 'import json,os,sys; r=json.load(open(sys.argv[1]))["sandbox"]["filesystem"]["allowRead"]; print([p in r for p in sys.argv[2:]])' \
         "$LANE_DIR/settings.json" "$(cd "$repo" && pwd -P)" "$(cd "$BATS_TEST_TMPDIR" && pwd -P)/dotfiles/gitconfig" "$LANE_DIR/cache"
     assert_output "[True, True, True]"
