@@ -1,6 +1,7 @@
 -- The pause marker is pure enough to test against an in-memory filesystem:
 -- existence is the authority, the write is idempotent, and resume is the only
--- remover.
+-- remover. Drain is driven through fake host calls so the bounded TurnEnd wait,
+-- the wip commit, pane ownership and process reaping run outside maki.
 package.path = (os.getenv("DOTFILES_ROOT") or ".") .. "/home/.config/maki/lua/?.lua;"
     .. package.path
 local factory = require("factory")
@@ -20,9 +21,17 @@ local function eq(got, want)
         error(string.format("expected %q, got %q", tostring(want), tostring(got)), 2)
     end
 end
+local function contains(haystack, needle)
+    if not (type(haystack) == "string" and haystack:find(needle, 1, true)) then
+        error(string.format("expected %q to contain %q", tostring(haystack), needle))
+    end
+end
 
 local ROOT = "/state/agents"
 local MARKER = ROOT .. "/paused.json"
+local PARKED = ROOT .. "/parked"
+local HOST = "host"
+local WORKTREE = "/repo/.worktrees/alpha"
 
 local function memory(files)
     local fs = { files = files or {}, dirs = {}, writes = 0, removes = 0 }
@@ -46,7 +55,97 @@ local function memory(files)
         fs.removes = fs.removes + 1
         return true
     end
+    function fs.dir(path)
+        local prefix = path .. "/"
+        local out = {}
+        for file in pairs(fs.files) do
+            if file:sub(1, #prefix) == prefix then
+                local rest = file:sub(#prefix + 1)
+                if not rest:find("/", 1, true) then out[#out + 1] = { rest, "file" } end
+            end
+        end
+        table.sort(out, function(a, b) return a[1] < b[1] end)
+        return out
+    end
     return fs
+end
+
+local function pane(number, status)
+    return { id = number, attention = { status = status } }
+end
+
+local function lane()
+    return {
+        id = "laneid",
+        name = "alpha",
+        pane = "terminal_3",
+        presence_session = HOST,
+        presence_pane = "terminal_3",
+        worktree = WORKTREE,
+        base = "basesha",
+        gate = "mise run check",
+        status = "running",
+    }
+end
+
+local function fake_ops(state)
+    state = state or {}
+    state.now = state.now or 0
+    state.polls = state.polls or 0
+    state.calls = state.calls or {}
+    state.kills = state.kills or {}
+    state.cwds = state.cwds or {}
+    state.pids = state.pids or {}
+    state.panes = state.panes or {}
+    local ops = {}
+    ops.now = function() return state.now end
+    ops.sleep = function(ms)
+        state.sleeps = (state.sleeps or 0) + 1
+        state.now = state.now + ms
+    end
+    ops.list_panes = function(host)
+        state.polls = state.polls + 1
+        state.host = host
+        return state.panes
+    end
+    ops.run = function(argv)
+        state.calls[#state.calls + 1] = argv
+        if state.run then return state.run(argv) end
+        return { stdout = "", stderr = "", exit_code = 0 }
+    end
+    ops.pids = function() return state.pids end
+    ops.cwd = function(pid) return state.cwds[pid] end
+    ops.self_pid = state.self_pid or 1000
+    ops.ancestors = function() return state.ancestors or {} end
+    ops.kill = function(pid, signal)
+        state.kills[#state.kills + 1] = { pid = pid, sig = signal }
+        if signal == "TERM" then state.cwds[pid] = nil end
+    end
+    return ops
+end
+
+local function git_run(state)
+    return function(argv)
+        if argv[1] == "git" then
+            local sub = argv[4]
+            if sub == "status" then
+                return { stdout = state.dirty or "", stderr = "", exit_code = 0 }
+            elseif sub == "rev-parse" then
+                if argv[5] == "HEAD" then
+                    return { stdout = (state.head or "headsha") .. "\n", stderr = "", exit_code = 0 }
+                end
+                return { stdout = (state.branch or "smores/alpha") .. "\n", stderr = "", exit_code = 0 }
+            end
+        end
+        return { stdout = "", stderr = "", exit_code = 0 }
+    end
+end
+
+local function called(state, needle)
+    for _, argv in ipairs(state.calls) do
+        if table.concat(argv, " "):find(needle, 1, true) then return true end
+    end
+    return false
 end
 
 test("the marker is <state>/agents/paused.json", function()
@@ -93,6 +192,121 @@ test("paused is existence-authoritative", function()
     eq(factory.paused({ root = ROOT, io = fs }), true)
     factory.resume({ root = ROOT, io = fs })
     eq(factory.paused({ root = ROOT, io = fs }), false)
+end)
+
+test("drain waits for TurnEnd but cuts a working lane at ten minutes", function()
+    eq(factory.DRAIN_TIMEOUT_MS, 10 * 60 * 1000)
+    local fs = memory()
+    local state = {
+        panes = { pane(3, "Working") },
+        dirty = "",
+        head = "headsha",
+        branch = "smores/alpha",
+    }
+    state.run = git_run(state)
+    local result = factory.drain({
+        root = ROOT,
+        io = fs,
+        ops = fake_ops(state),
+        host = HOST,
+        lanes = { lane() },
+        poll_ms = 1000,
+    })
+    eq(result.ok, true)
+    eq(state.now, factory.DRAIN_TIMEOUT_MS)
+    eq(state.polls, factory.DRAIN_TIMEOUT_MS / 1000 + 1)
+    eq(#result.parked, 1)
+    eq(result.parked[1].name, "alpha")
+    eq(fs.files[PARKED .. "/alpha.json"] ~= nil, true)
+    eq(called(state, "close-pane"), true)
+end)
+
+test("drain commits uncommitted work as wip and runs no gate", function()
+    local fs = memory()
+    local state = {
+        panes = { pane(3, "Idle") },
+        dirty = " M home/a.lua\n?? tests/b.lua\n",
+        head = "head123",
+        branch = "smores/alpha",
+    }
+    state.run = git_run(state)
+    local result = factory.drain({
+        root = ROOT,
+        io = fs,
+        ops = fake_ops(state),
+        host = HOST,
+        lanes = { lane() },
+    })
+    eq(result.ok, true)
+    eq(called(state, "add -A"), true)
+    eq(called(state, "commit -m wip(alpha): parked at EOD"), true)
+    eq(called(state, "mise run check"), false)
+    eq(called(state, "close-pane"), true)
+    local brief = fs.files[PARKED .. "/alpha.json"]
+    eq(brief ~= nil, true)
+    contains(brief, '"lane":"alpha"')
+    contains(brief, '"session":"laneid"')
+    contains(brief, '"worktree":"' .. WORKTREE .. '"')
+    contains(brief, '"branch":"smores/alpha"')
+    contains(brief, '"head":"head123"')
+    contains(brief, '"uncommitted":2')
+    contains(brief, '"touched":["home/a.lua","tests/b.lua"]')
+    contains(brief, '"next":"commit or discard the 2 uncommitted paths in the worktree')
+end)
+
+test("drain refuses to close a pane its records do not own", function()
+    local fs = memory()
+    local owned = lane()
+    owned.presence_session = "another-session"
+    local state = { panes = { pane(3, "Idle") } }
+    state.run = git_run(state)
+    local result = factory.drain({
+        root = ROOT,
+        io = fs,
+        ops = fake_ops(state),
+        host = HOST,
+        lanes = { owned },
+    })
+    eq(result.ok, false)
+    eq(#result.failed, 1)
+    eq(result.failed[1].lane, "alpha")
+    eq(called(state, "git"), false)
+    eq(called(state, "close-pane"), false)
+    eq(fs.files[PARKED .. "/alpha.json"], nil)
+end)
+
+test("a gone pane is reaped without a brief and never reaps the drain", function()
+    local fs = memory()
+    local state = {
+        panes = {},
+        self_pid = 1000,
+        ancestors = { 999, 1 },
+        pids = { 1000, 999, 20, 21 },
+        cwds = {
+            [1000] = WORKTREE,
+            [999] = WORKTREE,
+            [20] = WORKTREE .. "/sub",
+            [21] = "/somewhere/else",
+        },
+    }
+    local result = factory.drain({
+        root = ROOT,
+        io = fs,
+        ops = fake_ops(state),
+        host = HOST,
+        lanes = { lane() },
+    })
+    eq(result.ok, true)
+    eq(#result.gone, 1)
+    eq(result.gone[1], "alpha")
+    eq(#result.reaped, 1)
+    eq(result.reaped[1].count, 1)
+    eq(fs.files[PARKED .. "/alpha.json"], nil)
+    eq(called(state, "close-pane"), false)
+    eq(called(state, "git"), false)
+    eq(#state.kills, 1)
+    eq(state.kills[1].pid, 20)
+    eq(state.kills[1].sig, "TERM")
 end)
 
 test("setup registers the orchestrator tool pair", function()

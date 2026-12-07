@@ -1,11 +1,24 @@
 -- The factory pause marker: one file whose existence alone stops new lanes and
 -- the digest. The orchestrator's maki flips it; readers check it at the point
--- of use, so a /reload or a reboot cannot lose the pause.
+-- of use, so a /reload or a reboot cannot lose the pause. The same tool can
+-- drain: wait for each live lane's TurnEnd, park its work as a wip commit and
+-- a brief, then close only the pane the lane's own records confirm.
 
 local M = {}
 
 -- Existence is the authority; the contents only have to be whole JSON.
 local BODY = "{}\n"
+
+-- A bounded drain: a lane still working after ten minutes is cut, because the
+-- end of the day is not worth waiting on an unbounded turn.
+M.DRAIN_TIMEOUT_MS = 10 * 60 * 1000
+M.DRAIN_POLL_MS = 1000
+M.DRAIN_GRACE_MS = 2000
+
+-- Attention statuses that still mean a turn is running. Everything else is a
+-- safe point: idle/done, a question, or a failed turn all mean no more output
+-- is coming without the human.
+local WORKING = { Working = true, NewOutput = true }
 
 function M.root()
   local state = maki.uv.os_getenv("XDG_STATE_HOME")
@@ -17,12 +30,17 @@ function M.marker(root)
   return (root or M.root()) .. "/paused.json"
 end
 
+function M.parked_dir(root)
+  return (root or M.root()) .. "/parked"
+end
+
 function M.io()
   return {
     read = function(path) return maki.fs.read(path) end,
     write = function(path, text) return maki.fs.atomic_write(path, text) end,
-    rm = function(path) return maki.fs.rm(path, { force = true }) end,
-    mkdir = function(path) return maki.fs.mkdir(path, { parents = true }) end,
+    rm = function(path, opts) return maki.fs.rm(path, opts or { force = true }) end,
+    mkdir = function(path, opts) return maki.fs.mkdir(path, opts or { parents = true }) end,
+    dir = function(path) return maki.fs.dir(path) end,
   }
 end
 
@@ -61,13 +79,635 @@ function M.resume(opts)
   return marker, true
 end
 
-local function pause_tool(_input)
+local function trim(text)
+  return (tostring(text or ""):gsub("^%s+", ""):gsub("%s+$", ""))
+end
+
+-- list-panes spells a pane `terminal_80`; the records compare the bare number.
+function M.normalize_pane(pane)
+  return (tostring(pane or ""):gsub("^terminal_", ""))
+end
+
+function M.valid_name(name)
+  return type(name) == "string" and name:match("^[A-Za-z0-9][A-Za-z0-9._-]*$") ~= nil
+end
+
+-- A lane's own name is the only thing that may become a file under parked/.
+function M.inside(path, root)
+  if type(path) ~= "string" or type(root) ~= "string" then return false end
+  local base = root:gsub("(.)/+$", "%1")
+  return path == base or path:sub(1, #base + 1) == base .. "/"
+end
+
+function M.resting(status)
+  if status == nil then return true end
+  return WORKING[tostring(status)] ~= true
+end
+
+-- `git status --porcelain` lines: the path starts at column four, and a rename
+-- names its destination after the arrow. Quotes are git's own escaping for
+-- paths with spaces or control characters.
+function M.touched(porcelain)
+  local out = {}
+  for line in tostring(porcelain or ""):gmatch("[^\n]+") do
+    if #line > 3 then
+      local path = line:sub(4)
+      local renamed = path:match("^.+ %-> (.+)$")
+      if renamed then path = renamed end
+      path = path:gsub('^"(.*)"$', "%1")
+      if path ~= "" then out[#out + 1] = path end
+    end
+  end
+  return out
+end
+
+-- task.toml is a flat contract of strings, numbers and booleans. Only the
+-- worktree/base/gate keys matter here, but reading the whole file keeps a
+-- future field from looking like a parse failure.
+function M.parse_contract(text)
+  local out = {}
+  for line in tostring(text or ""):gmatch("[^\n]+") do
+    local key, value = line:match("^%s*([%w_]+)%s*=%s*(.-)%s*$")
+    if key and value ~= "" then
+      if value:sub(1, 1) == '"' and value:sub(-1) == '"' then
+        local inner = value:sub(2, -2)
+        inner = inner:gsub('\\"', '"'):gsub("\\\\", "\\")
+        out[key] = inner
+      elseif value == "true" then
+        out[key] = true
+      elseif value == "false" then
+        out[key] = false
+      else
+        out[key] = tonumber(value) or value
+      end
+    end
+  end
+  return out
+end
+
+-- The next step is derived so a drain stays non-interactive. Every branch ends
+-- with the one command that reopens the lane; collect would otherwise run its
+-- gate on a parked worktree.
+function M.next_step(info)
+  local id = tostring(info.id)
+  local tail = "resume with agents-session " .. id
+  if info.worktree then
+    tail = tail .. "; do not re-dispatch: the worktree is still the lane's"
+  end
+  if info.question then
+    return "answer the question in " .. tostring(info.inbox) .. ", then " .. tail
+  end
+  local touched = info.touched or {}
+  if #touched > 0 then
+    return string.format(
+      "commit or discard the %d uncommitted paths in the worktree, then %s",
+      #touched,
+      tail
+    )
+  end
+  if info.head and info.base and info.head ~= info.base then
+    return string.format("review %s..%s and land or continue, then %s", info.base, info.head, tail)
+  end
+  if info.worktree then
+    return "resume with agents-session " .. id
+      .. " and restate the goal; do not re-dispatch: the worktree is still the lane's"
+  end
+  return "resume with agents-session " .. id .. " and restate the goal"
+end
+
+local ESCAPES = {
+  ['"'] = '\\"',
+  ["\\"] = "\\\\",
+  ["\b"] = "\\b",
+  ["\f"] = "\\f",
+  ["\n"] = "\\n",
+  ["\r"] = "\\r",
+  ["\t"] = "\\t",
+}
+
+local function json_string(value)
+  return '"' .. tostring(value):gsub('[%z\1-\31\\"]', function(char)
+    return ESCAPES[char] or string.format("\\u%04x", char:byte())
+  end) .. '"'
+end
+
+local function json_value(value)
+  if value == nil then return "null" end
+  if type(value) == "boolean" then return tostring(value) end
+  if type(value) == "number" then return string.format("%d", math.floor(value)) end
+  if type(value) == "table" then
+    local parts = {}
+    for _, item in ipairs(value) do parts[#parts + 1] = json_string(item) end
+    return "[" .. table.concat(parts, ",") .. "]"
+  end
+  return json_string(value)
+end
+
+local BRIEF_KEYS = {
+  "lane", "session", "parked_at", "worktree", "branch", "head", "base",
+  "status", "uncommitted", "touched", "gate", "next",
+}
+
+function M.brief(info)
+  local parts = {}
+  for _, key in ipairs(BRIEF_KEYS) do
+    parts[#parts + 1] = json_string(key) .. ":" .. json_value(info[key])
+  end
+  return "{" .. table.concat(parts, ",") .. "}\n"
+end
+
+local function shell_quote(word)
+  return "'" .. tostring(word):gsub("'", "'\\''") .. "'"
+end
+
+local function host_run(argv, opts)
+  local words = {}
+  for index, word in ipairs(argv) do words[index] = shell_quote(word) end
+  local id, start_err = maki.fn.jobstart(table.concat(words, " "), {
+    cwd = opts and opts.cwd,
+  })
+  if not id then return nil, tostring(start_err) end
+  local result, wait_err = maki.fn.jobwait(id, (opts and opts.timeout_ms) or 30000)
+  if not result then return nil, "timed out: " .. tostring(wait_err) end
+  local stdout = result.stdout
+  if type(stdout) == "table" then stdout = table.concat(stdout, "\n") end
+  local stderr = result.stderr
+  if type(stderr) == "table" then stderr = table.concat(stderr, "\n") end
+  return {
+    stdout = stdout or "",
+    stderr = stderr or "",
+    exit_code = result.exit_code or 0,
+  }
+end
+
+local function host_sleep(ms)
+  if not ms or ms <= 0 then return end
+  local id = maki.fn.jobstart(string.format("sleep %.3f", ms / 1000))
+  if id then maki.fn.jobwait(id, ms + 5000) end
+end
+
+local function host_now()
+  local sec, usec = maki.uv.gettimeofday()
+  return sec * 1000 + math.floor((usec or 0) / 1000)
+end
+
+local function host_list_panes(host)
+  if type(host) ~= "string" or host == "" then return nil, "no zellij session" end
+  local result, err = host_run(
+    { "zellij", "--session", host, "action", "list-panes", "-j" },
+    { timeout_ms = 5000 }
+  )
+  if not result then return nil, "list-panes could not start: " .. tostring(err) end
+  if result.exit_code ~= 0 then
+    return nil, "list-panes exited " .. tostring(result.exit_code)
+  end
+  local ok, panes = pcall(maki.json.decode, result.stdout)
+  if not ok or type(panes) ~= "table" then return nil, "bad pane JSON" end
+  return panes
+end
+
+local function host_pids()
+  local entries = maki.fs.dir("/proc")
+  local out = {}
+  for _, entry in ipairs(entries or {}) do
+    local pid = tonumber(entry[1])
+    if pid then out[#out + 1] = pid end
+  end
+  return out
+end
+
+local function host_cwd(pid)
+  local result = host_run({ "readlink", "/proc/" .. tostring(pid) .. "/cwd" }, { timeout_ms = 2000 })
+  if not result or result.exit_code ~= 0 then return nil end
+  local path = trim(result.stdout)
+  if path == "" then return nil end
+  return path
+end
+
+local function host_self_pid()
+  local raw = maki.fs.read("/proc/self/stat")
+  return raw and tonumber(raw:match("^(%d+)")) or nil
+end
+
+local function host_ancestors(pid)
+  local out, seen = {}, {}
+  pid = tonumber(pid)
+  while pid and pid > 1 and not seen[pid] do
+    seen[pid] = true
+    local raw = maki.fs.read("/proc/" .. pid .. "/stat")
+    if not raw then break end
+    local rest = raw:match("%)%s+(.*)$")
+    local parent = rest and tonumber(rest:match("^%S+%s+(%d+)"))
+    if not parent or parent == pid then break end
+    out[#out + 1] = parent
+    pid = parent
+  end
+  return out
+end
+
+local function host_kill(pid, signal)
+  host_run({ "kill", "-" .. signal, tostring(pid) }, { timeout_ms = 2000 })
+end
+
+-- Every host call is overridable so the drain can run against a fake clock,
+-- fake pane table and fake process tree outside maki.
+function M.system(opts)
+  local given = (opts and opts.ops) or {}
+  return {
+    list_panes = given.list_panes or host_list_panes,
+    run = given.run or host_run,
+    now = given.now or host_now,
+    sleep = given.sleep or host_sleep,
+    pids = given.pids or host_pids,
+    cwd = given.cwd or host_cwd,
+    self_pid = given.self_pid or host_self_pid,
+    ancestors = given.ancestors or host_ancestors,
+    kill = given.kill or host_kill,
+  }
+end
+
+local function decode(io, path)
+  local raw = io.read(path)
+  if type(raw) ~= "string" then return nil end
+  local ok, value = pcall(maki.json.decode, raw)
+  if ok and type(value) == "table" then return value end
+  return nil
+end
+
+-- One lane per workers/<id>.json: the dispatch record names the pane and the
+-- run, the presence record supplies the session and cwd, and the task contract
+-- supplies the worktree/base/gate for a gated lane.
+function M.load_lanes(opts)
+  opts = opts or {}
+  local root = opts.root or M.root()
+  local io = opts.io or M.io()
+  local lanes = {}
+  local entries = io.dir(root .. "/workers") or {}
+  for _, entry in ipairs(entries) do
+    local file, kind = entry[1], entry[2]
+    if kind == "file" and file:match("%.json$") then
+      local id = file:match("^(.*)%.json$")
+      local record = decode(io, root .. "/workers/" .. file)
+      if record and id and id ~= "" and M.valid_name(record.name) then
+        local lane = {
+          id = id,
+          name = record.name,
+          pane = M.normalize_pane(record.pane),
+        }
+        local presence = decode(io, root .. "/sessions/" .. id .. ".json")
+        if presence then
+          lane.presence_session = presence.zellij_session
+          lane.presence_pane = M.normalize_pane(presence.pane)
+          lane.cwd = presence.cwd
+        end
+        if type(record.run) == "string" and type(record.task) == "string" then          local task_dir = root .. "/runs/" .. record.run .. "/tasks/" .. record.task
+          local contract = M.parse_contract(io.read(task_dir .. "/task.toml") or "")
+          lane.task_dir = task_dir
+          lane.status = trim(io.read(task_dir .. "/status") or "")
+          lane.question = io.read(task_dir .. "/inbox/orchestrator.json") ~= nil
+          if contract.worktree then
+            lane.worktree = contract.worktree
+            lane.base = contract.base
+            lane.gate = contract.gate
+          end
+        end
+        lanes[#lanes + 1] = lane
+      end
+    end
+  end
+  table.sort(lanes, function(a, b) return (a.name or a.id) < (b.name or b.id) end)
+  return lanes
+end
+
+local function live_row(panes, pane)
+  local wanted = M.normalize_pane(pane)
+  for _, row in ipairs(panes or {}) do
+    if type(row) == "table" and not row.is_plugin and not row.exited
+      and M.normalize_pane(row.id) == wanted then
+      return row
+    end
+  end
+  return nil
+end
+
+-- Pane numbers are reused across a Zellij restart, so a live row is not enough:
+-- the lane's own presence record must name the same pane and the host session.
+function M.owned(lane, row, host)
+  if not row then return false, "pane gone" end
+  if type(host) ~= "string" or host == "" then return false, "no zellij session" end
+  if lane.presence_session ~= host then
+    return false, "presence names session " .. tostring(lane.presence_session)
+  end
+  if M.normalize_pane(lane.presence_pane or "") ~= M.normalize_pane(lane.pane or "") then
+    return false, "presence names pane " .. tostring(lane.presence_pane)
+  end
+  return true
+end
+
+local function attention_status(row)
+  local attention = row and row.attention
+  return type(attention) == "table" and attention.status or nil
+end
+
+-- Wait until every lane that started Working leaves that state, bounded by one
+-- shared deadline so a single stuck turn cannot hold the drain past ten
+-- minutes. A pane that disappears counts as resting: its lane is already gone.
+function M.wait(lanes, opts)
+  opts = opts or {}
+  local ops = opts.ops_resolved or M.system(opts)
+  local timeout = opts.timeout_ms or M.DRAIN_TIMEOUT_MS
+  local poll = opts.poll_ms or M.DRAIN_POLL_MS
+  local panes = opts.panes
+  if panes == nil then
+    local err
+    panes, err = ops.list_panes(opts.host)
+    if not panes then return nil, err end
+  end
+  local now = ops.now()
+  local pending, deadlines = {}, {}
+  for _, lane in ipairs(lanes or {}) do
+    local row = live_row(panes, lane.pane)
+    if row and not M.resting(attention_status(row)) then
+      pending[lane.id] = lane
+      deadlines[lane.id] = now + timeout
+    end
+  end
+  while next(pending) ~= nil do
+    now = ops.now()
+    local earliest
+    for _, deadline in pairs(deadlines) do
+      if not earliest or deadline < earliest then earliest = deadline end
+    end
+    if not earliest or now >= earliest then break end
+    local step = math.min(poll, earliest - now)
+    ops.sleep(step)
+    local next_panes, err = ops.list_panes(opts.host)
+    if not next_panes then return nil, err end
+    panes = next_panes
+    for id in pairs(pending) do
+      local row = live_row(panes, pending[id].pane)
+      if not row or M.resting(attention_status(row)) then pending[id] = nil end
+    end
+  end
+  return panes
+end
+
+-- Terminate every process whose cwd is inside the worktree, but never the
+-- drain's own process or its ancestors. SIGTERM first, then SIGKILL for what
+-- outlives the grace period; an unreadable cwd is not a survivor.
+function M.reap(worktree, opts)
+  opts = opts or {}
+  local ops = opts.ops_resolved or M.system(opts)
+  local grace = opts.grace_ms or M.DRAIN_GRACE_MS
+  local self_pid = ops.self_pid
+  if type(self_pid) == "function" then self_pid = self_pid() end
+  self_pid = tonumber(self_pid)
+  local excluded = {}
+  if self_pid then excluded[self_pid] = true end
+  local ancestors = ops.ancestors
+  if type(ancestors) == "function" and self_pid then
+    for _, pid in ipairs(ancestors(self_pid) or {}) do
+      local number = tonumber(pid)
+      if number then excluded[number] = true end
+    end
+  elseif type(ancestors) == "table" then
+    for _, pid in ipairs(ancestors) do
+      local number = tonumber(pid)
+      if number then excluded[number] = true end
+    end
+  end
+  local targets = {}
+  for _, pid in ipairs(ops.pids() or {}) do
+    local number = tonumber(pid)
+    if number and not excluded[number] and M.inside(ops.cwd(number), worktree) then
+      targets[#targets + 1] = number
+    end
+  end
+  for _, pid in ipairs(targets) do ops.kill(pid, "TERM") end
+  if #targets > 0 then ops.sleep(grace) end
+  local survivors = {}
+  for _, pid in ipairs(targets) do
+    if M.inside(ops.cwd(pid), worktree) then survivors[#survivors + 1] = pid end
+  end
+  for _, pid in ipairs(survivors) do ops.kill(pid, "KILL") end
+  return #targets, #survivors, targets
+end
+
+-- Park one lane. The brief is written as a claim, the pane is closed only after
+-- ownership is confirmed, and the claim is renamed only after the close, so a
+-- drain killed midway leaves a collectable lane rather than a skipped one.
+function M.park_lane(lane, ctx)
+  local name = lane.name
+  if not M.valid_name(name) then
+    return { failed = true, error = "invalid lane name: " .. tostring(name) }
+  end
+  local row = live_row(ctx.panes, lane.pane)
+  if not row then
+    local reaped, survivors = 0, 0
+    if lane.worktree then
+      reaped, survivors = M.reap(lane.worktree, {
+        ops_resolved = ctx.ops,
+        grace_ms = ctx.grace_ms,
+      })
+    end
+    return { gone = true, reaped = reaped, survivors = survivors }
+  end
+  local owned, why = M.owned(lane, row, ctx.host)
+  if not owned then
+    return { failed = true, error = "unconfirmed pane: " .. tostring(why) }
+  end
+
+  local touched, head, branch = {}, lane.head, lane.branch
+  if lane.worktree then
+    local worktree = lane.worktree
+    local status, status_err = ctx.ops.run({ "git", "-C", worktree, "status", "--porcelain" })
+    if not status or status.exit_code ~= 0 then
+      return {
+        failed = true,
+        error = "git status failed: " .. tostring(status_err or (status and status.stderr) or "no result"),
+      }
+    end
+    touched = M.touched(status.stdout)
+    if #touched > 0 then
+      local added, add_err = ctx.ops.run({ "git", "-C", worktree, "add", "-A" })
+      if not added or added.exit_code ~= 0 then
+        return {
+          failed = true,
+          error = "git add failed: " .. tostring(add_err or (added and added.stderr) or "no result"),
+        }
+      end
+      local committed, commit_err = ctx.ops.run({
+        "git", "-C", worktree, "commit", "-m", "wip(" .. name .. "): parked at EOD",
+      })
+      if not committed or committed.exit_code ~= 0 then
+        return {
+          failed = true,
+          error = "git commit failed: "
+            .. tostring(commit_err or (committed and committed.stderr) or "no result"),
+        }
+      end
+    end
+    local rev, rev_err = ctx.ops.run({ "git", "-C", worktree, "rev-parse", "HEAD" })
+    if rev and rev.exit_code == 0 then head = trim(rev.stdout) end
+    local named, named_err = ctx.ops.run({
+      "git", "-C", worktree, "rev-parse", "--abbrev-ref", "HEAD",
+    })
+    if named and named.exit_code == 0 then branch = trim(named.stdout) end
+    if not head then
+      return { failed = true, error = "rev-parse HEAD failed: " .. tostring(rev_err or "no result") }
+    end
+  end
+
+  local info = {
+    lane = name,
+    session = lane.id,
+    parked_at = math.floor(ctx.ops.now() / 1000),
+    worktree = lane.worktree,
+    branch = branch,
+    head = head,
+    base = lane.base,
+    status = lane.status,
+    uncommitted = #touched,
+    touched = touched,
+    gate = lane.gate,
+    question = lane.question,
+    inbox = lane.task_dir and (lane.task_dir .. "/inbox/orchestrator.json") or nil,
+  }
+  info.next = M.next_step(info)
+  local body = M.brief(info)
+  local claim = ctx.parked_dir .. "/" .. name .. ".claim"
+  local final = ctx.parked_dir .. "/" .. name .. ".json"
+  local wrote, write_err = ctx.io.write(claim, body)
+  if not wrote then
+    return { failed = true, error = "could not write brief: " .. tostring(write_err) }
+  end
+  local closed, close_err = ctx.ops.run({
+    "zellij", "--session", ctx.host, "action", "close-pane",
+    "--pane-id", "terminal_" .. M.normalize_pane(lane.pane),
+  })
+  if not closed or closed.exit_code ~= 0 then
+    ctx.io.rm(claim, { force = true })
+    return {
+      failed = true,
+      error = "close-pane failed: " .. tostring(close_err or (closed and closed.stderr) or "no result"),
+    }
+  end
+  local finished, finish_err = ctx.io.write(final, body)
+  ctx.io.rm(claim, { force = true })
+  if not finished then
+    return { failed = true, error = "could not finish brief: " .. tostring(finish_err) }
+  end
+
+  local reaped, survivors = 0, 0
+  if lane.worktree then
+    reaped, survivors = M.reap(lane.worktree, {
+      ops_resolved = ctx.ops,
+      grace_ms = ctx.grace_ms,
+    })
+  end
+  return { parked = true, head = head, touched = touched, reaped = reaped, survivors = survivors }
+end
+
+-- Drain every lane in name order. A missing pane reaps and reports without a
+-- brief; an unconfirmed pane is never closed; a list-panes failure closes
+-- nothing at all because the board is unknown.
+function M.drain(opts)
+  opts = opts or {}
+  local root = opts.root or M.root()
+  local io = opts.io or M.io()
+  local ops = opts.ops_resolved or M.system(opts)
+  local host = opts.host
+  if host == nil then host = maki.uv.os_getenv("ZELLIJ_SESSION_NAME") end
+  local lanes = opts.lanes or M.load_lanes({ root = root, io = io })
+  local result = { ok = true, parked = {}, gone = {}, failed = {}, reaped = {}, lines = {} }
+
+  local panes, list_err = opts.panes, nil
+  if panes == nil then panes, list_err = ops.list_panes(host) end
+  if panes == nil then
+    result.ok = false
+    result.lines[#result.lines + 1] = "failed drain: list-panes failed: " .. tostring(list_err)
+    return result
+  end
+
+  local waited, wait_err = M.wait(lanes, {
+    ops_resolved = ops,
+    host = host,
+    panes = panes,
+    timeout_ms = opts.timeout_ms,
+    poll_ms = opts.poll_ms,
+  })
+  if not waited then
+    result.ok = false
+    result.lines[#result.lines + 1] = "failed drain: list-panes failed while waiting: "
+      .. tostring(wait_err)
+    return result
+  end
+  panes = waited
+
+  local parked_dir = M.parked_dir(root)
+  local made, mkdir_err = io.mkdir(parked_dir, { parents = true })
+  if not made then
+    result.ok = false
+    result.lines[#result.lines + 1] = "failed drain: could not make " .. parked_dir
+      .. ": " .. tostring(mkdir_err)
+    return result
+  end
+
+  local ctx = {
+    ops = ops,
+    io = io,
+    host = host,
+    panes = panes,
+    parked_dir = parked_dir,
+    grace_ms = opts.grace_ms,
+  }
+  for _, lane in ipairs(lanes) do
+    local outcome = M.park_lane(lane, ctx)
+    if outcome.parked then
+      result.parked[#result.parked + 1] = { name = lane.name, id = lane.id, head = outcome.head }
+      result.lines[#result.lines + 1] = string.format(
+        "parked %s (%s) %s", lane.name, lane.id, outcome.head or "no-head"
+      )
+    elseif outcome.gone then
+      result.gone[#result.gone + 1] = lane.name
+      result.lines[#result.lines + 1] = "already gone " .. lane.name
+    else
+      result.ok = false
+      result.failed[#result.failed + 1] = { lane = lane.name, error = outcome.error }
+      result.lines[#result.lines + 1] = "failed " .. tostring(lane.name) .. ": " .. tostring(outcome.error)
+    end
+    if outcome.reaped and outcome.reaped > 0 then
+      result.reaped[#result.reaped + 1] = {
+        name = lane.name, count = outcome.reaped, survivors = outcome.survivors,
+      }
+      result.lines[#result.lines + 1] = string.format(
+        "reaped %s: %d processes", lane.name, outcome.reaped
+      )
+    end
+    if outcome.survivors and outcome.survivors > 0 then
+      result.ok = false
+      result.lines[#result.lines + 1] = string.format(
+        "failed %s: %d processes survived SIGKILL", lane.name, outcome.survivors
+      )
+    end
+  end
+  if #lanes == 0 then result.lines[#result.lines + 1] = "no live lanes to drain" end
+  return result
+end
+
+local function pause_tool(input)
+  input = input or {}
   local marker, changed = M.pause()
   if not marker then
     return { is_error = true, llm_output = "could not pause: " .. tostring(changed) }
   end
-  if not changed then return "factory already paused: " .. marker end
-  return "factory paused: " .. marker
+  local prefix = changed and ("factory paused: " .. marker)
+    or ("factory already paused: " .. marker)
+  if not input.drain then return prefix end
+  local drained = M.drain()
+  local text = prefix .. "\n" .. table.concat(drained.lines, "\n")
+  if not drained.ok then return { is_error = true, llm_output = text } end
+  return text
 end
 
 local function resume_tool(_input)
@@ -82,8 +722,14 @@ end
 local TOOLS = {
   {
     name = "factory_pause",
-    description = "Pause the factory: atomically write ~/.local/state/agents/paused.json. While it exists, agents-dispatch refuses new lanes and housekeeping sends no digest. Idempotent.",
-    schema = { type = "object", properties = {}, additionalProperties = false },
+    description = "Pause the factory: atomically write ~/.local/state/agents/paused.json. While it exists, agents-dispatch refuses new lanes and housekeeping sends no digest. Idempotent. Pass drain=true to also wait for each live lane's TurnEnd (bounded at 10 minutes), commit its uncommitted work as wip(<slug>): parked at EOD without running the gate, write ~/.local/state/agents/parked/<slug>.json, close only the lane's confirmed pane, and reap processes in its worktree.",
+    schema = {
+      type = "object",
+      properties = {
+        drain = { type = "boolean", description = "park every live lane before returning" },
+      },
+      additionalProperties = false,
+    },
     handler = pause_tool,
   },
   {
