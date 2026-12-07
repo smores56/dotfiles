@@ -28,11 +28,11 @@ MAX_FRAME = 64 * 1024 * 1024
 # log_error}, and the Action variants this module sends.
 _ACTION = 9
 _UNBLOCK, _EXIT, _LOG, _LOG_ERROR = 2, 3, 5, 6
-(_DUMP_SCREEN, _NEW_FLOATING_PANE, _NEW_TILED_PANE, _NEW_STACKED_PANE, _NEW_TAB,
+(_DUMP_SCREEN, _DUMP_LAYOUT, _NEW_FLOATING_PANE, _NEW_TILED_PANE, _NEW_STACKED_PANE, _NEW_TAB,
  _GO_TO_TAB_NAME, _LIST_CLIENTS, _STACK_PANES, _LIST_PANES, _WRITE_CHARS_PANE,
  _WRITE_PANE, _GO_TO_TAB_BY_ID, _CLOSE_TAB_BY_ID, _LIST_TABS, _CLOSE_PANE,
  _RENAME_PANE, _FOCUS_PANE) = (
-    15, 33, 34, 36, 42, 48, 86, 88, 98, 99, 100, 101, 102, 104, 125, 126, 135)
+    15, 16, 33, 34, 36, 42, 48, 86, 88, 98, 99, 100, 101, 102, 104, 125, 126, 135)
 
 _DIRECTIONS = {"left": 1, "right": 2, "up": 3, "down": 4}
 # KeyWithModifier::serialize_non_kitty(): xterm encoding, no application
@@ -303,6 +303,11 @@ def dump_screen(session, pane, kind="terminal", scrollback=True):
         payload += _number(2, 1)
     payload += _blob(3, _pane(kind, pane))
     return _text(session, _blob(_DUMP_SCREEN, payload))
+
+
+def dump_layout(session):
+    """`zellij action dump-layout` text: the session layout, stack order included."""
+    return _text(session, _blob(_DUMP_LAYOUT, b""))
 
 
 def _pane(kind, pane):

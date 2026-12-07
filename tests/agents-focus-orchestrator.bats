@@ -41,6 +41,17 @@ def find_tab(tab_id):
 def tab_of(pane_id):
     return next((p["tab_id"] for p in state["panes"] if pid(p) == pane_id), None)
 
+def stack_geometry(state, tab_id, ids):
+    for pane in state["panes"]:
+        if pane.get("tab_id") != tab_id or pane.get("is_plugin"):
+            continue
+        if pid(pane) not in ids:
+            continue
+        pane["pane_x"], pane["pane_y"] = 0, 1
+        pane["pane_rows"], pane["pane_columns"] = 40, 100
+        pane["is_focused"] = pid(pane) == ids[-1]
+        pane["is_suppressed"] = pid(pane) != ids[-1]
+
 if op == "list_tabs":
     out = json.dumps(state["tabs"])
 elif op == "list_panes":
@@ -48,6 +59,14 @@ elif op == "list_panes":
 elif op == "list_clients":
     out = "CLIENT_ID  ZELLIJ_PANE_ID RUNNING_COMMAND\n" + "".join(
         "1          terminal_0     N/A\n" for _ in range(state.get("clients", 0)))
+elif op == "dump_layout":
+    # Only the stack block matters to the caller: its pane order, top first.
+    titles = {pid(pane): pane.get("title") for pane in state["panes"]}
+    stack = next(iter(state.get("stacks", {}).values()), [])
+    rows = "".join('            pane name="%s" {\n            }\n' % titles.get(name, name)
+                   for name in stack)
+    out = 'layout {\n    tab name="agents" {\n        pane stacked=true {\n' + rows + \
+          '        }\n    }\n}\n'
 elif op == "new_tab":
     tab_id = state["next_tab"]
     state["next_tab"] += 1
@@ -80,13 +99,20 @@ elif op == "new_pane":
         pane_id += 1
     state["next_pane"] = pane_id + 1
     if not (is_status and mode == "vanish"):
+        # A tiled split halves the space instead of sharing one geometry, which
+        # is what tells a fresh split apart from a stack.
+        siblings = [pane for pane in state["panes"]
+                    if pane.get("tab_id") == tab_id and not pane.get("is_plugin")]
+        columns = siblings[0]["pane_columns"] // 2 if siblings else 100
+        for pane in siblings:
+            pane["pane_columns"] = columns
         state["panes"].append({
             "id": pane_id, "is_plugin": False, "tab_id": tab_id,
             "exited": is_status and mode == "exit",
             "is_held": False, "is_focused": True,
             "is_suppressed": False, "title": req.get("name") or "🪄 orchestrator",
             "terminal_command": req["command"],
-            "pane_x": 0, "pane_y": 1, "pane_rows": 40, "pane_columns": 100,
+            "pane_x": columns, "pane_y": 1, "pane_rows": 40, "pane_columns": columns,
         })
     out = "terminal_" + str(pane_id)
 elif op == "rename_pane":
@@ -104,29 +130,18 @@ elif op == "focus_pane":
     for pane in state["panes"]:
         if pane.get("tab_id") == tab_id and not pane.get("is_plugin"):
             pane["is_focused"] = pid(pane) == req["pane"]
-            pane["is_suppressed"] = False
+            # Focusing a stacked pane expands it and collapses its siblings.
+            pane["is_suppressed"] = pid(pane) != req["pane"]
     out = ""
 elif op == "stack_panes":
     ids = req["panes"]
     tab_id = tab_of(ids[0])
-    # zellij keeps the given order as the stack list, top row first, and
-    # focuses the last id. The first row is the expanded one once the chord
-    # focuses the orchestrator again.
+    # zellij keeps the given order as the stack list and focuses the last id.
+    # Every member then reports the one geometry, and only the expanded pane is
+    # unsuppressed, so the stack is read back as a shared geometry, not as rows
+    # stacked down the screen.
     state.setdefault("stacks", {})[str(tab_id)] = ids
-    total = 40
-    count = len(ids)
-    for pane in state["panes"]:
-        if pane.get("tab_id") != tab_id or pane.get("is_plugin"):
-            continue
-        name = pid(pane)
-        if name not in ids:
-            continue
-        index = ids.index(name)
-        pane["pane_x"], pane["pane_columns"] = 0, 100
-        pane["pane_y"] = 1 + index
-        pane["pane_rows"] = total - (count - 1) if index == 0 else 1
-        pane["is_suppressed"] = False
-        pane["is_focused"] = index == count - 1
+    stack_geometry(state, tab_id, ids)
     out = ""
 else:
     print(json.dumps({"ok": False, "error": "unknown op " + str(op)}))
@@ -207,6 +222,16 @@ import json, sys
 path, tab, *ids = sys.argv[1:]
 state = json.load(open(path))
 state.setdefault("stacks", {})[tab] = ids
+for pane in state["panes"]:
+    if pane.get("tab_id") != int(tab) or pane.get("is_plugin"):
+        continue
+    name = ("plugin_" if pane.get("is_plugin") else "terminal_") + str(pane["id"])
+    if name not in ids:
+        continue
+    pane["pane_x"], pane["pane_y"] = 0, 1
+    pane["pane_rows"], pane["pane_columns"] = 40, 100
+    pane["is_focused"] = name == ids[0]
+    pane["is_suppressed"] = name != ids[0]
 json.dump(state, open(path, "w"))
 PY
 }
@@ -278,7 +303,7 @@ status = next(p for p in panes if p["title"] == "📊 agents-status")
 assert orch["is_focused"] and not orch["is_suppressed"], orch
 assert not status["is_focused"], status
 assert state["stacks"]["3"] == ["terminal_30", "terminal_31"], state["stacks"]
-assert orch["pane_y"] < status["pane_y"], (orch, status)
+assert orch["pane_x"] == status["pane_x"] and orch["pane_rows"] == status["pane_rows"], (orch, status)
 PY
     assert_success
 }
@@ -307,7 +332,8 @@ status = next(p for p in state["panes"] if p["title"] == "📊 agents-status")
 worker = next(p for p in state["panes"] if p["id"] == 25)
 assert state["stacks"]["3"] == ["terminal_30", "terminal_31", "terminal_25"], state["stacks"]
 assert orch["is_focused"] and not orch["is_suppressed"], orch
-assert orch["pane_y"] < status["pane_y"] < worker["pane_y"], (orch, status, worker)
+assert len({(p["pane_x"], p["pane_y"], p["pane_rows"], p["pane_columns"])
+            for p in (orch, status, worker)}) == 1, (orch, status, worker)
 PY
     assert_success
 }
@@ -387,6 +413,26 @@ PY
     refute_line --partial 'stack_panes'
     assert_line 'list_tabs session=testhost'
     assert_line 'list_panes session=testhost'
+    assert_line 'dump_layout session=testhost'
+}
+
+@test "a stack whose status pane is not second is repaired" {
+    seed_tab 3 agents 1
+    pane 30 3 "$HOME/.local/bin/agents-orchestrator" 1 0 0 1 39
+    seed_status 31 3 1 39
+    pane 25 3 /usr/local/bin/maki 0 0 0 1 39
+    seed_stack 3 terminal_31 terminal_30 terminal_25
+    run_helper
+    assert_success
+    run cat "$FAKE_LOG"
+    assert_line 'stack_panes session=testhost panes=terminal_30 terminal_31 terminal_25'
+    assert_line 'focus_pane session=testhost pane=terminal_30'
+    run python3 - "$FAKE_STATE" <<'PY'
+import json, sys
+state = json.load(open(sys.argv[1]))
+assert state["stacks"]["3"] == ["terminal_30", "terminal_31", "terminal_25"], state["stacks"]
+PY
+    assert_success
 }
 
 @test "a stack without a status pane is repaired" {

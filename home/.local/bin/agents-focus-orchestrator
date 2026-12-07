@@ -14,6 +14,7 @@ when a desktop chord has to create or raise the window.
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -252,27 +253,64 @@ def row_order(panes, tab_id):
     ))
 
 
-def stacked_under(pane, top):
-    """A row below `top` in the same stack: same columns, lower on screen."""
+def stacked_with(pane, top):
+    """A pane in the same stack: zellij reports every stacked pane with one geometry."""
     return (pane.get("pane_x") == top.get("pane_x")
-            and pane.get("pane_columns") == top.get("pane_columns")
-            and (pane.get("pane_y") or 0) > (top.get("pane_y") or 0))
+            and pane.get("pane_y") == top.get("pane_y")
+            and pane.get("pane_rows") == top.get("pane_rows")
+            and pane.get("pane_columns") == top.get("pane_columns"))
 
 
-def in_order(panes, tab_id, orchestrator, status):
-    """Whether the tab is exactly [orchestrator, status, ...others]."""
+def stack_names(layout):
+    """The names in the layout's one stack, top first.
+
+    The listing gives a stack's members one geometry and no order, so the order
+    the chord promises comes from `dump-layout`, which keeps the stack list.
+    """
+    names = []
+    depth = 0
+    inside = False
+    for line in layout.splitlines():
+        text = line.strip()
+        if not inside:
+            if text.startswith("pane") and "stacked=true" in text:
+                inside = depth = text.count("{") - text.count("}")
+            continue
+        depth += text.count("{") - text.count("}")
+        if depth <= 0:
+            break
+        if not text.startswith("pane"):
+            continue
+        match = re.search(r'name=(?:"([^"]*)"|(\S+))', text)
+        if match:
+            names.append(match.group(1) if match.group(1) is not None else match.group(2))
+    return names
+
+
+def in_order(panes, tab_id, orchestrator, status, layout):
+    """Whether the tab is one stack: the orchestrator, the status pane, then the rest.
+
+    A stack's members share the geometry the listing reports and only the
+    expanded one is unsuppressed, so membership and shape come from the listing
+    and the order inside the stack from the layout.
+    """
     rows = row_order(panes, tab_id)
-    if not rows or agents_zellij.pane_id(rows[0]) != agents_zellij.pane_id(orchestrator):
+    if not rows:
         return False
+    ids = [agents_zellij.pane_id(pane) for pane in rows]
     expected = [agents_zellij.pane_id(orchestrator)]
     if status is not None:
         expected.append(agents_zellij.pane_id(status))
-    if len(rows) < len(expected):
+    if not all(pane_id in ids for pane_id in expected):
         return False
-    if [agents_zellij.pane_id(pane) for pane in rows[:len(expected)]] != expected:
+    if not all(stacked_with(pane, rows[0]) for pane in rows):
         return False
-    bottom = rows[len(expected) - 1]
-    return all(stacked_under(pane, bottom) for pane in rows[len(expected):])
+    if status is None:
+        return True
+    # The orchestrator occupies the first row, so the status pane being second
+    # is what puts every other session below it.
+    names = stack_names(layout)
+    return names[1:2] in ([STATUS_TITLE], [STATUS_NAME])
 
 
 def wait_orchestrator(session):
@@ -367,8 +405,10 @@ def main():
             skip.add(agents_zellij.pane_id(status))
         others = [pane for pane in same_tab if agents_zellij.pane_id(pane) not in skip]
         settled = (orchestrator.get("is_focused")
-                   and orchestrator.get("is_suppressed") is not True
-                   and in_order(panes, tab_id, orchestrator, status))
+                   and orchestrator.get("is_suppressed") is not True)
+        if settled:
+            settled = in_order(panes, tab_id, orchestrator, status,
+                               rpc(session, {"op": "dump_layout"}))
         if settled:
             return 0
 

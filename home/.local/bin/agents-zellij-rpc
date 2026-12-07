@@ -22,6 +22,7 @@ Ops and their arguments:
     list_tabs       {}
     list_clients    {}
     dump_screen     {"pane": "<id>", "scrollback": bool}
+    dump_layout     {}
     new_pane        {"command", "args", "cwd", "direction", "floating",
                      "pinned", "stacked", "name", "no_focus", "close_on_exit",
                      "tab"}
@@ -119,6 +120,10 @@ def op_dump_screen(session, request):
             session, number, kind, agents_docs.as_bool(request.get("scrollback", True))
         ),
     )
+
+
+def op_dump_layout(session, request):
+    return _result(session, zellij_rpc.dump_layout(session))
 
 
 def op_new_pane(session, request):
@@ -279,6 +284,7 @@ OPERATIONS = {
     "list_tabs": op_list_tabs,
     "list_clients": op_list_clients,
     "dump_screen": op_dump_screen,
+    "dump_layout": op_dump_layout,
     "new_pane": op_new_pane,
     "new_tab": op_new_tab,
     "go_to_tab": op_go_to_tab,
