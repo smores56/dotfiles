@@ -64,6 +64,16 @@ json.dump({"run": run, "task": task, "tab": "agents", "name": ident, "pane": pan
 PY
 }
 
+# age <path> <seconds>: move a mapping's mtime that many seconds into the past.
+age() {
+    python3 - "$1" "$2" <<'PY'
+import os, sys, time
+path, seconds = sys.argv[1], float(sys.argv[2])
+stamp = time.time() - seconds
+os.utime(path, (stamp, stamp))
+PY
+}
+
 # task_dir <run> <task>: the directory agents-run start created.
 task_dir() { mkdir -p "$RUNS/$1/tasks/$2"; }
 
@@ -445,6 +455,100 @@ PY
     watch 'agents-run collect --task-dir'
     assert_equal "$daemon_status" 0
     refute_out 'retired parked lane'
+    run test -e "$WORKERS/w1.json"
+    assert_success
+    run test -e "$SESSIONS/w1.json"
+    assert_success
+    run python3 -c 'import json,sys; assert json.load(open(sys.argv[1]))["w1"]["id"] == "w1"' "$SID_MAP"
+    assert_success
+}
+
+@test "an ancient worker record whose pane is gone is retired" {
+    export AGENTS_RECORD_TTL_SECONDS=60
+    worker w1 run1 task1 terminal_7
+    age "$WORKERS/w1.json" 120
+    printf '[]\n' > "$PANES"
+    : > "$EVENTS"
+    watch
+    assert_equal "$daemon_status" 0
+    refute_log 'agents-run collect'
+    assert_out 'retired stale worker w1'
+    run test ! -e "$WORKERS/w1.json"
+    assert_success
+}
+
+@test "an ancient worker record whose pane is live survives" {
+    export AGENTS_RECORD_TTL_SECONDS=60
+    worker w1 run1 task1 terminal_7
+    age "$WORKERS/w1.json" 120
+    : > "$EVENTS"
+    watch
+    assert_equal "$daemon_status" 0
+    refute_out 'retired stale worker'
+    run test -e "$WORKERS/w1.json"
+    assert_success
+}
+
+@test "a recent worker record whose pane is gone survives" {
+    export AGENTS_RECORD_TTL_SECONDS=60
+    worker w1 run1 task1 terminal_7
+    age "$WORKERS/w1.json" 30
+    printf '[]\n' > "$PANES"
+    : > "$EVENTS"
+    watch
+    assert_equal "$daemon_status" 0
+    refute_out 'retired stale worker'
+    run test -e "$WORKERS/w1.json"
+    assert_success
+}
+
+@test "retiring an ancient worker clears its sid-map entry and presence" {
+    export AGENTS_RECORD_TTL_SECONDS=60
+    worker w1 run1 task1 terminal_7
+    worker w2 run2 task2 terminal_8
+    mkdir -p "$SESSIONS"
+    printf '{"id": "w1", "updated_at": 1}\n' > "$SESSIONS/w1.json"
+    printf '{"id": "w2", "updated_at": 1}\n' > "$SESSIONS/w2.json"
+    python3 - "$SID_MAP" <<'PY'
+import json, sys
+json.dump({
+    "w1": {"id": "w1", "pane": "terminal_7", "created": 1},
+    "other": {"id": "w2", "pane": "terminal_8", "created": 1},
+}, open(sys.argv[1], "w"))
+PY
+    age "$WORKERS/w1.json" 120
+    printf '[]\n' > "$PANES"
+    : > "$EVENTS"
+    watch
+    assert_equal "$daemon_status" 0
+    run test ! -e "$WORKERS/w1.json"
+    assert_success
+    run test ! -e "$SESSIONS/w1.json"
+    assert_success
+    run python3 -c 'import json,sys; m=json.load(open(sys.argv[1])); assert "w1" not in m and m["other"]["id"] == "w2"' "$SID_MAP"
+    assert_success
+    run test -e "$WORKERS/w2.json"
+    assert_success
+    run test -e "$SESSIONS/w2.json"
+    assert_success
+}
+
+@test "an unreadable pane table retires nothing" {
+    export AGENTS_RECORD_TTL_SECONDS=60
+    worker w1 run1 task1 terminal_7
+    mkdir -p "$SESSIONS"
+    printf '{"id": "w1", "updated_at": 1}\n' > "$SESSIONS/w1.json"
+    python3 - "$SID_MAP" <<'PY'
+import json, sys
+json.dump({"w1": {"id": "w1", "pane": "terminal_7", "created": 1}}, open(sys.argv[1], "w"))
+PY
+    age "$WORKERS/w1.json" 120
+    printf 'not a pane table\n' > "$PANES"
+    : > "$EVENTS"
+    watch
+    assert_equal "$daemon_status" 0
+    assert_out 'cannot read the pane table'
+    refute_out 'retired stale worker'
     run test -e "$WORKERS/w1.json"
     assert_success
     run test -e "$SESSIONS/w1.json"

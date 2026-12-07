@@ -58,6 +58,10 @@ BACKOFF_MAX_S = 30
 # retried, doubling up to the cap; a task with a verdict is never retried.
 RETRY_FIRST_S = float(os.environ.get("AGENTS_COLLECT_RETRY_S", "5"))
 RETRY_MAX_S = float(os.environ.get("AGENTS_COLLECT_RETRY_MAX_S", "60"))
+# A mapping this old whose pane the table no longer lists is residue from a lane
+# that closed before its marker could be recorded; the sweep retires it. The
+# knob lets the suites age a record instead of waiting a day.
+RECORD_TTL_S = float(os.environ.get("AGENTS_RECORD_TTL_SECONDS") or "86400")
 
 # Set by the signal handler; the loop and its sleeps read it.
 running = [True]
@@ -84,8 +88,8 @@ def safe_id(value):
     return isinstance(value, str) and bool(ID.match(value)) and value not in (".", "..")
 
 
-def workers():
-    """Every dispatch mapping that names a run there is a verdict to collect for.
+def mappings():
+    """Every dispatch mapping on disk, whether or not it named a run.
 
     Yields `(path, record)` because the close marker sits beside the mapping.
     """
@@ -94,16 +98,27 @@ def workers():
             record = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             continue
-        if not isinstance(record, dict):
-            continue
-        run, task = record.get("run"), record.get("task")
-        if run is None and task is None:
-            # A read-only investigation has no run, so nothing to collect.
-            continue
-        if not (safe_id(run) and safe_id(task)):
-            log("%s names no usable run/task; skipping it" % path.name)
-            continue
-        yield path, record
+        if isinstance(record, dict):
+            yield path, record
+
+
+def collectable(record, path):
+    """Whether this mapping names a run/task there is a verdict to collect for."""
+    run, task = record.get("run"), record.get("task")
+    if run is None and task is None:
+        # A read-only investigation has no run, so nothing to collect.
+        return False
+    if not (safe_id(run) and safe_id(task)):
+        log("%s names no usable run/task; skipping it" % path.name)
+        return False
+    return True
+
+
+def workers():
+    """Every dispatch mapping that names a run there is a verdict to collect for."""
+    for path, record in mappings():
+        if collectable(record, path):
+            yield path, record
 
 
 def collected(task_dir):
@@ -352,10 +367,13 @@ def retire(path):
         forget_sid(session_id)
     except OSError as error:
         log("cannot update %s for %s: %s" % (SID_MAP, session_id, error))
-    try:
-        (SESSIONS / (session_id + ".json")).unlink()
-    except OSError:
-        pass
+    # The orchestrator is a session too, and its presence record is not worker
+    # state; only a worker mapping of the same id would reach this guard.
+    if session_id != agents_zellij.orchestrator_id():
+        try:
+            (SESSIONS / (session_id + ".json")).unlink()
+        except OSError:
+            pass
 
 
 def report(record, task_dir, contract, verdict, reason, live=None):
@@ -416,6 +434,9 @@ def collect(path, record, done, live=None):
     command itself exited non-zero (a red gate does that). Only a run that
     could not produce a verdict is retried, with a doubling backoff.
     """
+    if not path.exists():
+        # The sweep retired the mapping after a retry was queued.
+        return False
     key = (record["run"], record["task"])
     task_dir = RUNS / record["run"] / "tasks" / record["task"]
     if parked(record):
@@ -500,14 +521,30 @@ def live_panes(session):
     return {agents_zellij.pane_id(pane) for pane in panes if agents_zellij.is_live(pane)}
 
 
+def stale(path, now):
+    """Whether the mapping is older than the record TTL; an unreadable stat is not."""
+    try:
+        return now - path.stat().st_mtime > RECORD_TTL_S
+    except OSError:
+        return False
+
+
 def sweep(session, done):
-    """Collect every worker whose pane is gone."""
+    """Collect every worker whose pane is gone, and retire ancient residue."""
     live = live_panes(session)
     if live is None:
+        log("cannot read the pane table; skipping the sweep")
         return
-    for path, record in workers():
+    now = time.time()
+    for path, record in mappings():
         pane = record.get("pane")
-        if isinstance(pane, str) and pane and pane not in live:
+        if isinstance(pane, str) and pane and pane in live:
+            continue
+        if stale(path, now):
+            log("retired stale worker %s (%s)" % (record.get("name") or path.stem, path.stem))
+            retire(path)
+            continue
+        if collectable(record, path) and isinstance(pane, str) and pane:
             collect(path, record, done, live)
 
 
