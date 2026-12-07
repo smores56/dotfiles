@@ -58,7 +58,7 @@ run = '''if [ "$(uname -s)" = Linux ] && command -v flatpak >/dev/null 2>&1; the
 fi'''
 
 [bootstrap.hooks.post-dotfiles]
-description = "refresh the font cache and wire the Thunderbird and Firefox profiles"
+description = "refresh the font cache and wire Thunderbird's profile"
 run = '''if [ "$(uname -s)" = Linux ] && [ -d "$HOME/.local/share/fonts" ] \
         && command -v fc-cache >/dev/null 2>&1; then
     fc-cache -f >/dev/null 2>&1 || true
@@ -74,8 +74,7 @@ sh "$checkout/scripts/install-desktop-theme.sh" --thunderbird
 if [ "$(uname -s)" = Linux ] && command -v systemctl >/dev/null 2>&1; then
     systemctl --user try-restart glance.service >/dev/null 2>&1 || true
 fi
-sh "$checkout/scripts/link-sdlc-skills.sh"
-sh "$checkout/scripts/link-firefox-profiles.sh"'''
+sh "$checkout/scripts/link-sdlc-skills.sh"'''
 
 # Two host hand-offs after packages: the desktop's flatpak wiring (theme mounts
 # and gsettings, in scripts/install-desktop-theme.sh) and the Waterfox speech
