@@ -308,7 +308,31 @@ def report(record, task_dir, contract, verdict, reason):
     log("%s/%s %s: %s" % (record["run"], record["task"], verdict, reason))
 
 
-def collect(path, record, done):
+def retire_parked(path, record, live):
+    """Forget a drained lane once its brief proves the drain finished.
+
+    The drain writes the brief before it closes the pane, so a brief whose pane
+    is still live belongs to a drain in progress. Only a brief that names this
+    record's session and a pane the table no longer lists is safe to forget;
+    an unknown pane table is not a gone pane.
+    """
+    if live is None:
+        return
+    pane = record.get("pane")
+    if not (isinstance(pane, str) and pane) or pane in live:
+        return
+    name = record.get("name")
+    try:
+        brief = json.loads((PARKED / (name + ".json")).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return
+    if not isinstance(brief, dict) or brief.get("session") != path.stem:
+        return
+    log("retired parked lane %s (%s)" % (name, path.stem))
+    retire(path)
+
+
+def collect(path, record, done, live=None):
     """Collect one task; a collect that fails without a verdict is retried.
 
     A green/red verdict on disk ends the task for good, even when the collect
@@ -318,6 +342,7 @@ def collect(path, record, done):
     key = (record["run"], record["task"])
     task_dir = RUNS / record["run"] / "tasks" / record["task"]
     if parked(record):
+        retire_parked(path, record, live)
         return False
     with worker_lock:
         if key in done or key in active:
@@ -400,7 +425,7 @@ def sweep(session, done):
     for path, record in workers():
         pane = record.get("pane")
         if isinstance(pane, str) and pane and pane not in live:
-            collect(path, record, done)
+            collect(path, record, done, live)
 
 
 def on_exit(line, done):

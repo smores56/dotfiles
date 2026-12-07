@@ -6,6 +6,8 @@ load helpers
 
 assert_log() { run grep -qF -- "$1" "$LOG"; assert_success; }
 refute_log() { run grep -qF -- "$1" "$LOG"; assert_failure; }
+assert_out() { run grep -qF -- "$1" "$OUT"; assert_success; }
+refute_out() { run grep -qF -- "$1" "$OUT"; assert_failure; }
 
 setup() {
     collector=$dotfiles_root/home/.local/bin/agents-collect
@@ -65,6 +67,9 @@ task_dir() { mkdir -p "$RUNS/$1/tasks/$2"; }
 
 # brief <name>: a park brief, recognized by its existence at that name.
 brief() { printf '{"lane": "%s"}\n' "$1" > "$PARKED/$1.json"; }
+
+# parked_brief <name> <session>: a drain's brief naming the lane's session id.
+parked_brief() { printf '{"lane": "%s", "session": "%s"}\n' "$1" "$2" > "$PARKED/$1.json"; }
 
 # lane <slug>: a repo whose origin/main is the base commit, with a worktree cut
 # from it on smores/<slug>, so merged detection reads real git history.
@@ -311,5 +316,98 @@ PY
     run python3 -c 'import json,sys; m=json.load(open(sys.argv[1])); assert "w1" not in m and m["other"]["id"] == "w2"' "$SID_MAP"
     assert_success
     run test -e "$WORKERS/w2.json"
+    assert_success
+}
+
+@test "a parked lane with a matching brief and a dead pane is retired once" {
+    worker w1 run1 task1 terminal_7
+    worker w2 run2 task2 terminal_8
+    task_dir run1 task1
+    task_dir run2 task2
+    mkdir -p "$WORKERS/w1" "$SESSIONS"
+    printf '{"id": "w1", "updated_at": 1}\n' > "$SESSIONS/w1.json"
+    python3 - "$SID_MAP" <<'PY'
+import json, sys
+json.dump({
+    "w1": {"id": "w1", "pane": "terminal_7", "created": 1},
+    "other": {"id": "w2", "pane": "terminal_8", "created": 1},
+}, open(sys.argv[1], "w"))
+PY
+    parked_brief w1 w1
+    printf '[]\n' > "$PANES"
+    : > "$EVENTS"
+    watch 'retired parked lane w1'
+    assert_equal "$daemon_status" 0
+    refute_log "agents-run collect --task-dir $RUNS/run1/tasks/task1"
+    run grep -c '^agents-collect: retired parked lane w1' "$OUT"
+    assert_output 1
+    run test ! -e "$WORKERS/w1.json"
+    assert_success
+    run test ! -e "$SESSIONS/w1.json"
+    assert_success
+    run python3 -c 'import json,sys; m=json.load(open(sys.argv[1])); assert "w1" not in m and m["other"]["id"] == "w2"' "$SID_MAP"
+    assert_success
+}
+
+@test "a parked lane whose pane is still live is untouched" {
+    worker w1 run1 task1 terminal_7
+    task_dir run1 task1
+    mkdir -p "$WORKERS/w1" "$SESSIONS"
+    printf '{"id": "w1", "updated_at": 1}\n' > "$SESSIONS/w1.json"
+    python3 - "$SID_MAP" <<'PY'
+import json, sys
+json.dump({"w1": {"id": "w1", "pane": "terminal_7", "created": 1}}, open(sys.argv[1], "w"))
+PY
+    parked_brief w1 w1
+    # The pane table still reports the pane, and the exit event must not
+    # override it: a drain writes the brief before it closes the pane.
+    watch
+    assert_equal "$daemon_status" 0
+    refute_out 'retired parked lane'
+    run test -e "$WORKERS/w1.json"
+    assert_success
+    run test -e "$SESSIONS/w1.json"
+    assert_success
+    run python3 -c 'import json,sys; assert json.load(open(sys.argv[1]))["w1"]["id"] == "w1"' "$SID_MAP"
+    assert_success
+}
+
+@test "a brief naming another session is untouched" {
+    worker w1 run1 task1 terminal_7
+    task_dir run1 task1
+    mkdir -p "$WORKERS/w1" "$SESSIONS"
+    printf '{"id": "w1", "updated_at": 1}\n' > "$SESSIONS/w1.json"
+    parked_brief w1 other
+    printf '[]\n' > "$PANES"
+    : > "$EVENTS"
+    watch
+    assert_equal "$daemon_status" 0
+    refute_out 'retired parked lane'
+    refute_log 'agents-run collect'
+    run test -e "$WORKERS/w1.json"
+    assert_success
+    run test -e "$SESSIONS/w1.json"
+    assert_success
+}
+
+@test "a lane with no brief is not retired" {
+    worker w1 run1 task1 terminal_7
+    task_dir run1 task1
+    mkdir -p "$WORKERS/w1" "$SESSIONS"
+    printf '{"id": "w1", "updated_at": 1}\n' > "$SESSIONS/w1.json"
+    python3 - "$SID_MAP" <<'PY'
+import json, sys
+json.dump({"w1": {"id": "w1", "pane": "terminal_7", "created": 1}}, open(sys.argv[1], "w"))
+PY
+    printf '[]\n' > "$PANES"
+    : > "$EVENTS"
+    watch 'agents-run collect --task-dir'
+    assert_equal "$daemon_status" 0
+    refute_out 'retired parked lane'
+    run test -e "$WORKERS/w1.json"
+    assert_success
+    run test -e "$SESSIONS/w1.json"
+    assert_success
+    run python3 -c 'import json,sys; assert json.load(open(sys.argv[1]))["w1"]["id"] == "w1"' "$SID_MAP"
     assert_success
 }
