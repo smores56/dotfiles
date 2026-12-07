@@ -143,17 +143,16 @@ assert rule["default_floating"] is True
 assert rule["default_position"] == {"x": 0, "y": 0, "anchor": "center"}, rule
 
 # AeroSpace runs only the first matching callback, so the float rule has to
-# precede the one that sends every Chrome window to primary.
+# precede the one that sends every browser window to primary.
 rules = tomllib.load(open(sys.argv[2], "rb"))["on-window-detected"]
-chrome = [r for r in rules if r["if"].get("app-id") == "com.google.Chrome"]
-popup = chrome[0]
+browser = [r for r in rules if r["if"].get("app-id") == "org.mozilla.firefoxdeveloperedition"]
+popup = browser[0]
 assert popup["run"] == "layout floating", popup
 title = re.compile(popup["if"]["window-title-regex-substring"])
-assert title.search("Bitwarden - Sam")
-assert title.search("Bitwarden")
-assert not title.search("Bitwarden Web vault - Google Chrome - Sam")
-assert not title.search("Sign in to GitHub · GitHub - Google Chrome - Sam")
-assert chrome[1]["run"] == "move-node-to-workspace primary"
+assert title.search("Extension: (Bitwarden Password Manager) - Bitwarden")
+assert not title.search("Bitwarden Web vault")
+assert not title.search("Sign in to GitHub · GitHub")
+assert browser[1]["run"] == "move-node-to-workspace primary"
 PY
     assert_success
 }

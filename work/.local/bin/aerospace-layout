@@ -1,5 +1,5 @@
 #!/bin/sh
-# Rebuild the standing layout: Zellij | Chrome on primary, Mail over Calendar |
+# Rebuild the standing layout: Zellij | Firefox Developer Edition on primary, Mail over Calendar |
 # Slack on secondary. An app with no window is launched first. Only each app's
 # first tiled window is placed; the rest
 # stay, and floating ones such as the Bitwarden pop-out are skipped because
@@ -9,7 +9,7 @@ set -eu
 aerospace=${AEROSPACE_BIN:-aerospace}
 open_bin=${OPEN_BIN:-/usr/bin/open}
 wait_seconds=${AEROSPACE_LAYOUT_WAIT:-15}
-apps="dev.zellij.Zellij com.google.Chrome com.apple.mail com.apple.iCal com.tinyspeck.slackmacgap"
+apps="dev.zellij.Zellij org.mozilla.firefoxdeveloperedition com.apple.mail com.apple.iCal com.tinyspeck.slackmacgap"
 
 first_window() {
     "$aerospace" list-windows --monitor all --app-bundle-id "$1" --format '%{window-id} %{window-layout}' |
@@ -72,7 +72,7 @@ arrange() {
     done
 }
 
-arrange primary dev.zellij.Zellij com.google.Chrome
+arrange primary dev.zellij.Zellij org.mozilla.firefoxdeveloperedition
 "$aerospace" balance-sizes --workspace primary
 
 arrange secondary com.apple.mail com.apple.iCal com.tinyspeck.slackmacgap

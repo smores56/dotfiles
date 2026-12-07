@@ -78,7 +78,7 @@ setup() {
 }
 
 @test "both platforms bind the same action letters" {
-    for pair in T:t I:i A:a B:b O:o E:e D:d W:w V:v F:f Comma:comma; do
+    for pair in T:t I:i A:a B:b C:c O:o E:e D:d W:w V:v F:f Comma:comma; do
         nkey=${pair%%:*}
         akey=${pair##*:}
         run -1 grep -qF "\"Mod+$nkey\"" "$umbriel" || break
@@ -165,5 +165,12 @@ setup() {
     run grep -qxF "$bind" "$aero"
     assert_success
     run grep -qF '`cmd-ctrl-s` opens Slack on the self-DM' "$dotfiles_root/desktop/KEYBINDS.md"
+    assert_success
+}
+
+@test "Calendar is Mod+C on Umbriel; column-center moved to the Mod+Ctrl layer" {
+    run grep -qxF '"Mod+C" = "spawn flatpak run org.mozilla.thunderbird_esr -calendar"' "$umbriel"
+    assert_success
+    run grep -qxF '"Mod+Ctrl+C" = "column-center"' "$umbriel"
     assert_success
 }

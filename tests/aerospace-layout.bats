@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# aerospace-layout rebuilds the standing layout: Zellij | Chrome on primary and
+# aerospace-layout rebuilds the standing layout: Zellij | Firefox Developer Edition on primary and
 # Mail over Calendar | Slack on secondary, from the first window of each app.
 load helpers
 
@@ -24,10 +24,10 @@ if [ "$1" = list-windows ]; then
     case " ${FAKE_CLOSED:-} " in
         *" $bundle "*) [ -e "$BATS_TEST_TMPDIR/launched-$bundle" ] || exit 0 ;;
     esac
-    # Chrome lists its floating Bitwarden pop-out first; move rejects it.
+    # Firefox lists its floating Bitwarden pop-out first; move rejects it.
     case $bundle in
         dev.zellij.Zellij) printf '11 h_tiles\n12 h_tiles\n' ;;
-        com.google.Chrome) printf '29 floating\n21 h_tiles\n' ;;
+        org.mozilla.firefoxdeveloperedition) printf '29 floating\n21 h_tiles\n' ;;
         com.apple.mail) printf '31 h_tiles\n' ;;
         com.apple.iCal) printf '41 v_tiles\n' ;;
         com.tinyspeck.slackmacgap) printf '51 h_tiles\n' ;;
@@ -57,13 +57,13 @@ SH
 }
 
 @test "an app with no window is launched before the layout" {
-    export FAKE_CLOSED="com.google.Chrome com.apple.iCal dev.zellij.Zellij"
+    export FAKE_CLOSED="org.mozilla.firefoxdeveloperedition com.apple.iCal dev.zellij.Zellij"
     run "$helper"
     assert_success
     # Zellij launches in the background, so only the set is fixed.
     run sh -c "grep -E '^(open|zellij-terminal) ' '$CALLS' | sort"
     assert_output 'open -b com.apple.iCal
-open -b com.google.Chrome
+open -b org.mozilla.firefoxdeveloperedition
 zellij-terminal main'
     # The launched windows are placed like any other.
     run grep -qx 'move-node-to-workspace --window-id 21 primary' "$CALLS"
@@ -79,7 +79,7 @@ zellij-terminal main'
     assert_failure
 }
 
-@test "primary holds Zellij left of Chrome, split evenly" {
+@test "primary holds Zellij left of Firefox Developer Edition, split evenly" {
     run "$helper"
     assert_success
     run grep -E 'primary|--window-id (11|21) ' "$CALLS"

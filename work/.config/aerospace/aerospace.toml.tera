@@ -11,15 +11,16 @@ persistent-workspaces = ["primary", "secondary"]
 primary = ["^dell u3425we", "^27e6qca", "^built-in"]
 secondary = ["^built-in", "^27e6qca"]
 
-# Chrome titles the Bitwarden pop-out "Bitwarden - <profile>"; page windows end
-# in "- Google Chrome - <profile>". Only the first matching callback runs.
+# Firefox titles the Bitwarden pop-out "Extension: (Bitwarden Password
+# Manager) - ..."; page windows carry the bare page title. Only the first
+# matching callback runs.
 [[on-window-detected]]
-if.app-id = "com.google.Chrome"
-if.window-title-regex-substring = "^Bitwarden( - [^-]+)?$"
+if.app-id = "org.mozilla.firefoxdeveloperedition"
+if.window-title-regex-substring = "^Extension: [(]Bitwarden Password Manager[)]"
 run = "layout floating"
 
 [[on-window-detected]]
-if.app-id = "com.google.Chrome"
+if.app-id = "org.mozilla.firefoxdeveloperedition"
 run = "move-node-to-workspace primary"
 
 [[on-window-detected]]
@@ -49,7 +50,8 @@ cmd-ctrl-t = 'exec-and-forget "$HOME/.local/bin/zellij-terminal" main'
 cmd-ctrl-i = 'exec-and-forget "$HOME/.local/bin/zellij-inbox"'
 # Same helper as Umbriel's Mod+A and the in-session Ctrl Alt a.
 cmd-ctrl-a = 'exec-and-forget "$HOME/.local/bin/agents-focus-orchestrator"'
-cmd-ctrl-b = "exec-and-forget /usr/bin/open -b com.google.Chrome"
+cmd-ctrl-b = "exec-and-forget /usr/bin/open -b org.mozilla.firefoxdeveloperedition"
+cmd-ctrl-c = "exec-and-forget /usr/bin/open -b com.apple.iCal"
 cmd-ctrl-e = "exec-and-forget /usr/bin/open -b com.apple.mail"
 cmd-ctrl-o = "exec-and-forget /usr/bin/open -b com.apple.finder"
 # Lands on the self-DM, so a stray Enter in Slack reaches no one.

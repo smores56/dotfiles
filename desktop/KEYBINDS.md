@@ -69,6 +69,7 @@ one.
 | inbox | `Mod+I` | `cmd-ctrl-i` |
 | orchestrator | `Mod+A` | `cmd-ctrl-a` |
 | browser | `Mod+B` | `cmd-ctrl-b` |
+| calendar | `Mod+C` | `cmd-ctrl-c` |
 | files | `Mod+O` | `cmd-ctrl-o` |
 | email | `Mod+E` | `cmd-ctrl-e` |
 | launcher | `Mod+Space` | `Cmd+Space` (native) |
@@ -77,7 +78,9 @@ one.
 | session menu | `Mod+Escape` | — |
 
 `Mod+B` opens Waterfox from Flatpak; the image's fallback session opens the
-browser it installs.
+browser it installs. `cmd-ctrl-b` opens Firefox Developer Edition. `Mod+C`
+runs Thunderbird with `-calendar`, which opens or switches to its Calendar tab;
+`cmd-ctrl-c` opens Calendar.app.
 
 ## Terminal window
 
@@ -101,7 +104,7 @@ focused session.
 `cmd-ctrl-s` opens Slack on the self-DM, so a stray Enter reaches no one.
 
 `cmd-ctrl-l` runs `aerospace-layout`, which launches whichever of those apps has
-no window, then rebuilds the standing layout from each app's first window: Zellij left of Chrome on `primary`, and Mail over
+no window, then rebuilds the standing layout from each app's first window: Zellij left of Firefox Developer Edition on `primary`, and Mail over
 Calendar left of Slack on `secondary`. Other windows stay, to the right.
 
 ## Linux-only
@@ -111,8 +114,7 @@ Calendar left of Slack on `secondary`. Other windows stay, to the right.
 `Escape` keyboard inhibit.
 
 `Mod+Ctrl`: `R` previous width preset, `F` expand column, `V` floating/tiling
-focus. Bare `Mod+R` is the next width preset, `Mod+M` maximize-to-edges, `Mod+C`
-center column, `Mod+BracketLeft/Right` consume/expel. `Ctrl+Alt+Delete` quits
+focus, `C` center column. Bare `Mod+R` is the next width preset, `Mod+M` maximize-to-edges, `Mod+BracketLeft/Right` consume/expel. `Ctrl+Alt+Delete` quits
 the session. Screenshots have no compositor bind: Umbriel exposes no screenshot
 action, so Noctalia's portal-backed commands or `grim` are the way.
 
