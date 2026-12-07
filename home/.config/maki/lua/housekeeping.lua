@@ -1,7 +1,7 @@
 -- The orchestrator's headroom, summarised from records that already exist:
 -- the worker watch's live pane map, the dispatcher's worker records, and the
 -- `reported` sidecar sessions.lua writes. The digest names free lanes, panes
--- that reported and stayed open, and the approved queue. It never closes a
+-- that reported and stayed open, and the feature queue. It never closes a
 -- pane or dispatches: a change is only an observation.
 --
 -- The ledger scan shells out, so it runs as a job with a timeout and the
@@ -12,11 +12,11 @@
 -- lanes, resting lanes, queue count, and rendered lines, written atomically and
 -- best-effort. A failed write never breaks the digest.
 --
--- Only init.lua's orchestrator branch loads this module. Delivery is gated by
--- the interval and a persisted per-digest count: one digest speaks at most
--- three times before it must change, so a steady board goes quiet. After ten
--- quiet intervals the budget re-arms, so a board that never changes still
--- reports periodically instead of going silent forever.
+-- Only init.lua's orchestrator branch loads this module. Delivery is a
+-- dead-man's switch: a notice speaks only when no lane has been Working for
+-- fifteen minutes while queued work awaits a worker, at most every thirty
+-- minutes. An empty queue parks once per transition. The board itself is published for
+-- the status pane on every tick; only the spoken notice narrows.
 
 local M = {}
 
@@ -24,8 +24,8 @@ local worker_watch = require("worker_watch")
 
 local DEFAULT_INTERVAL = 60
 local DEFAULT_CAP = 5
-local MAX_DELIVERIES = 3
-local REARM_INTERVALS = 10
+local STALL_SECONDS = 15 * 60
+local NOTICE_SECONDS = 30 * 60
 local JOB_TIMEOUT_MS = 5000
 local REST = { idle = true, done = true }
 
@@ -181,7 +181,7 @@ function M.queue(output)
   return count
 end
 
--- The digest's rows, one string each. M.render joins them; the status
+-- The board's rows, one string each. M.board joins them for tests; the status
 -- document wants the same strings as an array, so both read this.
 local function render_lines(opts)
   opts = opts or {}
@@ -227,10 +227,6 @@ local function render_lines(opts)
   return lines
 end
 
-function M.render(opts)
-  return table.concat(render_lines(opts), "\n")
-end
-
 -- A lane is live and working when it is Working or NeedsYou: NeedsYou is a
 -- question, which still holds a slot. Idle and done leave headroom to fill.
 local function working(workers)
@@ -268,18 +264,63 @@ local function board(opts)
   }
 end
 
--- A board whose every lane is live and working says nothing: headroom and queue
--- depth cannot change what the orchestrator does, so the digest would only be
--- noise. An idle or done lane leaves headroom the orchestrator can fill, and a
--- finished lane breaks the silence immediately, because the next step is a
--- decision. NeedsYou is still a live lane, so it works toward the cap.
-local function digest_of(b)
-  if b.working >= b.lanes.cap and #b.finished == 0 then return nil end
-  return table.concat(b.lines, "\n")
+-- The full lane board, never the spoken notice: the status pane keeps reading
+-- this even while the digest is silent.
+function M.board(opts)
+  return table.concat(board(opts).lines, "\n")
 end
 
-function M.digest(opts)
-  return digest_of(board(opts))
+-- The dead-man's switch. `state` is the persisted observation clock; the
+-- return value is the one notice this tick may speak (or nil) and the state to
+-- save. A Working lane refreshes the clock; fifteen quiet minutes with queued
+-- work is a stall, and any notice spaces the next stall by thirty minutes. A
+-- zero queue parks once per transition, so silence after that means parked,
+-- not stalled. An unknown queue (a failed scan) speaks neither notice.
+function M.observe(state, opts)
+  state = state or {}
+  opts = opts or {}
+  local now = tonumber(opts.now) or os.time()
+  local last_working_at = tonumber(state.last_working_at)
+  local last_notice_at = tonumber(state.last_notice_at)
+  local was_parked = state.parked == true
+  local active = tonumber(opts.working)
+  if active == nil then active = working(opts.workers) end
+  active = active > 0
+  if active then last_working_at = now end
+  local next_state = {
+    last_working_at = last_working_at,
+    last_notice_at = last_notice_at,
+    parked = was_parked,
+  }
+  local queue = tonumber(opts.queue)
+  if opts.queue_ok and queue == 0 then
+    next_state.parked = true
+    if not was_parked then
+      next_state.last_notice_at = now
+      return "parked: nothing queued", next_state
+    end
+  elseif opts.queue_ok and queue and queue > 0 then
+    next_state.parked = false
+    -- Work that just left the park starts a fresh idle clock; the old work was
+    -- never waiting, so it must not count against the new queue's fifteen.
+    if was_parked and not active then
+      last_working_at = now
+      next_state.last_working_at = now
+    end
+    if not active and last_working_at == nil then
+      next_state.last_working_at = now
+    elseif not active and now - last_working_at >= STALL_SECONDS
+      and (last_notice_at == nil or now - last_notice_at >= NOTICE_SECONDS) then
+      next_state.last_notice_at = now
+      return string.format(
+        "stalled: no lane has been Working for %d minutes while %d queued feature%s wait",
+        math.floor(STALL_SECONDS / 60),
+        queue,
+        queue == 1 and "" or "s"
+      ), next_state
+    end
+  end
+  return nil, next_state
 end
 
 -- list-panes spells a pane `80`; a watch row may carry `terminal_80`, and the
@@ -346,63 +387,26 @@ local function write_status(opts, doc)
   return true
 end
 
--- The tick: compute once, publish the status document, and return the digest
--- (nil when the board is silent). The write never gates the digest.
+-- The tick: compute once, publish the status document, and return the notice
+-- this tick may speak (nil when silent), the document, and the next clock. The
+-- write never gates the notice.
 function M.publish(opts)
   opts = opts or {}
   local b = board(opts)
   local doc = status_doc(opts, b)
   if opts.root then write_status(opts, doc) end
-  return digest_of(b), doc
+  local notice, state = M.observe(opts.state, {
+    workers = opts.workers,
+    working = b.working,
+    queue = b.queue,
+    queue_ok = b.queue_ok,
+    now = opts.now,
+  })
+  return notice, doc, state
 end
 
-local function deliveries(delivery)
-  return tonumber(delivery and delivery.count) or 0
-end
-
--- The count belongs to the digest it was written for. Any other digest has
--- no deliveries yet, which is what makes a change reset the cap.
-function M.allowed(delivery, digest, max)
-  max = tonumber(max) or MAX_DELIVERIES
-  if delivery and delivery.digest == digest and deliveries(delivery) >= max then
-    return false
-  end
-  return true
-end
-
--- `fresh` starts the count over for a re-armed window instead of extending the
--- exhausted one.
-function M.record(delivery, digest, fresh)
-  local count = 1
-  if not fresh and delivery and delivery.digest == digest then
-    count = deliveries(delivery) + 1
-  end
-  return { digest = digest, count = count }
-end
-
--- A digest that has been quiet for ten intervals gets a fresh delivery budget.
-local function rearmed(last_at, now, interval)
-  local since = tonumber(last_at)
-  if not since then return false end
-  local wait = tonumber(interval) or DEFAULT_INTERVAL
-  return (tonumber(now) or 0) - since >= wait * REARM_INTERVALS
-end
-
--- A digest may speak again after the interval until its count runs out. The
--- first run has no prior delivery, so it speaks without waiting. The second
--- return value says the window re-armed, so the caller resets the budget.
-function M.due(delivery, digest, last_at, now, interval, max)
-  if type(digest) ~= "string" or digest == "" then return false end
-  local wait = tonumber(interval) or DEFAULT_INTERVAL
-  local since = tonumber(last_at)
-  local fresh = rearmed(since, now, wait)
-  if not fresh and not M.allowed(delivery, digest, max) then return false end
-  if not since then return true, false end
-  return (tonumber(now) or 0) - since >= wait, fresh
-end
-
-function M.display(digest)
-  return "housekeeping: " .. tostring(digest or ""):match("^[^\n]*")
+function M.display(notice)
+  return "housekeeping: " .. tostring(notice or ""):match("^[^\n]*")
 end
 
 local function read_json(path)
@@ -507,24 +511,21 @@ local function snapshot(root, session, env)
   return { workers = workers, reported = read_reported(root, workers) }
 end
 
--- The delivery count and last delivery time survive /reload and restarts. The
--- time is what lets an exhausted digest re-arm after a reload instead of
--- staying silent forever. A corrupt or partial file seeds an empty count,
--- which only costs the current digest its first three.
-local function load_delivery(root)
+-- The observation clock and the last-spoken time survive /reload and restarts:
+-- a reload must not reset the fifteen-minute stall clock or the thirty-minute
+-- notice spacing. A corrupt or partial file starts an empty clock.
+local function load_state(root)
   local decoded = read_json(root .. "/housekeeping.json")
-  if type(decoded) ~= "table" then
-    return { digest = nil, count = 0, last_at = nil }
-  end
+  if type(decoded) ~= "table" then return { parked = false } end
   return {
-    digest = type(decoded.digest) == "string" and decoded.digest or nil,
-    count = tonumber(decoded.count) or 0,
-    last_at = tonumber(decoded.last_at) or nil,
+    last_working_at = tonumber(decoded.last_working_at) or nil,
+    last_notice_at = tonumber(decoded.last_notice_at) or nil,
+    parked = decoded.parked == true,
   }
 end
 
-local function save_delivery(root, delivery)
-  local ok, body = pcall(maki.json.encode, delivery)
+local function save_state(root, state)
+  local ok, body = pcall(maki.json.encode, state)
   if not ok or type(body) ~= "string" then
     maki.log.warn("housekeeping: state: could not encode")
     return
@@ -607,7 +608,7 @@ function M.setup(opts)
   cap = math.floor(cap)
 
   local polling = false
-  local delivery = load_delivery(root)
+  local clock = load_state(root)
 
   local function poll()
     if polling then return end
@@ -625,7 +626,8 @@ function M.setup(opts)
       -- The ledger job can outlive the tick that started it. A pause that
       -- lands while it runs must still keep the digest silent.
       if M.paused(root) then return end
-      local digest = M.publish({
+      local now = os.time()
+      local notice, _, next_clock = M.publish({
         workers = snap.workers,
         reported = snap.reported,
         cap = cap,
@@ -633,34 +635,33 @@ function M.setup(opts)
         queue_ok = output ~= nil,
         root = root,
         session = host,
-        now = os.time(),
+        now = now,
+        state = clock,
       })
-      if not digest then return end
-      -- A change resets the count even if the interval still suppresses the
-      -- delivery, so a reload cannot resurrect the old digest's silence.
-      if delivery.digest ~= digest then
-        -- The count belongs to the old digest, but the last delivery still
-        -- gates the new one's first interval; a reload must keep both.
-        delivery = { digest = digest, count = 0, last_at = delivery.last_at }
-        save_delivery(root, delivery)
-      end
-      local now = os.time()
-      local due, fresh = M.due(delivery, digest, delivery.last_at, now, interval, MAX_DELIVERIES)
-      if not due then
+      if not notice then
+        clock = next_clock
+        save_state(root, clock)
         return
       end
-      local sent, nerr = maki.session.notify("[housekeeping]\n" .. digest, {
+      local sent, nerr = maki.session.notify("[housekeeping]\n" .. notice, {
         session = session,
         wake = true,
-        display = M.display(digest),
+        display = M.display(notice),
       })
       if not sent then
         maki.log.warn("housekeeping: notify: " .. tostring(nerr))
+        -- Keep the old stamp and park flag so a failed notice is retried; the
+        -- working clock still advances with this tick's observation.
+        clock = {
+          last_working_at = next_clock.last_working_at,
+          last_notice_at = clock.last_notice_at,
+          parked = clock.parked,
+        }
+        save_state(root, clock)
         return
       end
-      delivery = M.record(delivery, digest, fresh)
-      delivery.last_at = now
-      save_delivery(root, delivery)
+      clock = next_clock
+      save_state(root, clock)
     end)
   end
 

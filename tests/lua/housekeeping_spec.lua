@@ -1,6 +1,7 @@
 -- The housekeeping digest is pure: live dispatch records become lane counts,
 -- a report newer than the idle transition becomes a pane to close, and the
--- state tree scan becomes the queue depth. Delivery gating is pure too.
+-- state tree scan becomes the queue depth. The stall notice and its persisted
+-- clock are pure too.
 package.path = (os.getenv("DOTFILES_ROOT") or ".") .. "/home/.config/maki/lua/?.lua;"
     .. package.path
 local house = require("housekeeping")
@@ -52,7 +53,7 @@ test("lanes count live dispatch-recorded workers only", function()
     eq(lanes.cap, 5)
     eq(table.concat(lanes.names, ","), "alpha,beta,gamma")
 
-    local digest = house.digest({
+    local digest = house.board({
         workers = live,
         reported = {},
         cap = 5,
@@ -90,7 +91,7 @@ test("a pane outside the orchestrator tab is never a lane", function()
     eq(live[1].slug, "alpha")
     eq(live[1].pane, "80")
 
-    local digest = house.digest({
+    local digest = house.board({
         workers = live, reported = {}, cap = 5, queue_output = "",
     })
     contains(digest, "1/5 lanes: alpha")
@@ -163,7 +164,7 @@ test("a lane in the orchestrator tab is counted from the presence-derived tab", 
     }, "D8", scoped)
     eq(#live, 1, "the in-tab lane is counted")
     eq(live[1].pane, "330")
-    contains(house.digest({
+    contains(house.board({
         workers = live, reported = {}, cap = 5, queue_output = "",
     }), "1/5 lanes: lane")
 end)
@@ -212,7 +213,7 @@ test("a dispatched lane counts before the watch adopts its pane", function()
     eq(live[1].active_at, 0)
     eq(live[1].pane, "terminal_281")
 
-    local digest = house.digest({
+    local digest = house.board({
         workers = live,
         reported = { fresh = 999 },
         cap = 5,
@@ -246,21 +247,21 @@ test("a parked dispatch record with no watch row never counts", function()
     eq(#house.finished(live, {}), 0, "a parked lane is neither live nor finished")
     eq(#house.live({}, dispatched, "D8", nil), 0, "an unread listing seeds no record")
 
-    local digest = house.digest({ workers = live, reported = {}, cap = 5, registry_output = "" })
+    local digest = house.board({ workers = live, reported = {}, cap = 5, registry_output = "" })
     contains(digest, "1/5 lanes: fresh")
     contains(digest, "free 4 of 5 lanes: dispatch ready work in parallel")
     eq(digest:find("parked-", 1, true), nil, "no phantom name")
 end)
 
--- Silence is only correct when every lane is live and working: idle or done
--- lanes leave dispatchable headroom, so the digest must still speak.
-test("a board of idle lanes at the cap still digests", function()
+-- The status board always carries the lanes, whatever the digest decides to
+-- say. Only the spoken notice narrows to a stall or park.
+test("a board of idle lanes at the cap still renders", function()
     local full = {
         worker("a", "alpha", "Idle", 100),
         worker("b", "beta", "Idle", 100),
         worker("c", "gamma", "Idle", 100),
     }
-    local digest = house.digest({
+    local digest = house.board({
         workers = full,
         reported = {},
         cap = 3,
@@ -271,27 +272,13 @@ test("a board of idle lanes at the cap still digests", function()
     eq(digest:find("free ", 1, true), nil, "no free-lane line at the cap")
 end)
 
-test("a board of working lanes at the cap stays silent", function()
-    local full = {
-        worker("a", "alpha", "Working", 0),
-        worker("b", "beta", "Working", 0),
-        worker("c", "gamma", "NeedsYou", 0),
-    }
-    eq(house.digest({
-        workers = full,
-        reported = {},
-        cap = 3,
-        queue_output = "",
-    }), nil, "a fully working board speaks")
-end)
-
 test("cap working lanes plus one finished lane digests", function()
     local full = {
         worker("a", "alpha", "Working", 0),
         worker("b", "beta", "Working", 0),
         worker("c", "gamma", "Idle", 100),
     }
-    local digest = house.digest({
+    local digest = house.board({
         workers = full,
         reported = { c = 200 },
         cap = 3,
@@ -331,7 +318,7 @@ test("the state scan counts proposed features only", function()
 end)
 
 test("a failed ledger scan renders unavailable instead of guessing", function()
-    local digest = house.digest({
+    local digest = house.board({
         workers = {},
         reported = {},
         cap = 5,
@@ -343,7 +330,7 @@ test("a failed ledger scan renders unavailable instead of guessing", function()
     contains(digest, "ledger: unavailable")
     eq(digest:find("queue:", 1, true), nil, "no guessed queue line")
 
-    local ok = house.digest({
+    local ok = house.board({
         workers = {},
         reported = {},
         cap = 5,
@@ -424,73 +411,77 @@ test("a pause between the tick and the ledger callback suppresses the digest", f
     eq(notifies[1].wake, true)
 end)
 
--- A delivery is one successful notify. These helpers model the setup loop:
--- due applies the interval and the cap, then record advances the count.
-local function speak(delivery, digest, last_at, now)
-    local due, fresh = house.due(delivery, digest, last_at, now, 300, 3)
-    if not due then
-        return delivery, false
-    end
-    return house.record(delivery, digest, fresh), true
+-- The notice is a dead-man's switch: it speaks when no lane has been Working
+-- for fifteen minutes while queued work awaits a worker, at most every thirty
+-- minutes. An empty queue parks once per transition. Times are seconds.
+local STALL = 15 * 60
+local SPACING = 30 * 60
+
+local function idle(now)
+    return {
+        workers = { worker("a", "alpha", "Idle", now - 60) },
+        queue = 2,
+        queue_ok = true,
+        now = now,
+    }
 end
 
-test("a steady digest is delivered exactly three times then silent", function()
-    local digest = "1/5 lanes: alpha\nfinished but open: none\nqueue: 0 proposed"
-    local delivery, last, sent = { digest = nil, count = 0 }, nil, 0
-    for tick = 0, 5 do
-        local now = tick * 300
-        local delivered
-        delivery, delivered = speak(delivery, digest, last, now)
-        if delivered then
-            sent = sent + 1
-            last = now
-        end
-    end
-    eq(sent, 3, "deliveries")
-    eq(delivery.count, 3)
-    eq(house.allowed(delivery, digest, 3), false)
-end)
-
-test("a steady digest re-arms after ten quiet intervals", function()
-    local digest = "1/5 lanes: alpha\nfinished but open: none\nqueue: 0 proposed"
-    local delivery, last, sent = { digest = nil, count = 0 }, nil, 0
-    local ticks = {}
-    for tick = 0, 14 do
-        local now = tick * 300
-        local delivered
-        delivery, delivered = speak(delivery, digest, last, now)
-        if delivered then
-            sent = sent + 1
-            last = now
-            ticks[#ticks + 1] = tick
-        end
-    end
-    eq(table.concat(ticks, ","), "0,1,2,12,13,14", "three per ten-interval window")
-    eq(sent, 6, "deliveries")
-end)
-
--- The in-memory last delivery is gone after /reload, so the re-arm window has
--- to start from the time persisted with the exhausted count instead.
-test("an exhausted digest re-arms from its persisted last delivery", function()
-    local digest = "1/5 lanes: alpha\nfinished but open: none\nqueue: 0 proposed"
-    local delivery = { digest = digest, count = 3, last_at = 1000 }
-    local due, fresh = house.due(delivery, digest, delivery.last_at, 3999, 300, 3)
-    eq(due, false, "one interval before the window")
-    due, fresh = house.due(delivery, digest, delivery.last_at, 4000, 300, 3)
-    eq(due, true, "ten quiet intervals")
-    eq(fresh, true, "the budget re-arms")
-end)
-
--- A fresh setup is a reload: load_delivery reads the persisted count and time,
--- and the same digest must speak again once the persisted window has passed.
-test("a reload re-arms an exhausted digest from its persisted last delivery", function()
-    local digest = house.digest({
-        workers = {},
-        reported = {},
-        cap = 5,
-        queue_output = "",
+test("a working lane keeps the digest silent", function()
+    local now = 1000 + STALL
+    local notice, next = house.observe({ last_working_at = 1000 }, {
+        workers = { worker("a", "alpha", "Working", 0) },
+        queue = 2,
+        queue_ok = true,
+        now = now,
     })
-    local persisted = { digest = digest, count = 3, last_at = os.time() - 10000 }
+    eq(notice, nil, "busy is not a stall")
+    eq(next.last_working_at, now, "the working clock follows the lane")
+end)
+
+test("no lane Working for fifteen minutes with queued work stalls", function()
+    local base = 1000
+    eq(house.observe({ last_working_at = base }, idle(base + STALL - 1)), nil,
+        "one second early is still busy")
+    local notice = house.observe({ last_working_at = base }, idle(base + STALL))
+    contains(notice, "stalled")
+    contains(notice, "15 minutes")
+    contains(notice, "2 queued")
+end)
+
+test("a stall repeats at most every thirty minutes", function()
+    local base = 1000
+    local notice, state = house.observe({ last_working_at = base }, idle(base + STALL))
+    truthy(notice, "the first stall")
+    eq(house.observe(state, idle(base + STALL + SPACING - 1)), nil,
+        "inside the throttle window")
+    truthy(house.observe(state, idle(base + STALL + SPACING)),
+        "the next stall after the window")
+end)
+
+test("an empty queue parks once per transition", function()
+    local state = { last_working_at = 1000 }
+    local first, parked = house.observe(state, {
+        workers = {}, queue = 0, queue_ok = true, now = 2000,
+    })
+    eq(first, "parked: nothing queued")
+    eq(parked.parked, true)
+    eq(house.observe(parked, {
+        workers = {}, queue = 0, queue_ok = true, now = 3000,
+    }), nil, "still parked")
+    local _, queued = house.observe(parked, {
+        workers = {}, queue = 1, queue_ok = true, now = 2100,
+    })
+    eq(queued.parked, false, "queued work leaves the park")
+    eq(house.observe(queued, {
+        workers = {}, queue = 0, queue_ok = true, now = 2200,
+    }), "parked: nothing queued", "a new transition parks again")
+end)
+
+-- A fresh setup is a reload: load_state reads the persisted clock, so a stall
+-- that began before the reload still fires once the fifteen minutes pass.
+test("the working clock survives a reload", function()
+    local now = os.time()
+    local persisted = { last_working_at = now - (STALL + 60), parked = false }
     local notifies, autocmd, job = {}, nil, nil
     local encoded
     maki = {
@@ -523,7 +514,7 @@ test("a reload re-arms an exhausted digest from its persisted last delivery", fu
         log = { warn = function() end },
         session = {
             notify = function(_, opts)
-                notifies[#notifies + 1] = { wake = opts.wake }
+                notifies[#notifies + 1] = opts
                 return true
             end,
         },
@@ -533,49 +524,13 @@ test("a reload re-arms an exhausted digest from its persisted last delivery", fu
     eq(house.setup({ session = "D8", state = "/state" }), true)
     autocmd({ data = { session_id = "D8" } })
     truthy(job, "the ledger job")
+    job.on_stdout(1, "features/one/feature.md")
     job.on_exit(1, 0)
-    eq(#notifies, 1, "the exhausted digest re-armed after the reload")
-    eq(notifies[1].wake, true)
-    eq(encoded.digest, digest, "the text did not change")
-    eq(encoded.count, 1, "a fresh budget")
-    truthy(encoded.last_at, "the last delivery time is persisted")
-end)
-
-test("a changed digest resets the count to zero", function()
-    local before = "1/5 lanes: alpha\nfinished but open: none\nqueue: 0 proposed"
-    local after = "2/5 lanes: alpha, beta\nfinished but open: alpha\nqueue: 0 proposed"
-    local delivery = { digest = nil, count = 0 }
-    for _ = 1, 3 do delivery = house.record(delivery, before) end
-    eq(delivery.digest, before)
-    eq(house.allowed(delivery, before, 3), false)
-
-    -- setup resets the state when the digest differs, even before a delivery.
-    delivery = { digest = after, count = 0 }
-    eq(house.allowed(delivery, after, 3), true)
-    eq(house.allowed(delivery, before, 3), true, "the old digest is a new occurrence")
-    delivery = house.record(delivery, after)
-    eq(delivery.count, 1)
-end)
-
-test("a digest that returns after changing is capped per occurrence", function()
-    local first = "0/5 lanes\nfinished but open: none\nqueue: 0 proposed"
-    local second = "1/5 lanes: alpha\nfinished but open: none\nqueue: 0 proposed"
-    local delivery = { digest = nil, count = 0 }
-    for _ = 1, 3 do delivery = house.record(delivery, first) end
-    eq(house.allowed(delivery, first, 3), false)
-
-    delivery = house.record(delivery, second)
-    eq(house.allowed(delivery, first, 3), true, "allowed again after the change")
-
-    local sent = 0
-    for _ = 1, 3 do
-        if house.allowed(delivery, first, 3) then
-            delivery = house.record(delivery, first)
-            sent = sent + 1
-        end
-    end
-    eq(sent, 3, "fresh occurrence deliveries")
-    eq(house.allowed(delivery, first, 3), false, "capped once more")
+    eq(#notifies, 1, "the persisted clock still stalls after a reload")
+    contains(notifies[1].display or "", "stalled")
+    eq(encoded.last_working_at, persisted.last_working_at,
+        "the clock is carried forward")
+    truthy(encoded.last_notice_at, "the notice is stamped")
 end)
 
 -- The status pane reads <root>/status.json. The tick that renders the digest
@@ -610,12 +565,13 @@ end
 test("a tick writes the status file it rendered", function()
     stub_maki()
     local written, body
-    local digest, doc = house.publish(publish_opts({
+    local notice, doc = house.publish(publish_opts({
         encode = function(d) body = d; return "encoded" end,
         write = function(path) written = path; return true end,
     }))
 
     eq(written, "/state/agents/status.json")
+    eq(notice, nil, "working lanes keep the spoken digest silent")
     eq(body.updated, 1234)
     eq(body.session, "zellij-host")
     eq(body.cap, 5)
@@ -626,8 +582,13 @@ test("a tick writes the status file it rendered", function()
     eq(body.lanes[2].name, "beta")
     eq(table.concat(body.resting, ","), "beta")
     eq(body.queue.proposed, 1)
-    -- The array is exactly the lines the digest displayed.
-    eq(table.concat(body.lines, "\n"), digest)
+    -- The status board is the full lane board, not the narrower notice.
+    eq(table.concat(body.lines, "\n"), house.board({
+        workers = publish_opts().workers,
+        reported = publish_opts().reported,
+        cap = 5,
+        queue_output = publish_opts().queue_output,
+    }))
     eq(doc, body)
 end)
 
@@ -649,7 +610,7 @@ test("two ticks leave exactly one status file", function()
     eq(names[1], "/state/agents/status.json")
 end)
 
-test("a failed status write leaves the previous file and the digest alone", function()
+test("a failed status write leaves the previous file and the board alone", function()
     stub_maki()
     local path = "/state/agents/status.json"
     local files = { [path] = "previous" }
@@ -657,9 +618,10 @@ test("a failed status write leaves the previous file and the digest alone", func
         encode = function() return "next" end,
         write = function() return false, "disk full" end,
     })
-    local digest = house.publish(failing)
+    local notice, doc = house.publish(failing)
     eq(files[path], "previous", "the previous document survives")
-    contains(digest, "3/5 lanes: alpha, beta, gamma")
+    eq(notice, nil, "the spoken digest is unchanged")
+    contains(table.concat(doc.lines, "\n"), "3/5 lanes: alpha, beta, gamma")
 
     -- The next good tick replaces it in place.
     local good = publish_opts({
