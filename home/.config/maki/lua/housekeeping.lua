@@ -121,6 +121,17 @@ function M.render(opts)
     lane_line = string.format("%d/%d lanes", lanes.count, lanes.cap)
   end
 
+  -- Below the cap the headroom is an instruction, not a number: the
+  -- orchestrator should fill it now instead of waiting for the next tick.
+  local free_line
+  if lanes.count < lanes.cap then
+    free_line = string.format(
+      "free %d of %d lanes: dispatch ready work in parallel",
+      lanes.cap - lanes.count,
+      lanes.cap
+    )
+  end
+
   local finished = opts.finished or {}
   local finished_line = "finished but open: "
     .. (#finished > 0 and table.concat(finished, ", ") or "none")
@@ -132,7 +143,11 @@ function M.render(opts)
     queue_line = string.format("queue: %d todo+approved", tonumber(opts.queue) or 0)
   end
 
-  return table.concat({ lane_line, finished_line, queue_line }, "\n")
+  local lines = { lane_line }
+  if free_line then lines[#lines + 1] = free_line end
+  lines[#lines + 1] = finished_line
+  lines[#lines + 1] = queue_line
+  return table.concat(lines, "\n")
 end
 
 -- A full board with nothing waiting on a human says nothing: headroom and queue

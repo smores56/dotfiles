@@ -58,6 +58,7 @@ test("lanes count live dispatch-recorded workers only", function()
         registry_output = "",
     })
     contains(digest, "3/5 lanes: alpha, beta, gamma")
+    contains(digest, "free 2 of 5 lanes: dispatch ready work in parallel")
     contains(digest, "finished but open: none")
     contains(digest, "queue: 0 todo+approved")
 end)
@@ -85,6 +86,7 @@ test("a full board with nothing finished stays silent", function()
     })
     contains(digest, "3/3 lanes")
     contains(digest, "finished but open: gamma")
+    eq(digest:find("free ", 1, true), nil, "no free-lane line at the cap")
 end)
 
 test("a report newer than the idle transition is a pane to close", function()
@@ -127,6 +129,7 @@ test("a failed registry call renders unavailable instead of guessing", function(
         registry_ok = false,
     })
     contains(digest, "0/5 lanes")
+    contains(digest, "free 5 of 5 lanes: dispatch ready work in parallel")
     contains(digest, "registry: unavailable")
     eq(digest:find("queue:", 1, true), nil, "no guessed queue line")
 
