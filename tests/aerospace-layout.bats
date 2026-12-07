@@ -9,7 +9,8 @@ setup() {
     mkdir -p "$fake"
     export CALLS=$BATS_TEST_TMPDIR/calls
     : >"$CALLS"
-    # Ids by bundle; FAKE_MISSING drops one app. Every other call is logged.
+    # Ids by bundle; FAKE_MISSING drops one app for good, FAKE_CLOSED until it
+    # is launched. Every other call is logged.
     cat >"$fake/aerospace" <<'SH'
 #!/bin/sh
 if [ "$1" = list-windows ] && [ "${4-}" = --count ]; then
@@ -20,6 +21,9 @@ fi
 if [ "$1" = list-windows ]; then
     for arg; do case $prev in --app-bundle-id) bundle=$arg ;; esac; prev=$arg; done
     [ "$bundle" = "${FAKE_MISSING:-}" ] && exit 0
+    case " ${FAKE_CLOSED:-} " in
+        *" $bundle "*) [ -e "$BATS_TEST_TMPDIR/launched-$bundle" ] || exit 0 ;;
+    esac
     # Chrome lists its floating Bitwarden pop-out first; move rejects it.
     case $bundle in
         dev.zellij.Zellij) printf '11 h_tiles\n12 h_tiles\n' ;;
@@ -34,6 +38,45 @@ printf '%s\n' "$*" >>"$CALLS"
 SH
     chmod +x "$fake/aerospace"
     export AEROSPACE_BIN=$fake/aerospace
+    # Launching an app makes its window appear.
+    cat >"$fake/open" <<'SH'
+#!/bin/sh
+printf 'open %s\n' "$*" >>"$CALLS"
+: >"$BATS_TEST_TMPDIR/launched-$2"
+SH
+    export HOME=$BATS_TEST_TMPDIR/home
+    mkdir -p "$HOME/.local/bin"
+    cat >"$HOME/.local/bin/zellij-terminal" <<'SH'
+#!/bin/sh
+printf 'zellij-terminal %s\n' "$*" >>"$CALLS"
+: >"$BATS_TEST_TMPDIR/launched-dev.zellij.Zellij"
+SH
+    chmod +x "$fake/open" "$HOME/.local/bin/zellij-terminal"
+    export OPEN_BIN=$fake/open
+    export AEROSPACE_LAYOUT_WAIT=1
+}
+
+@test "an app with no window is launched before the layout" {
+    export FAKE_CLOSED="com.google.Chrome com.apple.iCal dev.zellij.Zellij"
+    run "$helper"
+    assert_success
+    # Zellij launches in the background, so only the set is fixed.
+    run sh -c "grep -E '^(open|zellij-terminal) ' '$CALLS' | sort"
+    assert_output 'open -b com.apple.iCal
+open -b com.google.Chrome
+zellij-terminal main'
+    # The launched windows are placed like any other.
+    run grep -qx 'move-node-to-workspace --window-id 21 primary' "$CALLS"
+    assert_success
+    run grep -qx 'join-with --window-id 41 left' "$CALLS"
+    assert_success
+}
+
+@test "running apps are not relaunched" {
+    run "$helper"
+    assert_success
+    run grep -E '^(open|zellij-terminal) ' "$CALLS"
+    assert_failure
 }
 
 @test "primary holds Zellij left of Chrome, split evenly" {

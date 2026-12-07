@@ -98,8 +98,8 @@ focused session.
 
 ## macOS-only
 
-`cmd-ctrl-l` runs `aerospace-layout`, which rebuilds the standing layout from
-each app's first window: Zellij left of Chrome on `primary`, and Mail over
+`cmd-ctrl-l` runs `aerospace-layout`, which launches whichever of those apps has
+no window, then rebuilds the standing layout from each app's first window: Zellij left of Chrome on `primary`, and Mail over
 Calendar left of Slack on `secondary`. Other windows stay, to the right.
 
 ## Linux-only

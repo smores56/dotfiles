@@ -1,16 +1,48 @@
 #!/bin/sh
 # Rebuild the standing layout: Zellij | Chrome on primary, Mail over Calendar |
-# Slack on secondary. Only each app's first tiled window is placed; the rest
+# Slack on secondary. An app with no window is launched first. Only each app's
+# first tiled window is placed; the rest
 # stay, and floating ones such as the Bitwarden pop-out are skipped because
 # move rejects them.
 set -eu
 
 aerospace=${AEROSPACE_BIN:-aerospace}
+open_bin=${OPEN_BIN:-/usr/bin/open}
+wait_seconds=${AEROSPACE_LAYOUT_WAIT:-15}
+apps="dev.zellij.Zellij com.google.Chrome com.apple.mail com.apple.iCal com.tinyspeck.slackmacgap"
 
 first_window() {
     "$aerospace" list-windows --monitor all --app-bundle-id "$1" --format '%{window-id} %{window-layout}' |
         awk '$2 != "floating" { print $1; exit }'
 }
+
+# Zellij attaches the main session, where a plain open would start a new one;
+# its client can stay in the foreground, so it is not waited on.
+launch() {
+    case $1 in
+        dev.zellij.Zellij) "$HOME/.local/bin/zellij-terminal" main >/dev/null 2>&1 & ;;
+        *) "$open_bin" -b "$1" ;;
+    esac
+}
+
+wait_for_window() {
+    tries=$((wait_seconds * 5))
+    while [ -z "$(first_window "$1")" ] && [ "$tries" -gt 0 ]; do
+        sleep 0.2
+        tries=$((tries - 1))
+    done
+}
+
+# Launch every closed app at once, then wait for each window.
+closed=
+for bundle in $apps; do
+    [ -n "$(first_window "$bundle")" ] && continue
+    launch "$bundle" || printf 'aerospace-layout: cannot launch %s\n' "$bundle" >&2
+    closed="$closed $bundle"
+done
+for bundle in $closed; do
+    wait_for_window "$bundle"
+done
 
 # arrange <workspace> <bundle>...: the windows land left to right in that order.
 arrange() {
