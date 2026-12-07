@@ -1,0 +1,180 @@
+#!/usr/bin/env python3
+"""Paint <state>/agents/status.json: digest, lanes, and staleness.
+
+Read-only by construction: one stat per second and a read only when the mtime
+moves; never gh, git, or zellij. --once or a non-tty stdin prints one frame and
+exits 0. A tty uses the alternate screen, redraws each second, reflows on
+SIGWINCH, and restores the terminal on SIGTERM, Ctrl-C, or EOF.
+"""
+
+import argparse
+import json
+import os
+import select
+import shutil
+import signal
+import sys
+import time
+
+import agents_zellij
+
+ENTER = "\033[?1049h\033[?25l"
+LEAVE = "\033[?1049l\033[?25h"
+CLEAR = "\033[2J\033[H"
+
+
+def one_line(value):
+    """One printable line: tabs, newlines, and escapes become spaces."""
+    text = str(value).replace("\t", " ").replace("\r", " ").replace("\n", " ")
+    return "".join(char if char.isprintable() else " " for char in text)
+
+
+def fit(text, width):
+    """Truncate one column short of the width, so a full row cannot wrap."""
+    return one_line(text)[: max(0, width - 1)]
+
+
+def human(seconds):
+    seconds = max(0, int(seconds))
+    if seconds < 60:
+        return "%ds" % seconds
+    if seconds < 3600:
+        return "%dm%02ds" % divmod(seconds, 60)
+    return "%dh%02dm" % divmod(seconds // 60, 60)
+
+
+def age(value, now):
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return "unknown"
+    return human(now - value) + " ago"
+
+
+class Status(object):
+    """The snapshot, re-read only when its mtime changes."""
+
+    def __init__(self, path):
+        self.path = path
+        self.mtime = object()
+        self.data = None
+        self.error = None
+    def current(self):
+        try:
+            mtime = self.path.stat().st_mtime_ns
+        except OSError as err:
+            token = (None, err.errno)
+            if self.mtime != token:
+                self.mtime, self.data = token, None
+                self.error = "no status at %s (%s)" % (self.path, err.strerror or err)
+            return self.data, self.error
+        if mtime == self.mtime:
+            return self.data, self.error
+        self.mtime = mtime
+        try:
+            data = json.loads(self.path.read_text(encoding="utf-8"))
+            if not isinstance(data, dict):
+                raise ValueError("not a JSON object")
+        except (OSError, ValueError, UnicodeError) as err:
+            self.data = None
+            self.error = "unreadable status at %s (%s)" % (self.path, err)
+            return self.data, self.error
+        self.data, self.error = data, None
+        return self.data, self.error
+
+
+def render(data, error, width, now):
+    if error:
+        return fit(error, width)
+    lines = data.get("lines") if isinstance(data.get("lines"), list) else []
+    lanes = data.get("lanes") if isinstance(data.get("lanes"), list) else []
+    resting = data.get("resting") if isinstance(data.get("resting"), list) else []
+    rows = [fit(line, width) for line in lines]
+    if rows and lanes:
+        rows.append("")
+    for lane in lanes:
+        if not isinstance(lane, dict):
+            continue
+        name = one_line(lane.get("name", "?"))
+        row = "%s  %s" % (name, one_line(lane.get("status", "?")))
+        rows.append(fit(row + (" [resting]" if name in resting else ""), width))
+    rows.append(fit("updated %s" % age(data.get("updated"), now), width))
+    return "\n".join(rows)
+
+
+def interactive(status):
+    stop = False
+    dirty = True
+    wake_r, wake_w = os.pipe()
+    os.set_blocking(wake_r, False)
+    os.set_blocking(wake_w, False)
+
+    def reflow(signum, frame):
+        nonlocal dirty
+        dirty = True
+
+    def halt(signum, frame):
+        nonlocal stop
+        stop = True
+
+    signals = (signal.SIGWINCH, signal.SIGTERM, signal.SIGINT, signal.SIGHUP)
+    previous = {sig: signal.getsignal(sig) for sig in signals}
+    signal.signal(signal.SIGWINCH, reflow)
+    for sig in signals[1:]:
+        signal.signal(sig, halt)
+    previous_wake = signal.set_wakeup_fd(wake_w)
+    try:
+        sys.stdout.write(ENTER)
+        sys.stdout.flush()
+        next_draw = 0.0
+        while not stop:
+            now = time.monotonic()
+            ready, _, _ = select.select([wake_r, sys.stdin], [], [],
+                                        max(0.0, next_draw - now))
+            if stop:
+                break
+            if wake_r in ready:
+                try:
+                    while os.read(wake_r, 4096):
+                        pass
+                except BlockingIOError:
+                    pass
+            if sys.stdin in ready:
+                try:
+                    chunk = os.read(sys.stdin.fileno(), 4096)
+                except OSError:
+                    chunk = b""
+                if not chunk:
+                    break
+            now = time.monotonic()
+            if dirty or now >= next_draw:
+                data, error = status.current()
+                sys.stdout.write(CLEAR + render(
+                    data, error, shutil.get_terminal_size().columns, time.time()) + "\033[J")
+                sys.stdout.flush()
+                dirty, next_draw = False, now + 1.0
+    finally:
+        signal.set_wakeup_fd(previous_wake)
+        for sig, handler in previous.items():
+            signal.signal(sig, handler)
+        os.close(wake_r)
+        os.close(wake_w)
+        sys.stdout.write(LEAVE)
+        sys.stdout.flush()
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(
+        prog="agents-status", description="Paint the agents status snapshot once, or in a pane.")
+    parser.add_argument("--once", action="store_true", help="print one frame and exit")
+    args = parser.parse_args(argv)
+    status = Status(agents_zellij.agents_state() / "status.json")
+    if args.once or not sys.stdin.isatty():
+        data, error = status.current()
+        sys.stdout.write(render(
+            data, error, shutil.get_terminal_size().columns, time.time()) + "\n")
+        return 0
+    interactive(status)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

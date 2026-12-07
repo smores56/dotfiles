@@ -74,6 +74,7 @@ maki-orchestrator	home/.config/maki/lua/orchestrator.lua home/.config/maki/init.
 maki-worker-watch	home/.config/maki/lua/worker_watch.lua home/.config/maki/init.lua tests/lua/worker_watch_spec.lua tests/maki-worker-watch.bats
 maki-reload	home/.config/maki/lua/reload.lua home/.config/maki/init.lua tests/lua/reload_spec.lua tests/maki-reload.bats
 agents-reload	home/.local/bin/agents-reload tests/agents-reload.bats
+agents-status	home/.local/bin/agents-status home/.local/bin/agents_zellij.py tests/agents-status.bats
 maki-session-title	home/.config/maki/lua/session_title.lua home/.config/maki/init.lua tests/lua/session_title_spec.lua tests/maki-session-title.bats
 maki-housekeeping	home/.config/maki/lua/housekeeping.lua home/.config/maki/init.lua tests/lua/housekeeping_spec.lua tests/maki-housekeeping.bats
 maki-factory	home/.config/maki/lua/factory.lua home/.config/maki/init.lua tests/lua/factory_spec.lua tests/maki-factory.bats
