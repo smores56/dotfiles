@@ -244,7 +244,7 @@ def open_pane(session, name, cwd, argv):
     if not match:
         close_named_pane(session, name)
         restore_focus(session, focus)
-        return None, None, "new-pane reported no pane id: %r" % opened.stdout.strip()
+        return None, None, "session %s is not live: new-pane reported no pane id" % session
     pane_id = int(match.group(1))
     deadline = time.monotonic() + SETTLE
     while True:
@@ -280,6 +280,12 @@ def main():
         return fail("the factory is paused: %s exists; resume with factory_resume" % PAUSED)
 
     session = agents_zellij.session(args.session)
+    sessions = agents_zellij.cli_sessions()
+    if sessions is None:
+        return fail("could not list live Zellij sessions to validate %s" % session)
+    if session not in sessions:
+        return fail('session "%s" is not live; live sessions: %s'
+                    % (session, ", ".join(sessions) or "none"))
     slug = args.slug or slugify(args.goal)
     orchestrator = os.environ.get("MAKI_ORCHESTRATOR_SESSION")
 

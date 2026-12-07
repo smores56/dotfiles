@@ -36,6 +36,7 @@ line=zellij
 for arg in "$@"; do line="$line $arg"; done
 printf '%s\n' "$line" >> "$LOG"
 case " $* " in
+    *" list-sessions "*) printf '%s\n' "${FAKE_SESSIONS:-$(hostname -s)}" ;;
     *" list-tabs "*) cat "$TABS" ;;
     *" list-panes "*) cat "$PANES" ;;
     *" close-pane "*)
@@ -133,6 +134,19 @@ PY
     assert_failure 2
     assert_output --partial "$XDG_STATE_HOME/agents/paused.json"
     assert_output --partial "factory is paused"
+    refute_log 'git -C'
+    refute_log 'agents-run start'
+    refute_log 'action new-pane'
+}
+
+@test "an unknown session fails before creating a worktree or starting a run" {
+    run env PATH="$fake:$PATH" FAKE_SESSIONS=$'live-one\nlive-two' "$dispatch" --repo "$repo" \
+        --goal "fix the flaky test" --accept "the suite passes" --gate "mise run check" \
+        --session not-a-session
+    assert_failure 2
+    assert_output --partial '"not-a-session"'
+    assert_output --partial "live-one"
+    assert_output --partial "live-two"
     refute_log 'git -C'
     refute_log 'agents-run start'
     refute_log 'action new-pane'
@@ -259,6 +273,8 @@ PY
     run env PATH="$fake:$PATH" FAKE_PANE_BAD=1 "$dispatch" --repo "$repo" \
         --goal "fix the flaky test" --accept "the suite passes" --gate "mise run check"
     assert_failure 2
+    assert_output --partial "not live"
+    refute_output --partial "no-pane-id"
     assert_log "action close-pane --pane-id terminal_9"
     refute_log "action rename-pane"
     assert_log "git -C $repo worktree remove --force $repo/.worktrees/fix-the-flaky-test"

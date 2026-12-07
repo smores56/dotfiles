@@ -222,6 +222,24 @@ def _cli(session, *argv):
     return parse_list(result.stdout)
 
 
+def cli_sessions():
+    """The names of the live Zellij sessions, or None when the CLI cannot answer."""
+    try:
+        result = subprocess.run([ZELLIJ_BIN, "list-sessions", "--no-formatting"],
+                                capture_output=True, text=True, env=clean_env())
+    except OSError:
+        return None
+    if result.returncode != 0:
+        return None
+    names = []
+    for line in result.stdout.splitlines():
+        text = line.strip()
+        if not text or "(EXITED" in text:
+            continue
+        names.append(text.split(" [", 1)[0])
+    return names
+
+
 def cli_panes(session):
     """Every pane in the session, or None when the CLI cannot answer."""
     return _cli(session, "list-panes", "-j", "-a")
