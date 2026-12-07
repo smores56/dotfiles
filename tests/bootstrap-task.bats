@@ -219,7 +219,7 @@ setup_file() {
 @test "Claude Code reaches only the work machine, with its rules and every skill" {
     for home in base-home identity-home; do
         use_home "$home"
-        for target in .claude/CLAUDE.md .claude/work.md .claude/agents .claude/skills \
+        for target in .claude/CLAUDE.md .claude/work.md .claude/agents .claude/commands .claude/skills \
             .config/ccstatusline; do
             run test -e "$h/$target"
             assert_failure
@@ -229,7 +229,7 @@ setup_file() {
     use_home work-home
     run grep -qx '@~/.claude/work.md' "$h/.claude/CLAUDE.md"
     assert_success
-    for target in .claude/CLAUDE.md .config/ccstatusline/settings.json; do
+    for target in .claude/CLAUDE.md .claude/commands/standup.md .config/ccstatusline/settings.json; do
         run links_into_repo "$h/$target"
         assert_success
     done
