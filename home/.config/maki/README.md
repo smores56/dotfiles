@@ -147,7 +147,7 @@ enforcement is instructions only.
   when no lane has been Working for 15 minutes while approved work exists, at
   most every 30 minutes, and says once that the factory is parked when the queue
   is empty. Silence therefore means busy or parked, never stalled. Today
-  `housekeeping.lua` still speaks the whole board; changing it is issue #1462.
+  `housekeeping.lua` still speaks the whole board; changing it is issue #1461.
 - **Ready means.** Before calling a PR ready for the human: the repo gate exits 0
   in the worktree, the final diff passed an adversarial review, and every claim
   in the PR body names a command that ran, with its exit code. Anything not
