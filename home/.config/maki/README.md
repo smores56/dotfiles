@@ -30,21 +30,21 @@ a process boundary except files: maki 0.7.4 has no cross-process control.
   id in its recorded cwd, and otherwise starts it with the brief (`-` reads
   stdin). `agents-worker` stays a straight alias. Never start a second session
   for an id that already has one.
-- Dispatch: `agents-dispatch` opens each worker in its own tab named after the
-  slug, running `agents-worker <id>`; `~/.local/state/agents/workers/<id>.json`
-  records `{run, task, tab, name, pane}`. No pane stacking, and no tab per
-  orchestrator: it is an ordinary session whose id `agents-orchestrator`
-  generates once into `~/.local/state/maki/orchestrator.id` and resumes
-  thereafter. `agents-tab` (bound to `Ctrl Alt a`) focuses the orchestrator when
-  its pane is live and opens it in a new tab otherwise.
-- Completion: a lane finishes by sending its report with `send_message` and
-  stays open; nothing on the worker side closes it and there is no
-  close-on-exit. The orchestrator's worker watch tick closes the pane only when
-  the lane is idle or done, `workers/<id>/reported` is strictly newer than the
-  rest transition, and neither `paused.json` nor the lane's parked brief
-  exists; a missing report leaves the lane open. The close writes
-  `workers/<id>/closed` before the pane-close RPC, so the next tick consumes it
-  instead of reporting a vanished pane. One lane stays one long-lived session.
+- Dispatch: `agents-dispatch` opens each worker as a stacked pane in the
+  caller's tab, named after the slug and running `agents-worker <id>`;
+  `~/.local/state/agents/workers/<id>.json` records `{run, task, tab, name,
+  pane}`. The `agents-orchestrator` launcher generates the one id into
+  `~/.local/state/maki/orchestrator.id` and resumes it thereafter;
+  `agents-focus-orchestrator` (desktop `Mod+A`, macOS `Cmd+Ctrl+A`, in-session
+  `Ctrl Alt a`) focuses or launches it and stacks the other panes under it.
+- Completion: a lane finishes by sending its report with `send_message`; the
+  worker never closes its own pane and there is no close-on-exit. The
+  orchestrator's worker watch tick closes the pane once the lane is idle or done,
+  `workers/<id>/reported` is strictly newer than the rest transition, and
+  neither `paused.json` nor the lane's parked brief exists; a missing report
+  leaves the lane open. The close writes `workers/<id>/closed` before the
+  pane-close RPC, so the next tick consumes the marker, settles the id, and
+  reports no vanished pane. One lane stays one long-lived session.
 - Pause: the orchestrator's `factory_pause` tool atomically writes
   `~/.local/state/agents/paused.json`, and `factory_resume` removes it. Both are
   registered only in `init.lua`'s orchestrator branch, so a worker cannot hold
