@@ -84,3 +84,36 @@ load ../helpers
     run grep -nE '^[^[:space:]].*run_command' "$init"
     assert_failure
 }
+
+# Goal mode is session-wide, but init.lua only wires it: the module owns the
+# callbacks, the gate, and the prompt, so a load can install the autocmds
+# without running a turn or a job.
+@test "init.lua wires goal mode with one require and nothing else" {
+    local init="$dotfiles_root/home/.config/maki/init.lua"
+    run grep -c 'require("goal")' "$init"
+    assert_output "1"
+    run grep -nE 'MAKI_GOAL|maki\.fn\.jobstart|maki\.fn\.jobwait|maki\.async\.spawn|maki\.session\.prompt' "$init"
+    assert_failure
+}
+
+@test "goal.lua installs the turn and idle autocmds" {
+    local goal="$dotfiles_root/home/.config/maki/lua/goal.lua"
+    run grep -F 'create_autocmd("TurnStart"' "$goal"
+    assert_success
+    run grep -F 'create_autocmd("TurnEnd"' "$goal"
+    assert_success
+    run grep -F 'create_autocmd("SessionStatusChanged"' "$goal"
+    assert_success
+}
+
+# jobwait parks whichever Lua task calls it: inside TurnEnd that is the single
+# plugin host, stalling every other plugin for the gate's whole runtime.
+@test "the goal gate waits inside a spawned task, not the plugin host" {
+    local goal="$dotfiles_root/home/.config/maki/lua/goal.lua"
+    run grep -F 'maki.async.spawn(function()' "$goal"
+    assert_success
+    run grep -F 'maki.fn.jobwait(id, timeout_ms)' "$goal"
+    assert_success
+    run grep -F '{ "bash", "-lc", command }' "$goal"
+    assert_success
+}

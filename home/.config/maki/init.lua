@@ -17,6 +17,11 @@ maki.setup({
   },
 })
 
+-- Goal mode: a `GOAL:` prompt loops turns until its acceptance gate passes.
+-- Requiring the module only installs its turn and idle autocmds; the gate
+-- runs from a turn, never during this load.
+require("goal")
+
 -- Plan mode is never wanted here, and Tab's default toggles it. Accept a
 -- completion or ghost text as usual, then swallow the key instead of falling
 -- back to the host's plan/build switch.
