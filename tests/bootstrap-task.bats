@@ -382,7 +382,7 @@ setup_file() {
     assert_success
     # The fish identity is a rendered template too, and no other test reads it:
     # the path the repo root var feeds has to have interpolated.
-    run grep -qF 'for d in /srv/git/*/*/*/' "$h/.config/fish/conf.d/85-identity.fish"
+    run grep -qF 'for d in ~/Repos/*/*/*/' "$h/.config/fish/conf.d/85-identity.fish"
     assert_success
     # The shared maki config comes from home; the identity lane adds only its
     # model policy, and AGENTS.md ships everywhere.
@@ -419,15 +419,17 @@ setup_file() {
     # The clone helper is the fish gc function; the git alias is gone.
     run test -z "$(gitcfg "$h/scratch" alias.get)"
     assert_success
-    assert_equal "$(gitcfg "$h/scratch" smores.reposRoot)" /srv/git
+    assert_equal "$(gitcfg "$h/scratch" smores.reposRoot)" "~/Repos"
     assert_equal "$(gitcfg "$h/scratch" smores.reposDepth)" 3
     run test -z "$(gitcfg "$h/scratch" commit.gpgsign)"
     assert_success
     mkrepo "$h/wip/elsewhere" git@github.com:blitzy-ai/service.git
     mkrepo "$h/Blitzy/flat"
     mkrepo "$h/wip/https-work" https://github.com/blitzy-ai/other.git
-    run grep -qF 'gitdir:/srv/git/github.com/blitzy-ai/' "$h/.config/git/machine.inc"
-    assert_success
+    # A remote-less clone under the root picks its org from the path: git
+    # expands the rendered ~ in the gitdir pattern.
+    mkrepo "$h/Repos/github.com/blitzy-ai/svc"
+    assert_equal "$(gitcfg "$h/Repos/github.com/blitzy-ai/svc" user.email)" smohr@blitzy.com
     assert_equal "$(gitcfg "$h/wip/elsewhere" user.email)" smohr@blitzy.com
     assert_equal "$(gitcfg "$h/wip/elsewhere" smores.flow)" pr
     assert_equal "$(gitcfg "$h/Blitzy/flat" user.email)" smohr@blitzy.com
@@ -515,7 +517,7 @@ setup_file() {
         assert_success
         # A user unit cannot follow a checkout that moves, and the Linux desktops
         # keep theirs among the repositories.
-        run grep -qxF 'ExecStartPost=/srv/git/github.com/smores56/dotfiles/scripts/add-sudo-credential.sh' \
+        run grep -qxF 'ExecStartPost=%h/Repos/github.com/smores56/dotfiles/scripts/add-sudo-credential.sh' \
             "$h/.config/systemd/user/ssh-agent.service"
         assert_success
         run grep -q 'SSH_AUTH_SOCK' "$h/.config/shell/env.d/10-ssh-agent.sh"
@@ -590,8 +592,37 @@ EOF
     if [ "$os" = Darwin ]; then
         want=$h/.local/state/dotfiles
     else
-        want=/srv/git/github.com/smores56/dotfiles
+        want=$h/Repos/github.com/smores56/dotfiles
     fi
+    run grep -qF -- "--from-dir $want --config-dir global" "$log"
+    assert_success
+}
+
+# smortress reaches its checkout through ~/Repos -> /srv/git; mise's state and the
+# prune that reads it key records by the physical path, so the installer must too.
+@test "install-mise names a checkout behind a linked root by its physical path" {
+    [ "$os" != Darwin ] || skip "the Mac keeps its checkout under its state dir"
+    h=$BATS_TEST_TMPDIR/home
+    local fake=$BATS_TEST_TMPDIR/fake-bin
+    local log=$BATS_TEST_TMPDIR/install-mise.log
+    local tree=$BATS_TEST_TMPDIR/tree
+    local pool=$BATS_TEST_TMPDIR/pool
+    checkout_copy "$tree"
+    mkdir -p "$h/.local/bin" "$fake" "$pool/github.com/smores56/dotfiles"
+    ln -s "$pool" "$h/Repos"
+    cat >"$h/.local/bin/mise" <<EOF
+#!/bin/sh
+printf 'ARGS=%s\n' "\$*" >>"$log"
+[ "\${1-}" = --version ] && printf 'mise stub\n'
+exit 0
+EOF
+    chmod +x "$h/.local/bin/mise"
+    printf '#!/bin/sh\nexit 0\n' >"$fake/curl"
+    chmod +x "$fake/curl"
+    run env -i HOME="$h" PATH="$fake:/usr/bin:/bin" DOTFILES_ENVS=identity \
+        sh "$tree/scripts/install-mise.sh"
+    assert_success
+    want=$(cd "$pool" && pwd -P)/github.com/smores56/dotfiles
     run grep -qF -- "--from-dir $want --config-dir global" "$log"
     assert_success
 }
@@ -1614,7 +1645,7 @@ push_dotfiles_files() {
     hook=$h/.config/git/template/hooks/post-checkout
     run test -x "$hook"
     assert_success
-    # The root is reached through a symlink, as smortress's /srv is: the hook
+    # The root is reached through a symlink, as smortress's ~/Repos is: the hook
     # sees the physical cwd, so it has to compare physical paths.
     mkdir -p "$BATS_TEST_TMPDIR/real-repos/github.com/me"
     ln -s "$BATS_TEST_TMPDIR/real-repos" "$BATS_TEST_TMPDIR/repos"

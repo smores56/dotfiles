@@ -7,7 +7,7 @@ root=$(git config --get smores.reposRoot) || exit 0
 [ -n "$root" ] || exit 0
 # A lane may write ~/ for its root; git config hands it back verbatim.
 case $root in "~") root=$HOME ;; "~"/*) root=$HOME${root#\~} ;; esac
-# Physical paths on both sides: the root may sit behind a symlink (/srv on
+# Physical paths on both sides: the root may sit behind a symlink (~/Repos on
 # smortress), and the hook's cwd arrives resolved.
 root=$(cd "$root" 2>/dev/null && pwd -P) || exit 0
 # The bootstrap walker accepts the same 1..4; a layout outside that is a code

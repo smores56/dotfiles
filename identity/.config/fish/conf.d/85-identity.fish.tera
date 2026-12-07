@@ -1,9 +1,9 @@
 status is-interactive; or return
 
-# r jumps to a personal checkout; /srv/git is <host>/<owner>/<repo>.
+# r jumps to a personal checkout; ~/Repos is <host>/<owner>/<repo>.
 abbr -a r 'for d in {{ vars.repos_root }}/*/*/*/; set d (path normalize $d); string match -q "*.old" $d; and continue; printf "%s\t%s\n" (path basename $d) $d; end | fzf --with-nth 1 | read f; and c (string split -f2 \t $f)'
 # The todo list is one file on the Syncthing file plane; tuxedo takes the path.
-abbr -a td tuxedo /srv/files/todos/todo.txt
+abbr -a td tuxedo ~/Sync/todos/todo.txt
 abbr -a sm ssh smortress -t fish
 abbr -a sn ssh root@smoresnet -t fish
 

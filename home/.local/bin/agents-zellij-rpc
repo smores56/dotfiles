@@ -10,11 +10,11 @@ Usage: agents-zellij-rpc --request <path>
 
 Reads one JSON object:
 
-    {"op": "<name>", "session": "<name>", "root": "/srv/git", ...}
+    {"op": "<name>", "session": "<name>", "root": "/home/me/Repos", ...}
 
 and prints `{"ok":true,"result":{...}}` or `{"ok":false,"error":"..."}`,
 exiting 0 or 2. `session` defaults to AGENTS_SESSION, ZELLIJ_SESSION_NAME, then
-main; `root` (doc ops only) defaults to AGENTS_DOC_ROOT, then /srv/git.
+main; `root` (doc ops only) defaults to AGENTS_DOC_ROOT, then ~/Repos.
 
 Ops and their arguments:
 

@@ -16,7 +16,7 @@ if [ -z "${SDLC_CHECKOUT:-}" ] && [ -r "$HOME/.config/shell/env.sh" ]; then
     # shellcheck source=/dev/null
     . "$HOME/.config/shell/env.sh"
 fi
-checkout=${SDLC_CHECKOUT:-/srv/git/github.com/smores56/ai-sdlc}
+checkout=${SDLC_CHECKOUT:-$HOME/Repos/github.com/smores56/ai-sdlc}
 
 if [ ! -d "$checkout/skills" ]; then
     printf 'link-sdlc-skills: %s/skills is missing; run gc smores56/ai-sdlc\n' "$checkout" >&2

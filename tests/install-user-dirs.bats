@@ -4,23 +4,117 @@ load helpers
 
 setup() {
     home=$BATS_TEST_TMPDIR/home
-    mkdir -p "$home/.config"
+    srv=$BATS_TEST_TMPDIR/srv
+    mkdir -p "$home/.config" "$srv/git" "$srv/files" "$BATS_TEST_TMPDIR/bin"
+    # The fake mountpoint answers for the paths listed in $mounts.
+    mounts=$BATS_TEST_TMPDIR/mounts
+    : >"$mounts"
+    printf '#!/bin/sh\n[ "$1" = -q ] && shift\ngrep -qxF "$1" "%s"\n' "$mounts" \
+        >"$BATS_TEST_TMPDIR/bin/mountpoint"
+    chmod +x "$BATS_TEST_TMPDIR/bin/mountpoint"
 }
 
+# install [os]: the script as that OS runs it, Linux unless named.
 install() {
-    env -u XDG_CONFIG_HOME HOME="$home" sh "$dotfiles_root/scripts/install-user-dirs.sh"
+    env -u XDG_CONFIG_HOME HOME="$home" USER_DIRS_SRV="$srv" USER_DIRS_OS="${1:-Linux}" \
+        PATH="$BATS_TEST_TMPDIR/bin:$PATH" sh "$dotfiles_root/scripts/install-user-dirs.sh"
+}
+
+drive=Library/CloudStorage/GoogleDrive-me@example.com
+
+mounted() {
+    printf '%s\n' "$@" >>"$mounts"
 }
 
 @test "the declared dirs are created and the dropped ones are not" {
     run install
     assert_success
-    run test -d "$home/Documents" -a -d "$home/Downloads" -a -d "$home/Music" \
-        -a -d "$home/Pictures" -a -d "$home/Videos"
+    run test -d "$home/Documents" -a -d "$home/Downloads" -a -d "$home/Pictures" \
+        -a -d "$home/Repos" -a -d "$home/Sync"
     assert_success
-    for dropped in Desktop Templates Public Projects; do
+    for dropped in Desktop Templates Public Projects Music Videos; do
         run test -e "$home/$dropped"
         assert_failure
     done
+}
+
+# A link someone else made, or one whose dataset is not mounted yet.
+@test "a dir that is already a link is left alone, even a dangling one" {
+    ln -s "$BATS_TEST_TMPDIR/pool/git" "$home/Repos"
+    run install
+    assert_success
+    run readlink "$home/Repos"
+    assert_output "$BATS_TEST_TMPDIR/pool/git"
+    run test -e "$BATS_TEST_TMPDIR/pool/git"
+    assert_failure
+}
+
+@test "a machine that mounts /srv/git and /srv/files gets ~/Repos and ~/Sync as links to them" {
+    mounted "$srv/git" "$srv/files"
+    run install
+    assert_success
+    run readlink "$home/Repos"
+    assert_output "$srv/git"
+    run readlink "$home/Sync"
+    assert_output "$srv/files"
+}
+
+@test "an unmounted /srv path is not linked" {
+    run install
+    assert_success
+    run test -d "$home/Repos" -a ! -L "$home/Repos"
+    assert_success
+}
+
+# A bootstrap that ran before the pool mounted left an empty dir; the next run
+# fixes it.
+@test "an empty dir gives way to the mounted dataset" {
+    mkdir -p "$home/Repos"
+    mounted "$srv/git"
+    run install
+    assert_success
+    run readlink "$home/Repos"
+    assert_output "$srv/git"
+}
+
+@test "a dir with content is never replaced" {
+    mkdir -p "$home/Repos/github.com"
+    mounted "$srv/git"
+    run install
+    assert_success
+    assert_output --partial "$home/Repos is not empty"
+    run test -d "$home/Repos/github.com" -a ! -L "$home/Repos"
+    assert_success
+}
+
+# The work Mac's ~/Sync is Google Drive's folder, which the app keeps at a path
+# it will not move, or nothing: never a plain dir beside it.
+@test "a Mac with one Google Drive account gets ~/Sync as a link to it" {
+    mkdir -p "$home/$drive"
+    run install Darwin
+    assert_success
+    run readlink "$home/Sync"
+    assert_output "$home/$drive"
+    run test -d "$home/Repos" -a ! -L "$home/Repos"
+    assert_success
+}
+
+@test "a Mac without Google Drive gets no ~/Sync" {
+    run install Darwin
+    assert_success
+    run test -e "$home/Sync"
+    assert_failure
+    run test -d "$home/Repos"
+    assert_success
+}
+
+@test "a Mac with two Drive accounts links neither" {
+    mkdir -p "$home/$drive" "$home/Library/CloudStorage/GoogleDrive-other@example.com"
+    run install Darwin
+    assert_success
+    assert_output --partial "more than one Google Drive folder"
+    run test -e "$home/Sync"
+    assert_failure
 }
 
 @test "the package's own copies are replaced, so the apply can link them" {

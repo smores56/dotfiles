@@ -62,7 +62,7 @@ rewrite_origin() {
     git -C "$src" push -q -f "$remote" HEAD:refs/heads/main
 }
 
-# --- a fresh machine, after the one sudo prompt that creates the root
+# --- a fresh machine
 
 @test "bootstrap exits 0 on a fresh machine" {
     run run_bootstrap "$home" "$repos"
@@ -193,6 +193,45 @@ rewrite_origin() {
     assert_failure
     run test -e "$marker"
     assert_failure
+}
+
+@test "the root defaults to ~/Repos and is created without sudo" {
+    run env -i HOME="$home" PATH="/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin" \
+        BOOTSTRAP_REMOTE="https://github.com/smores56/dotfiles.git" \
+        BOOTSTRAP_MARKER="$marker" \
+        GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="url.file://$remote.insteadOf" \
+        GIT_CONFIG_VALUE_0=https://github.com/smores56/dotfiles.git \
+        sh "$script"
+    assert_success
+    run test -d "$home/Repos/github.com/smores56/dotfiles/.git"
+    assert_success
+}
+
+@test "a machine that mounts /srv/git gets ~/Repos as a link to it" {
+    srv=$BATS_TEST_TMPDIR/srv
+    mkdir -p "$srv/git" "$BATS_TEST_TMPDIR/bin"
+    printf '#!/bin/sh\n[ "$2" = "%s" ]\n' "$srv/git" >"$BATS_TEST_TMPDIR/bin/mountpoint"
+    chmod +x "$BATS_TEST_TMPDIR/bin/mountpoint"
+    run env -i HOME="$home" PATH="$BATS_TEST_TMPDIR/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin" \
+        BOOTSTRAP_SRV="$srv" \
+        BOOTSTRAP_REMOTE="https://github.com/smores56/dotfiles.git" \
+        BOOTSTRAP_MARKER="$marker" \
+        GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="url.file://$remote.insteadOf" \
+        GIT_CONFIG_VALUE_0=https://github.com/smores56/dotfiles.git \
+        sh "$script"
+    assert_success
+    run readlink "$home/Repos"
+    assert_output "$srv/git"
+    run test -d "$srv/git/github.com/smores56/dotfiles/.git"
+    assert_success
+}
+
+@test "a root linked to a missing dataset says so" {
+    rmdir "$repos"
+    ln -s "$BATS_TEST_TMPDIR/pool/git" "$repos"
+    run run_bootstrap "$home" "$repos"
+    assert_failure
+    assert_output --partial "which is missing; mount it and re-run"
 }
 
 # --- a root the machine layer already provisions

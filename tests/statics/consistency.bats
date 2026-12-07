@@ -3,10 +3,13 @@
 # agent rules, the SDLC registries, and the ssh agent forwarding.
 load ../helpers
 
-@test "the checkout root matches in repos_root, bootstrap, and the install script" {
-    var_root=$(sed -n 's|^repos_root = "\(/[^"]*\)"$|\1|p' "$dotfiles_root/global/mise.identity.toml" | head -1)
-    boot_root=$(sed -n 's|^ROOT=${BOOTSTRAP_ROOT:-\(/[^}]*\)}$|\1|p' "$dotfiles_root/scripts/bootstrap.sh" | head -1)
-    run test -n "$var_root" -a "$var_root" = "$boot_root"
+@test "the checkout root matches in repos_root, bootstrap, the user dirs, and the install script" {
+    # repos_root is rendered into git and fish, which expand ~; the shell
+    # scripts and the user dirs spell the same place $HOME.
+    var_root=$(sed -n 's|^repos_root = "~\(/[^"]*\)"$|$HOME\1|p' "$dotfiles_root/global/mise.identity.toml" | head -1)
+    boot_root=$(sed -n 's|^ROOT=${BOOTSTRAP_ROOT:-\([^}]*\)}$|\1|p' "$dotfiles_root/scripts/bootstrap.sh" | head -1)
+    dirs_root=$(sed -n 's|^XDG_REPOS_DIR="\(.*\)"$|\1|p' "$dotfiles_root/home/.config/user-dirs.dirs")
+    run test -n "$var_root" -a "$var_root" = "$boot_root" -a "$var_root" = "$dirs_root"
     assert_success
     # The Linux machines' checkout is the clone under that root.
     run grep -qF "$var_root/github.com/smores56/dotfiles" "$dotfiles_root/scripts/install-mise.sh"
@@ -45,7 +48,7 @@ load ../helpers
     assert_success
     run grep -qF 'reposDepth = "{{ vars.repos_depth }}"' "$dotfiles_root/work/.config/git/machine.inc.tera"
     assert_success
-    # The work root stays the laptop's own, never the personal /srv/git.
+    # The work root stays the laptop's own, never the personal ~/Repos.
     run grep -qx 'repos_root = "~/Blitzy"' "$dotfiles_root/global/mise.work.toml"
     assert_success
 }

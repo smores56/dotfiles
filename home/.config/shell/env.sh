@@ -34,9 +34,9 @@ export MANPAGER="sh -c 'col -bx | bat -l man -p'"
 export SDLC_REPO=smores56/ai-sdlc-state
 # The ai-sdlc checkout: the CLI, flow and the agent skills. The registry the
 # issues live in is the state tree, named by SDLC_REPO above.
-export SDLC_CHECKOUT=/srv/git/github.com/smores56/ai-sdlc
+export SDLC_CHECKOUT=$HOME/Repos/github.com/smores56/ai-sdlc
 # The file-state ledger the orchestrator writes and housekeeping counts.
-export AI_SDLC_STATE=/srv/git/github.com/smores56/ai-sdlc-state
+export AI_SDLC_STATE=$HOME/Repos/github.com/smores56/ai-sdlc-state
 
 # The employer's flat checkout root, when it exists (see ~/.claude/work.md).
 [ -d "$HOME/Blitzy" ] && export BLITZY_REPOS_DIR="$HOME/Blitzy"

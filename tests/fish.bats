@@ -461,7 +461,7 @@ push_change() { # push_change <path> <content>: a new commit on the fixture's or
 @test "the todo abbreviation names the shared list" {
     use_home personal-home
     run --separate-stderr exp_ td
-    assert_output 'tuxedo /srv/files/todos/todo.txt'
+    assert_output "tuxedo $h/Sync/todos/todo.txt"
 }
 
 @test "the clone and remote abbreviations" {
@@ -482,7 +482,7 @@ printf '%s\n' "$*"
 EOF
     chmod +x "$h/.local/bin/gh"
     run --separate-stderr fish_at "$h" -i -c 'gc smores56/demo'
-    assert_output 'repo clone smores56/demo /srv/git/github.com/smores56/demo'
+    assert_output "repo clone smores56/demo $h/Repos/github.com/smores56/demo"
     run --separate-stderr fish_at "$h" -i -c 'gc demo'
     assert_failure
     run cat "$BATS_TEST_TMPDIR/fish.err"
@@ -533,10 +533,10 @@ have_pickers() {
     use_home personal-home
     have_pickers
     pickers=$(picker_root)
-    run --separate-stderr pick_ r r "$h" /srv/git "$pickers"
+    run --separate-stderr pick_ r r "$h" "~/Repos" "$pickers"
     assert_output "JUMP $pickers/github.com/o/r"
     # Names only: a worktree's branch is not something r offers.
-    run --separate-stderr pick_ r feat "$h" /srv/git "$pickers"
+    run --separate-stderr pick_ r feat "$h" "~/Repos" "$pickers"
     assert_output ""
     run --separate-stderr pick_ w feat "$pickers/github.com/o/r"
     assert_output "JUMP .worktrees/feat"
@@ -578,7 +578,7 @@ have_pickers() {
     assert_output ""
     run --separate-stderr exp_ sn
     assert_output ""
-    # The work picker walks the flat Blitzy root instead of /srv/git.
+    # The work picker walks the flat Blitzy root instead of ~/Repos.
     run --separate-stderr exp_ r
     assert_output --partial 'cd ~/Blitzy/'
 }

@@ -64,8 +64,8 @@ run = "git config core.hooksPath .githooks"
 [tasks."check:sops"]
 description = "check the SOPS readers in the known checkouts"
 run = '''python3 scripts/sops-policy.py check --repo "$PWD"
-for repo in "${HOMELAB_REPO:-/srv/git/github.com/smores56/homelab-platform}" \
-            "${HOMELAB_APPS_REPO:-/srv/git/github.com/smores56/homelab-apps}"; do
+for repo in "${HOMELAB_REPO:-$HOME/Repos/github.com/smores56/homelab-platform}" \
+            "${HOMELAB_APPS_REPO:-$HOME/Repos/github.com/smores56/homelab-apps}"; do
     [ -d "$repo" ] || continue
     python3 scripts/sops-policy.py check --repo "$repo"
 done'''

@@ -44,7 +44,7 @@ import zellij_rpc
 MAX_DOC_BYTES = 1024 * 1024
 DENY_PARTS = {".git", ".claude", ".maki", ".vscode", ".ssh", ".gnupg", ".config", ".local"}
 DENY_NAMES = {".mcp.json", ".claude.json", ".env", "AGENTS.md", "CLAUDE.md"}
-DEFAULT_ROOT = "/srv/git"
+DEFAULT_ROOT = os.path.expanduser("~/Repos")
 DOCS_TAB = "docs"
 RENDER_BEFORE = 15
 RENDER_AFTER = 25
@@ -70,7 +70,7 @@ def resolve_session(value=None):
 
 
 def resolve_root(value=None):
-    """The doc root: the request, AGENTS_DOC_ROOT, then the MCP unit's /srv/git."""
+    """The doc root: the request, AGENTS_DOC_ROOT, then the MCP unit's ~/Repos."""
     return os.path.realpath(value or os.environ.get("AGENTS_DOC_ROOT") or DEFAULT_ROOT)
 
 

@@ -61,13 +61,16 @@ flatpak override --user --filesystem=xdg-config/gtk-4.0:ro
 flatpak override --user --filesystem=xdg-data/icons:ro
 
 # Dolphin is Qt: it reads kdeglobals, the scheme directory, and the service
-# menus; /srv holds the checkouts and /srv/files, and it must write there.
+# menus; it must write to the checkouts in ~/Repos and the share in ~/Sync.
+# /srv held both before they moved home, so its old grant is dropped.
 if flatpak info org.kde.dolphin >/dev/null 2>&1; then
     flatpak override --user \
         --filesystem=xdg-config/kdeglobals:ro \
         --filesystem=xdg-data/color-schemes:ro \
         --filesystem=xdg-data/kio/servicemenus:ro \
-        --filesystem=/srv:rw \
+        --nofilesystem=/srv \
+        --filesystem=~/Repos:rw \
+        --filesystem=~/Sync:rw \
         org.kde.dolphin
 
     # Dolphin is an XMLGUI client: its shortcuts live in the kxmlgui state
@@ -106,7 +109,9 @@ fi
 # Sushi previews whatever Dolphin shows, so it needs the same paths read-only.
 if flatpak info org.gnome.NautilusPreviewer >/dev/null 2>&1; then
     flatpak override --user \
-        --filesystem=/srv:ro \
+        --nofilesystem=/srv \
+        --filesystem=~/Repos:ro \
+        --filesystem=~/Sync:ro \
         --filesystem=/media:ro \
         --filesystem=/run/media:ro \
         org.gnome.NautilusPreviewer

@@ -1,6 +1,6 @@
 #!/bin/sh
 # Install or upgrade mise and bootstrap the dotfiles checkout at the latest main:
-# under /srv/git on the Linux machines, ~/.local/state/dotfiles on the work Mac.
+# under ~/Repos on the Linux machines, ~/.local/state/dotfiles on the work Mac.
 # mise links ~/.config/mise to its global/, so later commands run from anywhere.
 # The login shell is skipped (so extra args cannot use `--only`) because chsh
 # prompts; run `mise bootstrap --only user` afterwards.
@@ -17,8 +17,13 @@ die() { printf 'install-mise: %s\n' "$*" >&2; exit 1; }
 root=$(CDPATH='' cd -- "$(dirname "$0")/.." && pwd -P)
 case $(uname -s) in
     Darwin) CHECKOUT=${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles ;;
-    *) CHECKOUT=/srv/git/github.com/smores56/dotfiles ;;
+    *) CHECKOUT=$HOME/Repos/github.com/smores56/dotfiles ;;
 esac
+# mise keys its dotfile state by this path and prune-dotfile-state.sh compares
+# physical ones, so a root behind a link (smortress's ~/Repos) is resolved.
+if [ -d "$CHECKOUT" ]; then
+    CHECKOUT=$(CDPATH='' cd -- "$CHECKOUT" && pwd -P)
+fi
 if [ -n "${DOTFILES_CHECKOUT:-}" ]; then
     [ "$(CDPATH='' cd -- "$DOTFILES_CHECKOUT" 2>/dev/null && pwd -P)" = "$root" ] \
         || die "DOTFILES_CHECKOUT must be the checkout this installer runs from"

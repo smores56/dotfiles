@@ -25,17 +25,19 @@ it refuses rather than overwrites, and a failure shows in the prompt.
 You need `curl`, `git`, `tar` and `gzip`. On macOS, also install the Command
 Line Tools and run `scripts/install-homebrew.sh` once.
 
-On a personal Linux machine, one command does everything. It asks for sudo once
-to create `/srv/git` when the machine layer has not: on `smortress` that path is
-the `raw/git` dataset created and owned by the image, so no prompt appears and
-the bootstrap never takes the tree over.
+On a personal Linux machine, one command does everything. It clones into
+`~/Repos`. A machine that mounts its own datasets at `/srv/git` and
+`/srv/files` (`smortress`'s `raw/git` and `raw/files`) gets `~/Repos` and
+`~/Sync` as links to them instead, and the bootstrap never takes those trees
+over. On macOS `~/Sync` links to Google Drive's folder under
+`~/Library/CloudStorage`, and is absent when there is not exactly one.
 
 ```sh
 curl -fsSL https://bootstrap.sammohr.dev | sh
 mise bootstrap --only user   # sets the login shell; asks for your password
 ```
 
-The checkout is `/srv/git/github.com/smores56/dotfiles`. The only link into it is
+The checkout is `~/Repos/github.com/smores56/dotfiles`. The only link into it is
 `~/.config/mise`, which points at its `global/` directory, so the machine config
 is mise's global config and every `mise` command works from any directory.
 
@@ -74,7 +76,7 @@ d                    # converge the machine (mise bootstrap --prune-dotfiles --y
 dc                   # jump to the checkout
 td                   # edit the shared todo list in tuxedo (personal)
 mise dot diff        # preview what an apply would change
-gc owner/repo        # clone a repository under /srv/git (personal)
+gc owner/repo        # clone a repository under ~/Repos (personal)
 ```
 
 `d` is `mise bootstrap --prune-dotfiles --yes`: bootstrap applies the dotfiles
@@ -88,7 +90,7 @@ The same command is the repair path: bootstrap also applies secrets, user
 units, tools, repositories and the login shell, so a machine that drifted from
 its checkout converges in one run.
 
-Personal repositories are plain clones under `/srv/git/<host>/<owner>/<repo>`,
+Personal repositories are plain clones under `~/Repos/<host>/<owner>/<repo>`,
 with the default branch checked out there; task worktrees live inside the repo
 at `.worktrees/<slug>`. The root is the machine's on a host that provisions it,
 and otherwise this repository creates it once, owned by the invoking user:
@@ -248,7 +250,7 @@ narrows it to the suites the changed paths select, and `mise run test <suite>` r
 
 Every checkout under a machine's repos root joins `git maintenance` when it is
 cloned, through `~/.config/git/template/hooks/post-checkout`. A personal root is
-`/srv/git` at three levels (`<host>/<owner>/<repo>`); the work Mac's is
+`~/Repos` at three levels (`<host>/<owner>/<repo>`); the work Mac's is
 `~/Blitzy` at one, and both come from the lane's `repos_root`/`repos_depth`.
 
 `git maintenance` keeps the object store current, but its prefetch task writes

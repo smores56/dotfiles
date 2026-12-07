@@ -5,7 +5,7 @@
 # the skills. `sdlc tui` reads the state tree named by $AI_SDLC_STATE.
 set -eu
 
-checkout=${SDLC_CHECKOUT:-/srv/git/github.com/smores56/ai-sdlc}
+checkout=${SDLC_CHECKOUT:-$HOME/Repos/github.com/smores56/ai-sdlc}
 if [ ! -r "$checkout/sdlc_issues.py" ]; then
     printf 'sdlc: %s is missing; clone smores56/ai-sdlc there\n' "$checkout" >&2
     exit 1

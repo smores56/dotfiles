@@ -263,7 +263,7 @@ EOF
     fakes
     run_theme
     assert_success
-    run grep -qx 'flatpak override --user --filesystem=xdg-config/kdeglobals:ro --filesystem=xdg-data/color-schemes:ro --filesystem=xdg-data/kio/servicemenus:ro --filesystem=/srv:rw org.kde.dolphin' "$FAKE_LOG"
+    run grep -qx 'flatpak override --user --filesystem=xdg-config/kdeglobals:ro --filesystem=xdg-data/color-schemes:ro --filesystem=xdg-data/kio/servicemenus:ro --nofilesystem=/srv --filesystem=~/Repos:rw --filesystem=~/Sync:rw org.kde.dolphin' "$FAKE_LOG"
     assert_success
 }
 
@@ -271,7 +271,7 @@ EOF
     fakes
     run_theme
     assert_success
-    run grep -qx 'flatpak override --user --filesystem=/srv:ro --filesystem=/media:ro --filesystem=/run/media:ro org.gnome.NautilusPreviewer' "$FAKE_LOG"
+    run grep -qx 'flatpak override --user --nofilesystem=/srv --filesystem=~/Repos:ro --filesystem=~/Sync:ro --filesystem=/media:ro --filesystem=/run/media:ro org.gnome.NautilusPreviewer' "$FAKE_LOG"
     assert_success
 }
 
@@ -291,7 +291,7 @@ EOF
     assert_success
     run grep -cx 'flatpak override --user --filesystem=xdg-config/gtk-4.0:ro' "$FAKE_LOG"
     assert_output 2
-    run grep -cx 'flatpak override --user --filesystem=/srv:ro --filesystem=/media:ro --filesystem=/run/media:ro org.gnome.NautilusPreviewer' "$FAKE_LOG"
+    run grep -cx 'flatpak override --user --nofilesystem=/srv --filesystem=~/Repos:ro --filesystem=~/Sync:ro --filesystem=/media:ro --filesystem=/run/media:ro org.gnome.NautilusPreviewer' "$FAKE_LOG"
     assert_output 2
 }
 

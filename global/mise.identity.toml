@@ -2,5 +2,5 @@
 # files are the identity dotfile group.
 
 [vars]
-repos_root = "/srv/git"
+repos_root = "~/Repos"
 repos_depth = "3"
