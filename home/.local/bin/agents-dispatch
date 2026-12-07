@@ -106,19 +106,39 @@ def prune_map(entries, live):
     return kept, changed
 
 
-def read_sid_map(live):
-    """The map with dead sessions pruned, written back when the read changed it."""
+def live_panes(session):
+    """The panes that can still report, or None when list-panes cannot answer."""
+    panes = agents_zellij.cli_panes(session)
+    if panes is None:
+        return None
+    return {agents_zellij.pane_id(pane) for pane in panes if agents_zellij.is_live(pane)}
+
+
+def read_sid_map(session):
+    """The map with dead sessions pruned, written back when the read changed it.
+
+    The live set is snapshotted under the lock, never taken from the caller: a
+    snapshot the caller took earlier can predate a record another dispatch
+    wrote a moment ago, and pruning against it loses that update.
+    """
     with sid_lock():
         entries = load_sid_map()
-        kept, changed = prune_map(entries, live)
+        kept, changed = prune_map(entries, live_panes(session))
         if changed:
             atomic_write(SID_MAP, encode_sid_map(kept))
         return kept
 
 
 def record_sid_map(live, slug, pane, session_id):
+    """Append one record and never prune.
+
+    ``live`` is accepted and deliberately unused: the caller's live set
+    predates the pane this process just opened, so it cannot judge any record
+    dead, not even one a sibling dispatch wrote a moment ago. Dead records are
+    pruned on read instead.
+    """
     with sid_lock():
-        kept, _ = prune_map(load_sid_map(), live)
+        kept = load_sid_map()
         kept[slug] = {
             "id": session_id,
             "pane": pane,
@@ -328,7 +348,7 @@ def main():
     live = None if panes is None else {
         agents_zellij.pane_id(pane) for pane in panes if agents_zellij.is_live(pane)
     }
-    entries = read_sid_map(live)
+    entries = read_sid_map(session)
     owners = slug_owners(entries, live, panes)
     # The session id stays base58 (maki rejects '-' and '_'); the readable slug
     # is the pane name and the key of the sid map, which is what titles and

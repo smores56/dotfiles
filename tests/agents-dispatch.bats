@@ -393,3 +393,58 @@ PY
         "$XDG_STATE_HOME/agents/sid-map.json"
     assert_success
 }
+
+# The loader is explicit because the dispatcher has no .py suffix; importing
+# it lets these cases exercise the sid-map helpers directly.
+@test "two records written against stale live sets both survive" {
+    run python3 - "$dispatch" "$BATS_TEST_TMPDIR/sid-state" <<'PY'
+import importlib.machinery, importlib.util, json, sys
+from pathlib import Path
+path, state = sys.argv[1], Path(sys.argv[2])
+sys.path.insert(0, str(Path(path).parent))
+loader = importlib.machinery.SourceFileLoader("agents_dispatch", path)
+spec = importlib.util.spec_from_loader("agents_dispatch", loader)
+module = importlib.util.module_from_spec(spec)
+loader.exec_module(module)
+module.SID_MAP = state / "sid-map.json"
+module.SID_LOCK = state / "sid-map.lock"
+# The snapshot predates both panes this process is about to record.
+stale = {"terminal_5"}
+module.record_sid_map(stale, "design-deploy", "terminal_49", "7YThgUkeM91b67yiVPMThc")
+module.record_sid_map(stale, "fix-build", "terminal_50", "6QxPm2vN8rT1sK4dCwZaHo")
+entries = json.loads(module.SID_MAP.read_text(encoding="utf-8"))
+assert set(entries) == {"design-deploy", "fix-build"}, entries
+PY
+    assert_success
+}
+
+@test "a fresh read prunes a record whose pane is gone" {
+    run python3 - "$dispatch" "$BATS_TEST_TMPDIR/sid-state" <<'PY'
+import importlib.machinery, importlib.util, inspect, json, sys
+from pathlib import Path
+path, state = sys.argv[1], Path(sys.argv[2])
+sys.path.insert(0, str(Path(path).parent))
+loader = importlib.machinery.SourceFileLoader("agents_dispatch", path)
+spec = importlib.util.spec_from_loader("agents_dispatch", loader)
+module = importlib.util.module_from_spec(spec)
+loader.exec_module(module)
+module.SID_MAP = state / "sid-map.json"
+module.SID_LOCK = state / "sid-map.lock"
+module.record_sid_map(None, "dead", "terminal_1", "idDead")
+module.record_sid_map(None, "live", "terminal_2", "idLive")
+# Only terminal_2 is live, so a snapshot that still names terminal_1 is stale.
+module.agents_zellij.cli_panes = lambda session: [
+    {"id": 2, "is_plugin": False, "exited": False, "is_held": False,
+     "title": "live"},
+]
+if list(inspect.signature(module.read_sid_map).parameters) == ["live"]:
+    # Old shape: the caller's stale set must not keep the dead record alive.
+    kept = module.read_sid_map({"terminal_1", "terminal_2"})
+else:
+    kept = module.read_sid_map("session")
+assert set(kept) == {"live"}, kept
+entries = json.loads(module.SID_MAP.read_text(encoding="utf-8"))
+assert set(entries) == {"live"}, entries
+PY
+    assert_success
+}
