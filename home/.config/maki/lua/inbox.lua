@@ -245,17 +245,33 @@ function M.watch(opts)
   -- One drain at a time: delivery can yield, and the other tick must not read a
   -- message this one has delivered but not yet deleted.
   local draining = false
+  local tick_count = 0
+  -- Without a heartbeat a stopped loop and an empty queue look identical from
+  -- outside: on 2026-12-07 the loop had been dead since 23:04 and every worker
+  -- report queued behind it went unread while worker_watch closed the panes as
+  -- "finished without a report". The file answers "is the loop alive" in one ls.
+  local beat_path = root .. "/watch/inbox.beat"
+  local function beat(text)
+    pcall(maki.fs.mkdir, root .. "/watch", { parents = true })
+    pcall(maki.fs.atomic_write, beat_path, tostring(os.time()) .. "\n" .. (text or ""))
+  end
   local function tick()
     if draining then return end
     draining = true
+    tick_count = tick_count + 1
+    local errors, delivered = {}, 0
     local ok, err = pcall(function()
       local paused = is_paused()
       for _, id in ipairs(ids() or {}) do
         local function deliver(msg)
           return M.deliver(msg, id, not paused)
         end
-        local _, derr = M.drain({ dir = M.dir(root, id), deliver = deliver })
-        if derr then maki.log.warn("inbox: " .. id .. ": " .. derr) end
+        local done, derr = M.drain({ dir = M.dir(root, id), deliver = deliver })
+        delivered = delivered + (done or 0)
+        if derr then
+          errors[#errors + 1] = id .. ": " .. derr
+          maki.log.warn("inbox: " .. id .. ": " .. derr)
+        end
       end
     end)
     -- After the drain: a message delivered now makes its session busy, which
@@ -266,14 +282,23 @@ function M.watch(opts)
     end
     draining = false
     if not ok then maki.log.warn("inbox: " .. tostring(err)) end
+    -- Thirty seconds when nothing happens, and immediately on anything that
+    -- moved or failed, so a stall is visible with a stale timestamp.
+    if not ok or #errors > 0 or delivered > 0 or tick_count % 15 == 0 then
+      beat(not ok and tostring(err) or table.concat(errors, "; "))
+    end
   end
-  maki.api.create_autocmd("TurnEnd", { callback = tick })
+  -- The loop is the primary trigger and the autocmd is only the fast path, and
+  -- both are armed independently: a reload that re-registers one and loses the
+  -- other must not leave the queue undrained.
   maki.async.spawn(function()
     while true do
       maki.async.sleep(SLEEP_MS)
       tick()
     end
   end)
+  local aok, aerr = pcall(maki.api.create_autocmd, "TurnEnd", { callback = tick })
+  if not aok then maki.log.warn("inbox: autocmd: " .. tostring(aerr)) end
 end
 
 -- The single-id form, kept for callers that own exactly one session.
