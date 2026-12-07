@@ -99,7 +99,7 @@ Each bullet leads with the piece of work, then a colon and what moved. Avoid wha
 
 ## 5. Draft it
 
-`slack_send_message_draft` with `channel_id: C0ABFJ4PM7U`, `thread_ts: <parent ts>`, `message: <the text>`.
+`slack_send_message_draft` with `channel_id: C0ABFJ4PM7U`, `thread_ts: <parent ts>`, `message: <the text>`. The draft always goes in the standup thread, never my self-DM or anywhere else, whatever my usual habit for other Slack drafts.
 
 - `attached_draft_exists`: a draft is already open in that channel. Do not delete or overwrite it; tell me to clear it and give me the text to paste.
 - Any other error: give me the text and the error verbatim.
