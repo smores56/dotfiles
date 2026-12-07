@@ -37,6 +37,14 @@ a process boundary except files: maki 0.7.4 has no cross-process control.
   generates once into `~/.local/state/maki/orchestrator.id` and resumes
   thereafter. `agents-tab` (bound to `Ctrl Alt a`) focuses the orchestrator when
   its pane is live and opens it in a new tab otherwise.
+- Completion: a lane finishes by sending its report with `send_message` and
+  stays open; nothing on the worker side closes it and there is no
+  close-on-exit. The orchestrator's worker watch tick closes the pane only when
+  the lane is idle or done, `workers/<id>/reported` is strictly newer than the
+  rest transition, and neither `paused.json` nor the lane's parked brief
+  exists; a missing report leaves the lane open. The close writes
+  `workers/<id>/closed` before the pane-close RPC, so the next tick consumes it
+  instead of reporting a vanished pane. One lane stays one long-lived session.
 - Pause: the orchestrator's `factory_pause` tool atomically writes
   `~/.local/state/agents/paused.json`, and `factory_resume` removes it. Both are
   registered only in `init.lua`'s orchestrator branch, so a worker cannot hold
@@ -68,8 +76,11 @@ a process boundary except files: maki 0.7.4 has no cross-process control.
 - Collect: `agents-collect` subscribes to this host session's `pane_exited`
   events, matches the pane against the dispatch mappings, and runs
   `agents-run collect` once per task, skipping a task that already has a
-  verdict. `desktop/.config/systemd/user/agents-collect.service` keeps it
-  running; without it a finished run's verdict is only collected by running
+  verdict. When a close marker makes the verdict `closed`, it also deletes
+  `workers/<id>.json`, the lane's `sid-map.json` entry and its presence record,
+  so the next dispatch starts clean.
+  `desktop/.config/systemd/user/agents-collect.service` keeps it running;
+  without it a finished run's verdict is only collected by running
   `agents-run collect` by hand.
 - Sessions that predate a dispatch belong to the human: the orchestrator closes
   only panes it spawned, and a close never deletes a transcript.

@@ -78,19 +78,33 @@ end
 
 -- A worker that went idle or done and then reported still has an open pane the
 -- orchestrator owes a close. The report marker is newer than the transition
--- only when its timestamp is strictly greater.
-function M.finished(workers, reported)
-  local names = {}
+-- only when its timestamp is strictly greater. The close sweeper filters this
+-- same list by its pause and park exemptions, so the digest and the close
+-- always agree on which panes are finished.
+function M.resting(workers, reported)
+  local out = {}
   for _, worker in ipairs(workers or {}) do
     if REST[status(worker.status)] then
       local active_at = tonumber(worker.active_at) or 0
       local at = tonumber((reported or {})[worker.id])
       if active_at > 0 and at and at > active_at then
-        names[#names + 1] = worker.slug or worker.id
+        out[#out + 1] = worker
       end
     end
   end
-  table.sort(names)
+  table.sort(out, function(a, b)
+    local left, right = a.slug or a.id, b.slug or b.id
+    if left ~= right then return left < right end
+    return a.id < b.id
+  end)
+  return out
+end
+
+function M.finished(workers, reported)
+  local names = {}
+  for _, worker in ipairs(M.resting(workers, reported)) do
+    names[#names + 1] = worker.slug or worker.id
+  end
   return names
 end
 

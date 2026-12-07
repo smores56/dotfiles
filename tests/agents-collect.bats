@@ -19,6 +19,8 @@ setup() {
     export WORKERS=$XDG_STATE_HOME/agents/workers
     export RUNS=$XDG_STATE_HOME/agents/runs
     export PARKED=$XDG_STATE_HOME/agents/parked
+    export SESSIONS=$XDG_STATE_HOME/agents/sessions
+    export SID_MAP=$XDG_STATE_HOME/agents/sid-map.json
     mkdir -p "$WORKERS" "$PARKED"
     # The pane table decides the sweep, and this mapping's pane is still live:
     # the exit event below is what collects it.
@@ -281,4 +283,33 @@ watch() {
     assert_equal "$daemon_status" 0
     refute_gate
     verdict run1 task1 closed
+}
+
+@test "a collected close removes the worker record, sid-map entry and presence" {
+    worker w1 run1 task1 terminal_7
+    worker w2 run2 task2 terminal_8
+    task_dir run1 task1
+    task_dir run2 task2
+    mkdir -p "$WORKERS/w1" "$SESSIONS"
+    : >"$WORKERS/w1/closed"
+    printf '{"id": "w1", "updated_at": 1}\n' > "$SESSIONS/w1.json"
+    python3 - "$SID_MAP" <<'PY'
+import json, sys
+json.dump({
+    "w1": {"id": "w1", "pane": "terminal_7", "created": 1},
+    "other": {"id": "w2", "pane": "terminal_8", "created": 1},
+}, open(sys.argv[1], "w"))
+PY
+    printf '{"event":"pane_closed","pane_id":"terminal_7","tab_id":0}\n' > "$EVENTS"
+    watch
+    assert_equal "$daemon_status" 0
+    verdict run1 task1 closed
+    run test ! -e "$WORKERS/w1.json"
+    assert_success
+    run test ! -e "$SESSIONS/w1.json"
+    assert_success
+    run python3 -c 'import json,sys; m=json.load(open(sys.argv[1])); assert "w1" not in m and m["other"]["id"] == "w2"' "$SID_MAP"
+    assert_success
+    run test -e "$WORKERS/w2.json"
+    assert_success
 }

@@ -17,6 +17,8 @@ even after the session it belonged to is gone.
 """
 
 import argparse
+import contextlib
+import fcntl
 import json
 import os
 import re
@@ -34,6 +36,9 @@ AGENTS_RUN = os.environ.get("AGENTS_RUN_BIN") or "agents-run"
 WORKERS = agents_zellij.agents_state() / "workers"
 RUNS = agents_zellij.agents_state() / "runs"
 PARKED = agents_zellij.agents_state() / "parked"
+SESSIONS = agents_zellij.agents_state() / "sessions"
+SID_MAP = agents_zellij.agents_state() / "sid-map.json"
+SID_LOCK = agents_zellij.agents_state() / "sid-map.lock"
 
 # The shape agents-run accepts: a component that does not match it, or one that
 # is only dots, would escape the runs directory this path is built from.
@@ -227,6 +232,59 @@ def write_atomic(path, text):
     os.replace(str(pending), str(path))
 
 
+@contextlib.contextmanager
+def sid_lock():
+    """The same lock agents-dispatch takes around the one slug map."""
+    SID_LOCK.parent.mkdir(parents=True, exist_ok=True)
+    with open(SID_LOCK, "a+", encoding="utf-8") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(handle, fcntl.LOCK_UN)
+
+
+def forget_sid(session_id):
+    """Drop every slug entry that names this session, rewriting only on a change."""
+    with sid_lock():
+        try:
+            entries = json.loads(SID_MAP.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return
+        if not isinstance(entries, dict):
+            return
+        kept = {
+            slug: entry for slug, entry in entries.items()
+            if not (isinstance(entry, dict) and entry.get("id") == session_id)
+        }
+        if len(kept) == len(entries):
+            return
+        write_atomic(SID_MAP, json.dumps(kept, separators=(",", ":")) + "\n")
+
+
+def retire(path):
+    """Remove the state a deliberately closed lane leaves behind.
+
+    The close marker is the evidence the pane left on purpose, so once its
+    verdict is recorded the worker mapping, the lane's slug-map entry and its
+    (now expired) presence record are dead weight. Left alone they wait for the
+    next dispatch of the same session id.
+    """
+    session_id = path.stem
+    try:
+        path.unlink()
+    except OSError:
+        pass
+    try:
+        forget_sid(session_id)
+    except OSError as error:
+        log("cannot update %s for %s: %s" % (SID_MAP, session_id, error))
+    try:
+        (SESSIONS / (session_id + ".json")).unlink()
+    except OSError:
+        pass
+
+
 def report(record, task_dir, contract, verdict, reason):
     """Record a verdict that needs no gate, so it is never collected again."""
     document = {
@@ -273,6 +331,8 @@ def collect(path, record, done):
     if already is not None:
         verdict, reason = already
         report(record, task_dir, contract, verdict, reason)
+        if verdict == "closed":
+            retire(path)
         with worker_lock:
             active.discard(key)
             done.add(key)

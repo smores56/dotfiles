@@ -14,10 +14,12 @@
 local M = {}
 
 local factory = require("factory")
+local housekeeping = require("housekeeping")
 local sessions = require("sessions")
 
 local INTERVAL_MS = 1000
 local JOB_TIMEOUT_MS = 5000
+local close_seq = 0
 
 -- The statuses worth waking the orchestrator for. Done is quiet because the
 -- worker already reports completion with send_message; Working, Idle, Quiet,
@@ -121,6 +123,26 @@ local function report_at(source, id)
   if type(source) == "function" then return tonumber(source(id)) end
   if type(source) == "table" then return tonumber(source[id]) end
   return nil
+end
+
+local function paused(value)
+  if type(value) == "function" then return value() == true end
+  return value == true
+end
+
+-- The resting, reported lanes a tick owes a close, minus the paused factory
+-- and any lane with a parked brief. The finish predicate is housekeeping's, so
+-- the digest and the close agree; a missing report marker is never a close.
+-- The exemptions are functions in the tick, so they are read at close time.
+function M.sweep(workers, reported, opts)
+  opts = opts or {}
+  local out = {}
+  for _, worker in ipairs(housekeeping.resting(workers, reported)) do
+    if not paused(opts.paused) and not (opts.parked and opts.parked(worker.id)) then
+      out[#out + 1] = worker
+    end
+  end
+  return out
 end
 
 -- The close marker is consumed when the vanished pane is accounted for, so a
@@ -239,6 +261,31 @@ function M.tick(opts)
       elseif prev[note.id] ~= nil then
         next_prev[note.id] = prev[note.id]
       end
+    end
+  end
+
+  -- The tick also owes a close for a lane that finished and reported. The
+  -- close happens after the notes above so the vanished accounting still sees
+  -- the pane; the marker the close writes keeps the next tick quiet.
+  if opts.close then
+    local workers, reported = {}, {}
+    for id, row in pairs(next_prev) do
+      workers[#workers + 1] = {
+        id = id,
+        slug = row.slug,
+        status = row.status,
+        active_at = row.active_at,
+        pane = row.pane,
+      }
+    end
+    for _, worker in ipairs(workers) do
+      reported[worker.id] = report_at(opts.reported, worker.id)
+    end
+    for _, worker in ipairs(M.sweep(workers, reported, {
+      paused = opts.paused_now,
+      parked = opts.parked,
+    })) do
+      opts.close(worker)
     end
   end
   return sent, next_prev
@@ -405,6 +452,68 @@ function M.reported(root, id)
   return tonumber(maki.fs.read(root .. "/workers/" .. id .. "/reported"))
 end
 
+local function helper_bin()
+  local value = maki.uv.os_getenv("AGENTS_ZELLIJ_RPC")
+  if type(value) == "string" and value ~= "" then return value end
+  return "agents-zellij-rpc"
+end
+
+local function request_path(root)
+  close_seq = close_seq + 1
+  local sec, usec = maki.uv.gettimeofday()
+  return string.format(
+    "%s/tool-state/tmp/close-%d-%06d-%d.json",
+    root,
+    sec,
+    usec,
+    close_seq
+  )
+end
+
+-- One close through agents-zellij-rpc: the helper writes the worker's `closed`
+-- marker before the close RPC, so the next tick consumes it instead of raising
+-- a vanished notice. The request rides a file and an argv table, never a shell
+-- string. A failure leaves the lane open for the next tick to retry.
+local function close_pane(root, session, pane)
+  local request = { op = "close_pane", pane = "terminal_" .. tostring(pane), session = session }
+  local encoded, encode_err = maki.json.encode(request)
+  if type(encoded) ~= "string" then
+    return nil, "could not encode close request: " .. tostring(encode_err)
+  end
+  local dir = root .. "/tool-state/tmp"
+  local made, mkdir_err = maki.fs.mkdir(dir, { parents = true })
+  if not made then
+    return nil, "could not prepare close dir: " .. tostring(mkdir_err)
+  end
+  local path = request_path(root)
+  local wrote, write_err = maki.fs.atomic_write(path, encoded)
+  if not wrote then
+    return nil, "could not write close request: " .. tostring(write_err)
+  end
+  local id, start_err = maki.fn.jobstart(
+    { helper_bin(), "--request", path },
+    { scope = "plugin" }
+  )
+  if not id then
+    maki.fs.rm(path, { force = true })
+    return nil, "could not start agents-zellij-rpc: " .. tostring(start_err)
+  end
+  local result, wait_err = maki.fn.jobwait(id, JOB_TIMEOUT_MS)
+  maki.fs.rm(path, { force = true })
+  if not result then
+    return nil, "agents-zellij-rpc did not finish: " .. tostring(wait_err)
+  end
+  local raw = result.stdout
+  if type(raw) == "table" then raw = table.concat(raw, "\n") end
+  if type(raw) ~= "string" then raw = "" end
+  local ok, decoded = pcall(maki.json.decode, raw)
+  if not ok or type(decoded) ~= "table" or decoded == maki.NIL then
+    return nil, "agents-zellij-rpc returned invalid JSON"
+  end
+  if not decoded.ok then return nil, tostring(decoded.error) end
+  return true
+end
+
 -- Without wake the note still lands at the session's next turn; it just does
 -- not start one while the factory is paused.
 function M.deliver(note, session, wake)
@@ -463,9 +572,19 @@ function M.setup(opts)
       session = session,
       now = os.time(),
       paused = is_paused(),
+      paused_now = is_paused,
       reported = function(id) return M.reported(root, id) end,
       closed = function(id) return sessions.take_closed(root, id) end,
       briefed = function(id) return M.briefed(root, id) end,
+      parked = function(id) return M.briefed(root, id) end,
+      close = function(worker)
+        if type(worker.pane) ~= "string" or worker.pane == "" then return end
+        local ok, cerr = close_pane(root, host, worker.pane)
+        if not ok then
+          local name = worker.slug or worker.id
+          maki.log.warn("worker_watch: close " .. tostring(name) .. ": " .. tostring(cerr))
+        end
+      end,
       notify = function(note, wake) return M.deliver(note, session, wake) end,
     })
     if not M.same(next_prev, prev) then M.save(root, session, next_prev) end
