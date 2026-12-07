@@ -98,6 +98,8 @@ focused session.
 
 ## macOS-only
 
+`cmd-ctrl-s` opens Slack on the self-DM, so a stray Enter reaches no one.
+
 `cmd-ctrl-l` runs `aerospace-layout`, which launches whichever of those apps has
 no window, then rebuilds the standing layout from each app's first window: Zellij left of Chrome on `primary`, and Mail over
 Calendar left of Slack on `secondary`. Other windows stay, to the right.

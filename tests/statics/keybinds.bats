@@ -157,3 +157,13 @@ setup() {
     run grep -qF '`Ctrl Alt A`' "$page"
     assert_success
 }
+
+# Slack sends on Enter, so the chord lands on the self-DM, where a stray send
+# reaches no one. macOS-only: Slack runs only on the work Mac.
+@test "cmd-ctrl-s opens Slack on the self-DM" {
+    bind="cmd-ctrl-s = 'exec-and-forget /usr/bin/open \"slack://channel?team=T071N861W3E&id=D0C6LGMPJD9\"'"
+    run grep -qxF "$bind" "$aero"
+    assert_success
+    run grep -qF '`cmd-ctrl-s` opens Slack on the self-DM' "$dotfiles_root/desktop/KEYBINDS.md"
+    assert_success
+}
