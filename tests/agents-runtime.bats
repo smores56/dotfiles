@@ -241,9 +241,13 @@ run_orchestrator() {
     assert_failure
 }
 
-@test "the retired orchestrator tab bind is gone" {
-    run grep -q 'Ctrl Alt a' "$dotfiles_root/home/.config/zellij/config.kdl.tera"
-    assert_failure
+@test "the orchestrator bind runs the focus helper" {
+    # The chord came back for the one helper that focuses and stacks, not for
+    # the retired tab helper.
+    run grep -qF 'bind "Ctrl Alt a"' "$dotfiles_root/home/.config/zellij/config.kdl.tera"
+    assert_success
+    run grep -qF 'Run "agents-focus-orchestrator"' "$dotfiles_root/home/.config/zellij/config.kdl.tera"
+    assert_success
 }
 
 @test "the tab helper parses" {

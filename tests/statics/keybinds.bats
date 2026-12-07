@@ -78,7 +78,7 @@ setup() {
 }
 
 @test "both platforms bind the same action letters" {
-    for pair in T:t I:i B:b O:o E:e D:d W:w V:v F:f L:l Comma:comma; do
+    for pair in T:t I:i A:a B:b O:o E:e D:d W:w V:v F:f L:l Comma:comma; do
         nkey=${pair%%:*}
         akey=${pair##*:}
         run -1 grep -qF "\"Mod+$nkey\"" "$umbriel" || break
@@ -114,4 +114,35 @@ setup() {
     # niri-only surface: screenshots, layout presets, centre-visible-columns.
     run sh -c "grep -v '^#' '$umbriel' | grep -qE 'Print|screenshot|switch-layout|center-visible-columns'"
     assert_failure
+}
+
+@test "the orchestrator chord runs the one helper from both desktops and a pane" {
+    helper=$dotfiles_root/home/.local/bin/agents-focus-orchestrator
+    page=$dotfiles_root/desktop/KEYBINDS.md
+    zellij=$dotfiles_root/home/.config/zellij/config.kdl.tera
+    run test -x "$helper"
+    assert_success
+
+    run grep -qF '"Mod+A" = { action = "spawn agents-focus-orchestrator", repeat = false }' "$umbriel"
+    assert_success
+    aero_bind="cmd-ctrl-a = 'exec-and-forget \"\$HOME/.local/bin/agents-focus-orchestrator\"'"
+    run grep -qF "$aero_bind" "$aero"
+    assert_success
+
+    # Inside zellij the bind keeps the client: the same background Run shape as
+    # the inbox toggle, not an attach that would replace the current pane.
+    run grep -qF 'bind "Ctrl Alt a"' "$zellij"
+    assert_success
+    run grep -qF 'Run "agents-focus-orchestrator"' "$zellij"
+    assert_success
+    run sh -c "grep -A3 'bind \"Ctrl Alt a\"' '$zellij' | grep -qF 'background true'"
+    assert_success
+
+    # The page names the same three entry points the configs carry.
+    run grep -qF '| orchestrator | `Mod+A` | `cmd-ctrl-a` |' "$page"
+    assert_success
+    run grep -qF '`Mod+A` / `Cmd+Ctrl+A` run `agents-focus-orchestrator`' "$page"
+    assert_success
+    run grep -qF '`Ctrl Alt A`' "$page"
+    assert_success
 }

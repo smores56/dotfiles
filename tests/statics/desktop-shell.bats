@@ -79,19 +79,21 @@ load ../helpers
 }
 
 # The inbox is a panel window the desktop app toggles, so the chord is an Act
-# letter on both platforms and the agents tab it replaced is gone.
-@test "the inbox opens from Mod+I and no longer from Mod+A" {
+# letter on both platforms. Mod+A came back for the orchestrator helper, not
+# for an agents tab.
+@test "the inbox opens from Mod+I and Mod+A raises the orchestrator" {
     run grep -qxF '"Mod+I" = { action = "spawn zellij-inbox", repeat = false }' \
         "$dotfiles_root/desktop/.config/umbriel/config.toml.tera"
     assert_success
     launcher="cmd-ctrl-i = 'exec-and-forget \"\$HOME/.local/bin/zellij-inbox\"'"
     run grep -qxF "$launcher" "$dotfiles_root/work/.config/aerospace/aerospace.toml.tera"
     assert_success
-    run grep -qF '"Mod+A"' "$dotfiles_root/desktop/.config/umbriel/config.toml.tera"
-    assert_failure
+    run grep -qF '"Mod+A" = { action = "spawn agents-focus-orchestrator", repeat = false }' \
+        "$dotfiles_root/desktop/.config/umbriel/config.toml.tera"
+    assert_success
     run grep -qE '^[[:space:]]*cmd-ctrl-a[[:space:]]*=' \
         "$dotfiles_root/work/.config/aerospace/aerospace.toml.tera"
-    assert_failure
+    assert_success
     run test -x "$dotfiles_root/home/.local/bin/zellij-inbox"
     assert_success
 }

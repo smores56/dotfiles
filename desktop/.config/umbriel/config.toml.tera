@@ -141,6 +141,9 @@ lid_open = "umbriel msg output-enable eDP-1"
 
 # Applications. Same letters as macOS; Act is Mod.
 "Mod+T" = { action = "spawn zellij-terminal {{ vars.hostname }}", repeat = false }
+# Return to the orchestrator: the same helper the macOS and zellij chords run
+# creates or raises the session, opens the agents tab and stacks its sessions.
+"Mod+A" = { action = "spawn agents-focus-orchestrator", repeat = false }
 # The inbox is the agents' dashboard: one panel window over the session, which
 # the helper maximizes when the toggle opened it.
 "Mod+I" = { action = "spawn zellij-inbox", repeat = false }

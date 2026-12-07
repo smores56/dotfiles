@@ -88,6 +88,14 @@ keybinds {
                 background true
             }
         }
+
+        // Return to the orchestrator from inside a pane. The desktop chords run
+        // the same helper, and a background run leaves this pane and client up.
+        bind "Ctrl Alt a" {
+            Run "agents-focus-orchestrator" {
+                background true
+            }
+        }
     }
 }
 explicit_theme_hue "dark"
