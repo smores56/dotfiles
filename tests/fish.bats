@@ -188,8 +188,14 @@ fish_extra=()
 fish_run() { # fish_run <home> <fish args...>
     local home=$1
     shift
+    # fish regenerates ~/.cache/fish/generated_completions when it exits, and a
+    # HOME inside BATS_TEST_TMPDIR races bats removing that directory. One cache
+    # per machine: the generation happens once, long before any teardown.
+    local cache=${FISH_TEST_CACHE:-/var/tmp/dotfiles-fish-cache}
+    mkdir -p "$cache"
     (cd "$home" && env -i HOME="$home" PATH="$base_path" TERM=xterm-256color \
-        "${fish_extra[@]}" "$home/.local/bin/fish" "$@" </dev/null)
+        XDG_CACHE_HOME="$cache" "${fish_extra[@]}" \
+        "$home/.local/bin/fish" "$@" </dev/null)
 }
 
 fish_at() { # fish_at <home> <fish args...>: stderr lands in $BATS_TEST_TMPDIR/fish.err
