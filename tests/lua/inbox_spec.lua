@@ -42,6 +42,11 @@ local function memory(files)
         fs.files[from] = nil
         return true
     end
+    function fs.remove(path)
+        if not fs.files[path] then return nil, "missing " .. path end
+        fs.files[path] = nil
+        return true
+    end
     function fs.dir(path)
         if not fs.dirs[path] then return nil, "dir: path does not exist: " .. path end
         local out = {}
@@ -85,8 +90,28 @@ test("drain delivers oldest first as decoded messages", function()
     eq(n, 2)
     eq(table.concat(got, ","), "prompt:first,prompt:second")
     eq(fs.files["/q/abc/inbox/1.json"], nil)
-    eq(fs.files["/q/abc/delivered/1.json"], '{"op":"prompt","text":"first"}')
-    eq(fs.files["/q/abc/delivered/2.json"], '{"op":"prompt","text":"second"}')
+    eq(fs.files["/q/abc/inbox/2.json"], nil)
+    eq(fs.files["/q/abc/delivered/1.json"], nil)
+    eq(fs.files["/q/abc/delivered/2.json"], nil)
+end)
+
+test("delivery runs before the message is deleted", function()
+    local fs = memory()
+    fs.dirs["/q/abc/inbox"] = true
+    fs.files["/q/abc/inbox/1.json"] = '{"op":"prompt","text":"hello"}'
+    local present
+    local n = inbox.drain({
+        dir = "/q/abc/inbox",
+        io = fs,
+        decode = decode,
+        deliver = function()
+            present = fs.files["/q/abc/inbox/1.json"]
+            return true
+        end,
+    })
+    eq(n, 1)
+    eq(present, '{"op":"prompt","text":"hello"}')
+    eq(fs.files["/q/abc/inbox/1.json"], nil)
 end)
 
 test("a bare text is a prompt", function()
@@ -136,7 +161,8 @@ test("a focus message carries no text", function()
     eq(n, 1)
     eq(got.op, "focus")
     eq(got.text, nil)
-    eq(fs.files["/q/abc/delivered/1.json"], '{"op":"focus"}')
+    eq(fs.files["/q/abc/inbox/1.json"], nil)
+    eq(fs.files["/q/abc/delivered/1.json"], nil)
 end)
 
 test("a missing queue is empty, not an error", function()
@@ -411,6 +437,7 @@ test("a paused watch drains without waking and resumes on unpause", function()
             dir = fs.dir,
             read = fs.read,
             rename = fs.rename,
+            rm = fs.remove,
             mkdir = fs.mkdir,
             atomic_write = fs.write,
         },
@@ -436,7 +463,8 @@ test("a paused watch drains without waking and resumes on unpause", function()
     eq(#calls, 1)
     eq(calls[1].text, "hello")
     eq(calls[1].wake, false)
-    eq(fs.files["/state/agents/queue/abc/delivered/1.json"], '{"op":"prompt","text":"hello"}')
+    eq(fs.files["/state/agents/queue/abc/inbox/1.json"], nil)
+    eq(fs.files["/state/agents/queue/abc/delivered/1.json"], nil)
 
     fs.files["/state/agents/queue/abc/inbox/2.json"] = '{"op":"prompt","text":"again"}'
     paused = false
@@ -444,7 +472,8 @@ test("a paused watch drains without waking and resumes on unpause", function()
     eq(#calls, 2)
     eq(calls[2].text, "again")
     eq(calls[2].wake, true)
-    eq(fs.files["/state/agents/queue/abc/delivered/2.json"], '{"op":"prompt","text":"again"}')
+    eq(fs.files["/state/agents/queue/abc/inbox/2.json"], nil)
+    eq(fs.files["/state/agents/queue/abc/delivered/2.json"], nil)
 end)
 
 print(string.format("%d passed, %d failed", passed, failed))

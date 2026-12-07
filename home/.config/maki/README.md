@@ -21,9 +21,11 @@ a process boundary except files: maki 0.7.4 has no cross-process control.
 - Queue: `~/.local/state/agents/queue/<id>/inbox` (mode 0700). `send_message`
   writes one JSON file per message: `{"op":"prompt","text":...}` or
   `{"op":"focus"}`, with a bare `{"text":...}` meaning prompt. The owning
-  session drains it on turn end and a 2s tick and renames each file into
-  `delivered/`, which is the only acknowledgement. Delivery is at-least-once: a
-  crash mid-delivery repeats that message on the next drain.
+  session drains it on turn end and a 2s tick and deletes each file once
+  delivery returns, which is the only acknowledgement. Delivery is
+  at-least-once: a crash between delivery and the delete repeats that message
+  on the next drain. The old `delivered/` archives are inert; drop them once
+  with `rm -rf ~/.local/state/agents/queue/*/delivered`.
 - Resume: `agents-session <id> [brief|-]` focuses a live id, resumes a stored
   id in its recorded cwd, and otherwise starts it with the brief (`-` reads
   stdin). `agents-worker` stays a straight alias. Never start a second session

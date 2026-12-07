@@ -5,8 +5,8 @@
 -- a user prompt, so inter-session traffic never becomes a user turn.
 --
 -- The queue belongs to the id: <state>/agents/queue/<id>/inbox, one JSON
--- message per file. The rename into delivered/ is the acknowledgement, so a
--- crash between delivering and renaming replays the message (at-least-once)
+-- message per file. Deleting the file after delivery is the acknowledgement, so
+-- a crash between delivering and deleting replays the message (at-least-once)
 -- rather than losing it.
 
 local M = {}
@@ -44,6 +44,7 @@ function M.io()
     -- message file has to be: a reader must not see it before it is whole.
     write = function(path, text) return maki.fs.atomic_write(path, text) end,
     rename = function(from, to) return maki.fs.rename(from, to) end,
+    remove = function(path) return maki.fs.rm(path, { force = true }) end,
     mkdir = function(path) return maki.fs.mkdir(path, { parents = true }) end,
   }
 end
@@ -158,7 +159,6 @@ function M.drain(opts)
   M.order(names)
 
   local base = dir:match("^(.*)/inbox$") or dir
-  local delivered = base .. "/delivered"
   local bad = base .. "/bad"
   local done = 0
   for _, name in ipairs(names) do
@@ -178,9 +178,10 @@ function M.drain(opts)
     end
     local ok, derr = deliver(msg)
     if not ok then return done, derr end
-    io.mkdir(delivered)
-    local moved, merr = io.rename(dir .. "/" .. name, delivered .. "/" .. name)
-    if not moved then return done, merr end
+    -- Delivery precedes the delete, so a crash here replays the message; the
+    -- remove is the acknowledgement.
+    local removed, rerr = io.remove(dir .. "/" .. name)
+    if not removed then return done, rerr end
     done = done + 1
   end
   return done
@@ -242,7 +243,7 @@ function M.watch(opts)
   local ids = opts.ids or live_ids
   local ticks = opts.ticks or {}
   -- One drain at a time: delivery can yield, and the other tick must not read a
-  -- message this one has delivered but not yet renamed.
+  -- message this one has delivered but not yet deleted.
   local draining = false
   local function tick()
     if draining then return end

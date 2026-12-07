@@ -5,7 +5,7 @@
 -- consumes it from the tick the inbox already runs (TurnEnd plus every 2s).
 --
 -- The ack is the rename to <id>.taken BEFORE the dispatch. The inbox's own
--- contract renames after delivery, which a reload would replay on the next
+-- contract deletes after delivery, which a reload would replay on the next
 -- generation; taking the request first makes it at-most-once. A failed dispatch
 -- renames it back so the next tick retries instead of looping.
 
