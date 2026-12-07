@@ -35,3 +35,27 @@ gate_stamp_write() {
     path=$(gate_stamp_path) || return 1
     mkdir -p "${path%/*}" && : >"$path"
 }
+
+# gate_lock <path>: hold the machine's one gate lock for the rest of this shell.
+# A directory, not flock(1), so the gate runs the same on Linux and macOS; a
+# lock whose recorded holder has died is taken over, and the wait is bounded so
+# a stuck holder fails loudly. GATE_LOCK_WAIT is in seconds.
+gate_lock() {
+    GATE_LOCK_DIR=$1.d
+    waited=0
+    while ! mkdir "$GATE_LOCK_DIR" 2>/dev/null; do
+        holder=$(cat "$GATE_LOCK_DIR/pid" 2>/dev/null || :)
+        if [ -n "$holder" ] && ! kill -0 "$holder" 2>/dev/null; then
+            rm -rf "$GATE_LOCK_DIR"
+            continue
+        fi
+        if [ "$waited" -ge "${GATE_LOCK_WAIT:-1800}" ]; then
+            echo "gate: $1 was held for $waited seconds" >&2
+            return 1
+        fi
+        sleep 1
+        waited=$((waited + 1))
+    done
+    printf '%s\n' "$$" >"$GATE_LOCK_DIR/pid"
+    trap 'rm -rf "$GATE_LOCK_DIR"' EXIT
+}

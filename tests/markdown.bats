@@ -13,6 +13,8 @@ setup() {
     # proves discovery instead of reading the machine's own config.
     fake_home=$BATS_TEST_TMPDIR/home
     mkdir -p "$fake_home/.config/rumdl"
+    # rumdl prints the resolved path, and macOS has /var under /private.
+    fake_home=$(cd "$fake_home" && pwd -P)
     cp "$dotfiles_root/home/.config/rumdl/rumdl.toml" "$fake_home/.config/rumdl/rumdl.toml"
 
     # 39 four-letter words: 39 * 4 + 38 spaces = 194 characters, with no
@@ -116,7 +118,8 @@ PY
 
 @test "the Helix formatter reflows a 194-character paragraph to at most 120" {
     [ "$(awk 'NR == 3 { print length }' "$prose_file")" -eq 194 ]
-    mapfile -t formatter < <(formatter_argv)
+    formatter=()  # no mapfile: macOS runs bats under bash 3.2
+    while IFS= read -r arg; do formatter+=("$arg"); done < <(formatter_argv)
     [ "${#formatter[@]}" -ge 2 ]
     cd "$prose_dir" || return 1  # Helix runs the formatter in the buffer's dir.
     run --separate-stderr env HOME="$fake_home" XDG_CONFIG_HOME="$fake_home/.config" \

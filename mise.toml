@@ -16,11 +16,9 @@ alias = "check:changed"
 # A selection can be every suite (a tags.tsv or harness change), which is the
 # same load as check:all, so this task takes the same lock. A narrow selection
 # waits at most one gate behind and never fights one for the disk.
-run = '''lock="${XDG_RUNTIME_DIR:-/var/tmp}/dotfiles-gate-all.lock"
-exec 8>"$lock"
-flock -w 1800 8 || { echo "gate: $lock was held for 30 minutes" >&2; exit 1; }
+run = '''. ./scripts/check-gate.sh &&
+gate_lock "${XDG_RUNTIME_DIR:-/var/tmp}/dotfiles-gate-all.lock" &&
 sh tests/tags.sh --changed --base origin/main --run &&
-. ./scripts/check-gate.sh &&
 { gate_stamp_write || :; }'''
 
 # The full suite, explicitly: CI runs it directly, and a merge to main runs it
@@ -37,11 +35,9 @@ description = "Run the gate: every suite and static check, in parallel"
 # One full gate at a time per machine: two of these at 16 jobs each leave a
 # deleted fixture HOME in uninterruptible I/O for minutes, which reads as a hang.
 # The wait is bounded so a leaked lock fails loudly instead of stalling forever.
-run = '''lock="${XDG_RUNTIME_DIR:-/var/tmp}/dotfiles-gate-all.lock"
-exec 8>"$lock"
-flock -w 1800 8 || { echo "gate: $lock was held for 30 minutes" >&2; exit 1; }
-TMPDIR=/var/tmp bats --jobs "$(nproc)" -r tests/ &&
-. ./scripts/check-gate.sh &&
+run = '''. ./scripts/check-gate.sh &&
+gate_lock "${XDG_RUNTIME_DIR:-/var/tmp}/dotfiles-gate-all.lock" &&
+TMPDIR=/var/tmp bats --jobs "$(getconf _NPROCESSORS_ONLN)" -r tests/ &&
 { gate_stamp_write || :; }'''
 
 # mise appends the arguments to the script as words, so the selection has to run

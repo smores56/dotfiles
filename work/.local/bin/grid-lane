@@ -1,31 +1,41 @@
 #!/usr/bin/env python3
 """Run one Baseten Grid worker lane:
 
-    grid-lane [--model M] [--allow RULE]... <repo> <branch> <brief|->
+    grid-lane [--model M] <repo> <branch> <brief|->
 
-The lane is a headless Claude Code run (`claude -p`) in
-`<repo>/.worktrees/<slug>`, where the slug is the branch's last segment. It runs
-restricted on the Grid settings `baseten grid setup` wrote, merged with the
-tracked lane policy plus any `--allow` rules (a repo's own gate command), from
-an environment with Anthropic and cloud credentials removed. Headless because
-`claude --bg` refuses an untrusted folder and every lane worktree is new.
+The lane is a headless Claude Code run (`claude -p --bare --restricted`) in
+`<repo>/.worktrees/<slug>`, where the slug is the branch's last segment, on the
+Grid settings `baseten grid setup` wrote merged with the tracked lane policy.
+Its commands run in Claude Code's sandbox: no network, no reads under `~`
+beyond the toolchains and this repository, writes only in the worktree. The
+lane edits files and reports; this launcher, outside the sandbox, commits the
+work with the message the report names, never running a git hook. Pushing is
+`grid-lanes push`, after review. Headless because `claude --bg` refuses an
+untrusted folder and every lane worktree is new.
 
 The orchestrator runs this as a background task, so the exit is its completion
-signal: 0 the lane reported done, 1 the lane ran and did not (or used a
-non-Grid model), 3 the launcher refused to start it. A quiet fallback to
-Anthropic is the failure the model check guards.
+signal: 0 the lane reported done and its work is committed, 1 the lane ran and
+did not (or used a non-Grid model, or timed out), 3 the launcher refused to
+start it. A quiet fallback to Anthropic is the failure the model check guards.
 """
 
 import fcntl
 import json
 import os
 import re
+import shutil
 import signal
 import subprocess
 import sys
+import time
 from pathlib import Path
 
+import grid_lane_state as state_lib
+
 LANE_CAP = 5
+BUDGET_USD = "10"
+TIMEOUT = int(os.environ.get("GRID_LANE_TIMEOUT") or 3 * 3600)
+GRID_URL = "https://grid.baseten.co"
 MODELS = {
     "flash": "deepseek-ai/deepseek-v4-1-flash-1017--baseten[1m]",
     "glm-5.4": "zai-org/glm-5-4--baseten[1m]",
@@ -34,14 +44,15 @@ DEFAULT_MODEL = "flash"
 GRID_MODEL = re.compile(r"--baseten(\[1m\])?$")
 PROTECTED = {"main", "master", "qa", "prod"}
 SLUG = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
-# Credentials a lane never needs: it pushes its branch through git's own
-# credential helper and reaches nothing else.
-STRIPPED = ("ANTHROPIC_", "CLAUDE", "GH_", "GITHUB_", "CLOUDSDK_", "GOOGLE_",
-            "AWS_", "AZURE_", "POSTGRES_", "KUBECONFIG")
+KEPT_ENV = {"PATH", "HOME", "USER", "LOGNAME", "SHELL", "TERM", "LANG", "TMPDIR",
+            "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME"}
 MODEL_SLOTS = ("ANTHROPIC_MODEL", "ANTHROPIC_SMALL_FAST_MODEL", "CLAUDE_CODE_AUTO_MODE_MODEL",
                "CLAUDE_CODE_SUBAGENT_MODEL", "ANTHROPIC_DEFAULT_HAIKU_MODEL",
                "ANTHROPIC_DEFAULT_SONNET_MODEL", "ANTHROPIC_DEFAULT_OPUS_MODEL")
-USAGE = "usage: grid-lane [--model flash|glm-5.4|<grid id>] [--allow RULE]... <repo> <branch> <brief|->\n"
+STATUS = re.compile(r"^status: (done|blocked|failed)[ \t]*$", re.M)
+COMMIT = re.compile(r"^commit: ((?:feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)"
+                    r"(?:\([\w./-]+\))?!?: \S[^\n]{0,99})[ \t]*$", re.M)
+USAGE = "usage: grid-lane [--model flash|glm-5.4|<grid id>] <repo> <branch> <brief|->\n"
 
 
 def refuse(message):
@@ -52,10 +63,6 @@ def refuse(message):
 def fail(message):
     sys.stderr.write("grid-lane: %s\n" % message)
     sys.exit(1)
-
-
-def xdg(var, default):
-    return Path(os.environ.get(var) or Path.home() / default)
 
 
 def load_json(path, what):
@@ -75,28 +82,36 @@ def resolve_model(name, grid):
     return model
 
 
-def lane_settings(grid, policy, model, allow):
-    """Grid settings with the lane policy on top, every model slot pinned to the lane's model."""
+def readable(paths):
+    """Each path with its resolved target and its symlinked children's, since the
+    sandbox checks the real file and dotfiles are symlinks into a checkout."""
+    out = set()
+    for raw in paths:
+        path = Path(os.path.expanduser(raw))
+        out.update({str(path), os.path.realpath(path)})
+        if path.is_dir():
+            out.update(os.path.realpath(child) for child in path.iterdir() if child.is_symlink())
+    return sorted(out)
+
+
+def lane_settings(grid, policy, model, repo, cache):
+    """Grid settings with the lane policy on top: every model slot pinned to the
+    lane's model, and the sandbox opened to this repository and the lane cache."""
+    if grid.get("env", {}).get("ANTHROPIC_BASE_URL") != GRID_URL:
+        refuse("Grid settings do not point at %s; rerun `mise run grid:setup`" % GRID_URL)
+    sandbox = json.loads(json.dumps(policy["sandbox"]))
+    files = sandbox["filesystem"]
+    files["allowRead"] = readable([*files.get("allowRead", []), str(repo), str(cache)])
+    files["allowWrite"] = [str(cache)]
     merged = dict(grid)
-    merged["model"] = model
-    permissions = dict(policy["permissions"])
-    permissions["allow"] = [*permissions.get("allow", []), *allow]
-    merged["permissions"] = permissions
-    merged["env"] = {**grid.get("env", {}), **policy.get("env", {}),
-                     **{slot: model for slot in MODEL_SLOTS}}
+    merged.update(model=model, permissions=policy["permissions"], sandbox=sandbox)
+    merged["env"] = {**grid["env"], **policy.get("env", {}), "XDG_CACHE_HOME": str(cache),
+                     "UV_CACHE_DIR": str(cache / "uv"), **{slot: model for slot in MODEL_SLOTS}}
     return merged
 
 
 def clean_env():
-    return {k: v for k, v in os.environ.items() if not k.startswith(STRIPPED)}
-
-
-def alive(pid_file):
-    try:
-        os.kill(int(pid_file.read_text().split()[0]), 0)
-        return True
-    except (OSError, ValueError, IndexError):
-        return False
+    return {k: v for k, v in os.environ.items() if k in KEPT_ENV or k.startswith("LC_")}
 
 
 def git(repo, *argv):
@@ -109,7 +124,7 @@ def git(repo, *argv):
 def check_branch(repo, branch):
     """The branch's slug; protected, malformed and unslugged names are refused."""
     slug = branch.rsplit("/", 1)[-1]
-    if branch in PROTECTED or slug in PROTECTED:
+    if branch.casefold() in PROTECTED or slug.casefold() in PROTECTED:
         refuse("refusing protected branch %r" % branch)
     if subprocess.run(["git", "-C", str(repo), "check-ref-format", "--branch", branch],
                       capture_output=True).returncode != 0 or not SLUG.match(slug):
@@ -122,67 +137,111 @@ def worktree(repo, branch, slug):
     path = Path(repo) / ".worktrees" / slug
     git(repo, "fetch", "-q", "origin")
     if path.exists():
-        current = git(path, "rev-parse", "--abbrev-ref", "HEAD")
+        gitdir = state_lib.gitdir_of(repo, path)
+        current = gitdir and state_lib.lane_git({"gitdir": gitdir, "worktree": str(path)},
+                                                "symbolic-ref", "--short", "HEAD").stdout.strip()
         if current != branch:
-            refuse("%s is on %s, not %s" % (path, current, branch))
-        return path
+            refuse("%s is on %s, not %s" % (path, current or "no branch", branch))
+        return path, gitdir
     exists = subprocess.run(["git", "-C", str(repo), "rev-parse", "--verify", "-q", "refs/heads/" + branch],
                             capture_output=True).returncode == 0
     if exists:
         git(repo, "worktree", "add", "-q", ".worktrees/" + slug, branch)
     else:
         git(repo, "worktree", "add", "-q", ".worktrees/" + slug, "-b", branch, "origin/main")
-    return path
+    return path, state_lib.gitdir_of(repo, path)
 
 
-def write_private(path, text):
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    os.fchmod(fd, 0o600)
-    with os.fdopen(fd, "w") as handle:
-        handle.write(text)
-
-
-def claim(state, lane):
-    """Check the pause marker, the cap and this lane under one lock, then record this process."""
+def claim(state, lane, repo, branch):
+    """Check the pause marker, the cap, this lane and its name under one lock, then record this process."""
     state.mkdir(parents=True, exist_ok=True)
     with open(state / ".lock", "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        if (state / "paused").exists():
-            refuse("lanes are paused (%s); remove it to resume" % (state / "paused"))
-        if sum(alive(p) for p in state.glob("*/pid")) >= LANE_CAP:
+        if state_lib.paused_marker().exists():
+            refuse("lanes are paused (%s); `grid-lanes resume` lifts it" % state_lib.paused_marker())
+        if sum(state_lib.alive(p) for p in state.glob("*/pid")) >= LANE_CAP:
             refuse("%d lanes already live; finish one first" % LANE_CAP)
-        if alive(lane / "pid"):
+        if state_lib.alive(lane / "pid"):
             refuse("lane %s is already running" % lane.name)
+        previous = state_lib.read_record(lane)
+        if previous and (previous.get("repo"), previous.get("branch")) != (str(repo), branch):
+            refuse("lane name %s is taken by %s %s" % (lane.name, previous.get("repo"), previous.get("branch")))
         lane.mkdir(parents=True, exist_ok=True)
         (lane / "pid").write_text(str(os.getpid()))
 
 
-def run_lane(argv, cwd):
-    """Run claude, stopping it if this launcher is told to stop."""
-    child = subprocess.Popen(argv, cwd=cwd, env=clean_env(), stdin=subprocess.DEVNULL,
-                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+def private(path, flags):
+    return os.open(path, flags, 0o600)
+
+
+def run_lane(argv, cwd, stdout_path, stderr_path):
+    """Run claude in its own process group, output to files so no orphan can hold a
+    pipe open, and stop the whole group when it exits, on a signal or at the timeout."""
+    with open(stdout_path, "w", opener=private) as out, open(stderr_path, "w", opener=private) as err:
+        child = subprocess.Popen(argv, cwd=cwd, env=clean_env(), stdin=subprocess.DEVNULL,
+                                 stdout=out, stderr=err, start_new_session=True)
+
+    def stop_group():
+        try:
+            os.killpg(child.pid, signal.SIGTERM)
+        except OSError:  # gone, or only an unreaped leader (EPERM on macOS)
+            return
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            child.poll()
+            try:
+                os.killpg(child.pid, 0)
+            except OSError:
+                return
+            time.sleep(0.2)
+        try:
+            os.killpg(child.pid, signal.SIGKILL)
+        except OSError:
+            pass
 
     def stop(signum, _frame):
-        child.terminate()
+        stop_group()
         sys.exit(128 + signum)
 
-    signal.signal(signal.SIGTERM, stop)
-    signal.signal(signal.SIGINT, stop)
-    out, err = child.communicate()
-    return child.returncode, out, err
+    for signum in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+        signal.signal(signum, stop)
+    timed_out = False
+    try:
+        child.wait(timeout=TIMEOUT)
+    except subprocess.TimeoutExpired:
+        timed_out = True
+    finally:
+        stop_group()
+    child.wait()
+    return child.returncode, Path(stdout_path).read_text(), Path(stderr_path).read_text(), timed_out
+
+
+def commit_lane(record, report_text):
+    """Commit the lane's changes with its report's `commit:` message: (sha, problem)."""
+    unsafe = state_lib.tree_problem(record)
+    if unsafe:
+        return None, "left %s" % unsafe
+    dirty = state_lib.lane_git(record, "status", "--porcelain")
+    if dirty.returncode != 0:
+        return None, "git status failed: %s" % dirty.stderr.strip()
+    if dirty.stdout.strip():
+        message = COMMIT.search(report_text)
+        if not message:
+            return None, "reported done without a Conventional `commit:` line"
+        for argv in (("add", "-A"), ("commit", "-q", "-m", message.group(1))):
+            step = state_lib.lane_git(record, *argv)
+            if step.returncode != 0:
+                return None, "git %s failed: %s" % (argv[0], (step.stderr or step.stdout).strip()[-500:])
+    return state_lib.lane_git(record, "rev-parse", "HEAD").stdout.strip(), None
 
 
 def parse(argv):
-    model_name, allow = DEFAULT_MODEL, []
-    while argv[:1] in (["--model"], ["--allow"]):
+    model_name = DEFAULT_MODEL
+    if argv[:1] == ["--model"]:
         if len(argv) < 2:
             sys.stderr.write(USAGE)
             sys.exit(2)
-        if argv[0] == "--model":
-            model_name = argv[1]
-        else:
-            allow.append(argv[1])
-        argv = argv[2:]
+        model_name, argv = argv[1], argv[2:]
     if len(argv) < 3:
         sys.stderr.write(USAGE)
         sys.exit(2)
@@ -190,13 +249,37 @@ def parse(argv):
     brief = sys.stdin.read().strip() if rest == ["-"] else " ".join(rest).strip()
     if not brief:
         refuse("empty brief")
-    return model_name, allow, repo, branch, brief
+    return model_name, repo, branch, brief
+
+
+def outcome(code, stdout, stderr, timed_out, report_text, result_file):
+    """(status, models, result, problem) from the run and the report it wrote."""
+    try:
+        result = json.loads(stdout)
+    except ValueError:
+        result = {}
+    used = sorted(result.get("modelUsage") or {})
+    stray = [m for m in used if not GRID_MODEL.search(m)]
+    if timed_out:
+        return "failed", used, result, "timed out after %d seconds" % TIMEOUT
+    if not result:
+        return "failed", used, result, "exited %d without a JSON result: %s" % (code, stderr.strip()[-500:])
+    if not used:
+        return "failed", used, result, "reported no model usage, so Grid is unproven; see %s" % result_file
+    if stray:
+        return "failed", used, result, "used non-Grid models %s; see %s" % (", ".join(stray), result_file)
+    match = STATUS.search(report_text)
+    if code or result.get("is_error") or not match:
+        return "failed", used, result, None
+    return match.group(1), used, result, None
 
 
 def main(argv):
-    model_name, allow, repo, branch, brief = parse(argv)
+    model_name, repo, branch, brief = parse(argv)
+    if shutil.which("claude") is None:
+        refuse("claude is not on PATH")
     slug = check_branch(repo, branch)
-    grid_dir = xdg("XDG_CONFIG_HOME", ".config") / "claude-grid"
+    grid_dir = state_lib.xdg("XDG_CONFIG_HOME", ".config") / "claude-grid"
     grid = load_json(grid_dir / "settings.json", "Grid settings (run `mise run grid:setup`)")
     policy = load_json(grid_dir / "lane-policy.json", "lane policy")
     model = resolve_model(model_name, grid)
@@ -204,45 +287,56 @@ def main(argv):
     if not prompt.exists():
         refuse("lane prompt missing: %s" % prompt)
 
-    state = xdg("XDG_STATE_HOME", ".local/state") / "claude-lanes"
-    lane = state / ("%s--%s" % (repo.name, branch.replace("/", "-")))
-    claim(state, lane)
+    state, lane = state_lib.state_dir(), state_lib.lane_dir(repo, branch)
+    claim(state, lane, repo, branch)
     try:
-        path = worktree(repo, branch, slug)
-        out = lane / "out"
+        # A resumed lane retires its parked brief, and a new run needs a new review.
+        (lane / "parked.json").unlink(missing_ok=True)
+        (lane / "acked").unlink(missing_ok=True)
+        started = state_lib.now()
+        state_lib.write_record(lane, {
+            "repo": str(repo), "branch": branch, "slug": slug, "model": model, "brief": brief,
+            "worktree": str(repo / ".worktrees" / slug), "started_at": started, "status": "running"})
+        path, gitdir = worktree(repo, branch, slug)
+        if gitdir is None:
+            refuse("no git directory recorded for %s" % path)
+        record = state_lib.update_record(lane, gitdir=gitdir)
+        out, cache = lane / "out", lane / "cache"
         out.mkdir(exist_ok=True)
+        cache.mkdir(exist_ok=True)
         settings, report, result_file = lane / "settings.json", out / "report.md", lane / "result.json"
         report.unlink(missing_ok=True)
-        write_private(settings, json.dumps(lane_settings(grid, policy, model, allow), indent=1))
-        code, stdout, stderr = run_lane(
-            ["claude", "-p", "--restricted", "--strict-mcp-config",
+        refs = state_lib.ref_snapshot(record)
+        state_lib.write_private(settings, json.dumps(lane_settings(grid, policy, model, repo, cache), indent=1))
+        code, stdout, stderr, timed_out = run_lane(
+            ["claude", "-p", "--bare", "--restricted", "--strict-mcp-config",
              "--tools", "Bash,Read,Edit,Write,Glob,Grep",
              "--settings", str(settings), "--model", model,
-             "--add-dir", str(out),
+             "--add-dir", str(out), "--max-budget-usd", BUDGET_USD,
              "--append-system-prompt-file", str(prompt),
              "--output-format", "json",
              "Lane %s on branch %s. Report file: %s\n\n%s" % (slug, branch, report, brief)],
-            path)
+            path, result_file, lane / "stderr.log")
     finally:
         (lane / "pid").unlink(missing_ok=True)
 
-    write_private(result_file, stdout)
-    try:
-        result = json.loads(stdout)
-    except ValueError:
-        fail("lane %s exited %d without a JSON result: %s" % (slug, code, stderr.strip()[-500:]))
-    used = sorted(result.get("modelUsage") or {})
-    if not used:
-        fail("lane %s reported no model usage, so Grid is unproven; see %s" % (slug, result_file))
-    stray = [m for m in used if not GRID_MODEL.search(m)]
-    if stray:
-        fail("lane %s used non-Grid models %s; see %s" % (slug, ", ".join(stray), result_file))
-    status = "failed"
-    if not code and not result.get("is_error") and report.exists():
-        match = re.search(r"status:\s*(\w+)", report.read_text())
-        status = match.group(1) if match else "failed"
-    print("lane %s %s models=%s session=%s worktree=%s report=%s"
-          % (slug, status, ",".join(used), result.get("session_id"), path, report))
+    report_text = state_lib.read_report(report, started)
+    status, used, result, problem = outcome(code, stdout, stderr, timed_out, report_text, result_file)
+    if not problem and state_lib.ref_snapshot(record) != refs:
+        status, problem = "failed", "changed git refs, HEAD, shallow or grafts; a lane only edits files"
+    head = None
+    if status == "done":
+        head, why = commit_lane(record, report_text)
+        if why:
+            status, problem = "blocked", why
+    state_lib.update_record(lane, status=status, finished_at=state_lib.now(), models=used, head=head,
+                            session_id=result.get("session_id"), cost_usd=result.get("total_cost_usd"),
+                            problem=problem)
+    if problem and status == "failed":
+        fail("lane %s %s" % (slug, problem))
+    print("lane %s %s models=%s session=%s head=%s worktree=%s report=%s%s"
+          % (slug, status, ",".join(used), result.get("session_id"), (head or "-")[:12], path, report,
+             " problem=%s" % problem if problem else ""))
     return 0 if status == "done" else 1
 
 

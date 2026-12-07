@@ -1,0 +1,316 @@
+#!/usr/bin/env python3
+"""Watch, park and resume the Grid lanes grid-lane runs.
+
+    grid-lanes status            every lane: state, model, idle time, cost
+    grid-lanes digest            only lanes that need the orchestrator; silent otherwise
+    grid-lanes ack <lane>...     mark a finished lane reviewed, so the digest drops it
+    grid-lanes park [--wait S]   end of day: pause, let lanes finish for S seconds
+                                 (600), stop the rest, commit their work as wip, and
+                                 write a parked brief per lane
+    grid-lanes resume            lift the pause and print one grid-lane command per
+                                 parked lane, oldest first, for the orchestrator to run
+    grid-lanes diff <lane>       the done lane's committed change against origin/main,
+                                 read with trusted git, for review
+    grid-lanes push <lane>       push the reviewed commit to the lane's branch, with no
+                                 git hooks; held if it touches CI or tool config
+    grid-lanes usage [--since D] Baseten's Grid spend for Sam (7d) and each lane's cost
+
+A lane is named by its state directory, `<repo>--<branch with / as ->`.
+"""
+
+import functools
+import json
+import os
+import re
+import shlex
+import signal
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import grid_lane_state as state_lib
+
+STALL_SECONDS = 15 * 60
+TEAM = "Internal Coding"
+ATTENTION = ("stalled", "lost", "blocked", "failed")
+# CI runs a pushed workflow with the repository's secrets, and editors and tool
+# managers run their config when Sam opens the tree, so a lane's change to one
+# waits for Sam.
+HELD_DIRS = (".github/", ".circleci/", ".husky/", ".claude/", ".vscode/", ".idea/", ".devcontainer/")
+HELD_NAMES = {".gitlab-ci.yml", "Jenkinsfile", ".pre-commit-config.yaml", "mise.toml", ".mise.toml",
+              ".tool-versions", ".envrc", ".gitattributes", ".gitmodules"}
+
+
+def state_of(lane, record):
+    """The lane's state, from its pid, parked brief and last recorded run."""
+    if state_lib.alive(lane / "pid"):
+        idle = state_lib.now() - state_lib.last_activity(record.get("worktree", ""), record.get("started_at", 0))
+        return "stalled" if idle >= STALL_SECONDS else "running"
+    if (lane / "parked.json").exists():
+        return "parked"
+    status = record.get("status", "failed")
+    return "lost" if status == "running" else status
+
+
+def ago(seconds):
+    seconds = max(0, int(seconds))
+    for unit, size in (("d", 86400), ("h", 3600), ("m", 60)):
+        if seconds >= size:
+            return "%d%s" % (seconds // size, unit)
+    return "%ds" % seconds
+
+
+def rows():
+    for lane in state_lib.lanes():
+        record = state_lib.read_record(lane)
+        if record is None:
+            continue
+        state = state_of(lane, record)
+        activity = state_lib.last_activity(record.get("worktree", ""), record.get("started_at", 0))
+        yield lane, record, state, activity
+
+
+def status(_argv):
+    found = False
+    for lane, record, state, activity in rows():
+        found = True
+        cost = record.get("cost_usd")
+        acked = " acked" if (lane / "acked").exists() else ""
+        print("%-48s %-8s %-38s idle %-5s %s%s" % (
+            lane.name, state, record.get("model", "?"),
+            ago(state_lib.now() - activity),
+            "$%.2f" % cost if isinstance(cost, (int, float)) else "-", acked))
+    if state_lib.paused_marker().exists():
+        print("paused: %s" % state_lib.paused_marker())
+    if not found:
+        print("no lanes")
+    return 0
+
+
+def digest(_argv):
+    """A dead-man's switch: silence means every lane is working or reviewed."""
+    for lane, record, state, activity in rows():
+        if state in ATTENTION:
+            detail = record.get("problem") or "idle %s" % ago(state_lib.now() - activity)
+            print("%s %s: %s (report %s)" % (lane.name, state, detail, lane / "out" / "report.md"))
+        elif state == "done" and not (lane / "acked").exists():
+            print("%s done, not reviewed: %s" % (lane.name, lane / "out" / "report.md"))
+    return 0
+
+
+def named_lane(name):
+    """The lane directory for a name from the command line; only plain names."""
+    if not name or "/" in name or name.startswith("."):
+        return None
+    return state_lib.state_dir() / name
+
+
+def ack(argv):
+    if not argv:
+        sys.stderr.write("usage: grid-lanes ack <lane>...\n")
+        return 2
+    for name in argv:
+        lane = named_lane(name)
+        if lane is None or state_lib.read_record(lane) is None:
+            sys.stderr.write("grid-lanes: no lane %s\n" % name)
+            return 1
+        (lane / "acked").touch()
+    return 0
+
+
+def park_one(lane, record):
+    """Commit the lane's uncommitted work as wip and write its parked brief."""
+    git = functools.partial(state_lib.lane_git, record)
+    brief = {"parked_at": state_lib.now(), "worktree": record["worktree"], "branch": record["branch"],
+             "committed": False, "files": [], "error": None}
+    unsafe = state_lib.tree_problem(record)
+    dirty = git("status", "--porcelain")
+    if unsafe:
+        brief["error"] = "not committed: the tree has %s" % unsafe
+    elif dirty.returncode != 0:
+        brief["error"] = dirty.stderr.strip()
+    elif dirty.stdout.strip():
+        git("add", "-A")
+        commit = git("commit", "-q", "-m", "wip(%s): parked at EOD" % record["slug"])
+        if commit.returncode == 0:
+            brief["committed"] = True
+            brief["files"] = git("show", "--name-only", "--format=", "HEAD").stdout.split()
+        else:
+            brief["error"] = (commit.stderr or commit.stdout).strip()[-500:]
+    brief["head"] = git("rev-parse", "HEAD").stdout.strip()
+    state_lib.write_record(lane, brief, "parked.json")
+    return brief
+
+
+def park(argv):
+    wait = 600
+    if argv[:1] == ["--wait"] and len(argv) == 2 and argv[1].isdigit():
+        wait = int(argv[1])
+    elif argv:
+        sys.stderr.write("usage: grid-lanes park [--wait SECONDS]\n")
+        return 2
+    marker = state_lib.paused_marker()
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        fd = os.open(marker, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
+        with os.fdopen(fd, "w") as handle:
+            json.dump({"paused_at": state_lib.now(), "by": "grid-lanes park"}, handle)
+    except FileExistsError:
+        pass
+    live = [lane for lane in state_lib.lanes() if state_lib.lane_process(lane / "pid")]
+    deadline = time.monotonic() + wait
+    while time.monotonic() < deadline and any(state_lib.alive(lane / "pid") for lane in live):
+        time.sleep(min(5, max(0.1, deadline - time.monotonic())))
+    stopped = [lane for lane in live if state_lib.alive(lane / "pid")]
+    for lane in stopped:
+        pid = state_lib.lane_process(lane / "pid")
+        if pid:
+            os.kill(pid, signal.SIGTERM)
+    grace = time.monotonic() + 30
+    while time.monotonic() < grace and any(state_lib.alive(lane / "pid") for lane in stopped):
+        time.sleep(0.5)
+    for lane in live:
+        if lane not in stopped:
+            print("%s finished before the park" % lane.name)
+            continue
+        record = state_lib.read_record(lane) or {}
+        if "gitdir" not in record:
+            print("%s: no lane record, nothing parked" % lane.name)
+            continue
+        brief = park_one(lane, record)
+        print("%s parked at %s%s%s" % (
+            lane.name, brief["head"][:12],
+            " (wip commit: %d files)" % len(brief["files"]) if brief["committed"] else "",
+            "; commit failed: %s" % brief["error"] if brief["error"] else ""))
+    print("paused: %s" % marker)
+    return 0
+
+
+def resume(_argv):
+    state_lib.paused_marker().unlink(missing_ok=True)
+    parked = []
+    for lane in state_lib.lanes():
+        brief = state_lib.read_record(lane, "parked.json")
+        record = state_lib.read_record(lane)
+        if brief and record:
+            parked.append((brief["parked_at"], lane, brief, record))
+    for _, lane, brief, record in sorted(parked, key=lambda item: item[0]):
+        note = ("\n\nResume note: this lane was stopped at the end of the day at %s%s. Read "
+                "`git log -3` and the diff from origin/main first, then finish the brief above."
+                % (brief["head"][:12], ", where its unfinished work was committed as a wip commit"
+                   if brief["committed"] else ""))
+        resume_brief = lane / "resume-brief.md"
+        state_lib.write_private(resume_brief, record["brief"] + note)
+        command = ["grid-lane", "--model", record["model"], record["repo"], record["branch"], "-"]
+        print("%s < %s" % (shlex.join(command), shlex.quote(str(resume_brief))))
+    if not parked:
+        print("no parked lanes")
+    return 0
+
+
+def done_lane(argv, usage):
+    """(lane, record) for a done lane named on the command line, or an exit code."""
+    if len(argv) != 1:
+        sys.stderr.write("usage: grid-lanes %s <lane>\n" % usage)
+        return 2
+    lane = named_lane(argv[0])
+    record = state_lib.read_record(lane) if lane else None
+    if record is None or not record.get("head"):
+        sys.stderr.write("grid-lanes: no finished lane %s\n" % argv[0])
+        return 1
+    state = state_of(lane, record)
+    if state != "done":
+        sys.stderr.write("grid-lanes: %s is %s; only a done lane is reviewed or pushed\n" % (lane.name, state))
+        return 1
+    # The lane could write its own refs, so origin/main is fetched again first.
+    fetch = state_lib.lane_git(record, "fetch", "-q", "origin", "+refs/heads/main:refs/remotes/origin/main")
+    if fetch.returncode != 0:
+        sys.stderr.write("grid-lanes: fetch failed: %s\n" % fetch.stderr.strip())
+        return 1
+    return lane, record
+
+
+def diff(argv):
+    found = done_lane(argv, "diff")
+    if isinstance(found, int):
+        return found
+    _, record = found
+    shown = state_lib.lane_git(record, "diff", "--no-ext-diff", "--no-textconv", "--no-renames",
+                               "origin/main..." + record["head"])
+    sys.stdout.write(shown.stdout)
+    return shown.returncode
+
+
+def push(argv):
+    found = done_lane(argv, "push")
+    if isinstance(found, int):
+        return found
+    lane, record = found
+    git = functools.partial(state_lib.lane_git, record)
+    head = record["head"]
+    files = git("diff", "--name-only", "--no-renames", "origin/main..." + head).stdout.split()
+    held = [f for f in files if f.startswith(HELD_DIRS) or Path(f).name in HELD_NAMES]
+    if held:
+        sys.stderr.write("grid-lanes: %s held: it changes %s; Sam reviews and pushes it himself\n"
+                         % (lane.name, ", ".join(held)))
+        return 1
+    # The recorded commit, by its sha: what was reviewed, whatever HEAD says now.
+    pushed = git("push", "-q", "origin", "%s:refs/heads/%s" % (head, record["branch"]))
+    if pushed.returncode != 0:
+        sys.stderr.write("grid-lanes: push failed: %s\n" % pushed.stderr.strip())
+        return 1
+    state_lib.update_record(lane, pushed_head=head, pushed_at=state_lib.now())
+    print("%s pushed %s to origin %s" % (lane.name, head[:12], record["branch"]))
+    return 0
+
+
+def window_seconds(since):
+    match = re.fullmatch(r"(\d+)([dhm])", since)
+    if not match:
+        return None
+    return int(match.group(1)) * {"d": 86400, "h": 3600, "m": 60}[match.group(2)]
+
+
+def usage(argv):
+    since = "7d"
+    if argv[:1] == ["--since"] and len(argv) == 2:
+        since = argv[1]
+    elif argv:
+        sys.stderr.write("usage: grid-lanes usage [--since 7d|24h|30m]\n")
+        return 2
+    seconds = window_seconds(since)
+    if seconds is None:
+        sys.stderr.write("grid-lanes: --since takes <n>d, <n>h or <n>m\n")
+        return 2
+    grid = subprocess.run(["baseten", "grid", "route", "usage", "--team", TEAM, "--since", since,
+                           "--group-by", "model"], capture_output=True, text=True)
+    sys.stdout.write(grid.stdout)
+    if grid.returncode != 0:
+        sys.stderr.write("grid-lanes: baseten grid route usage failed: %s\n" % grid.stderr.strip())
+    cutoff, total = state_lib.now() - seconds, 0.0
+    print("\nLanes since %s:" % since)
+    for lane in state_lib.lanes():
+        record = state_lib.read_record(lane) or {}
+        cost = record.get("cost_usd")
+        if record.get("started_at", 0) >= cutoff and isinstance(cost, (int, float)):
+            total += cost
+            print("  %-48s $%.2f" % (lane.name, cost))
+    print("  %-48s $%.2f" % ("total", total))
+    return 0 if grid.returncode == 0 else 1
+
+
+COMMANDS = {"status": status, "digest": digest, "ack": ack, "park": park, "resume": resume,
+            "diff": diff, "push": push, "usage": usage}
+
+
+def main(argv):
+    command = COMMANDS.get(argv[0]) if argv else None
+    if command is None:
+        sys.stderr.write(__doc__.split("\n\n")[1] + "\n")
+        return 2
+    return command(argv[1:])
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

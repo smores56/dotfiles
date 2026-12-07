@@ -20,6 +20,8 @@ setup() {
     fake=$BATS_TEST_TMPDIR/bin
     repo=$BATS_TEST_TMPDIR/repo
     mkdir -p "$fake" "$repo"
+    # The launcher resolves the repo, and macOS has /var under /private.
+    repo=$(cd "$repo" && pwd -P)
     export LOG=$BATS_TEST_TMPDIR/log
     : > "$LOG"
     export XDG_STATE_HOME=$BATS_TEST_TMPDIR/state

@@ -86,3 +86,34 @@ gate() {
     run gate gate_stamp_match
     assert_success
 }
+
+@test "gate_lock takes a free lock and releases it when the shell exits" {
+    lock=$BATS_TEST_TMPDIR/gate.lock
+    run sh -c '. "$1" && gate_lock "$2" && test -d "$2.d" && cat "$2.d/pid"' sh "$helper" "$lock"
+    assert_success
+    assert [ ! -e "$lock.d" ]
+}
+
+@test "gate_lock waits for a live holder and fails once the wait runs out" {
+    lock=$BATS_TEST_TMPDIR/gate.lock
+    mkdir "$lock.d"
+    sleep 30 &
+    printf '%s\n' "$!" >"$lock.d/pid"
+    GATE_LOCK_WAIT=1 run --separate-stderr sh -c '. "$1" && gate_lock "$2"' sh "$helper" "$lock"
+    kill "$!"
+    assert_failure
+    assert_stderr --partial "was held for 1 seconds"
+    assert [ -d "$lock.d" ]
+}
+
+@test "gate_lock takes over a lock whose holder has died" {
+    lock=$BATS_TEST_TMPDIR/gate.lock
+    mkdir "$lock.d"
+    sh -c 'exit 0' &
+    dead=$!
+    wait "$dead"
+    printf '%s\n' "$dead" >"$lock.d/pid"
+    GATE_LOCK_WAIT=0 run sh -c '. "$1" && gate_lock "$2" && cat "$2.d/pid"' sh "$helper" "$lock"
+    assert_success
+    refute_output "$dead"
+}

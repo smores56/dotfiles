@@ -92,4 +92,5 @@ agents-collect	home/.local/bin/agents-collect desktop/.config/systemd/user/agent
 maki-agents-tools	home/.config/maki/lua/agents_tools.lua home/.config/maki/init.lua tests/lua/agents_tools_spec.lua tests/lua/fixtures/agents_read_tools.lua tests/maki-agents-tools.bats tests/agents-mcp/read_tools_fixture.py
 maki-tinyfish	home/.config/maki/lua/tinyfish.lua home/.config/maki/init.lua tests/lua/tinyfish_spec.lua tests/maki-tinyfish.bats
 zellij-default-cwd	home/.config/zellij/* tests/zellij-default-cwd.bats
-grid-lane	work/.local/bin/grid-lane work/.config/claude-grid/* tests/grid-lane.bats
+grid-lane	work/.local/bin/grid-lane work/.local/bin/grid_lane_state.py work/.config/claude-grid/* tests/grid-lane.bats
+grid-lanes	work/.local/bin/grid-lanes work/.local/bin/grid-lane work/.local/bin/grid_lane_state.py work/.config/claude-grid/* tests/grid-lanes.bats

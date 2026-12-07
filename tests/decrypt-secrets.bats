@@ -61,7 +61,9 @@ EOF
     fake_key=ssh-key-test
     fake_zellij=
     fake_matcha=
-    fake_uname=
+    # A personal machine unless a test says otherwise: the script treats every
+    # Darwin host as the work Mac, so the real uname would decide on macOS.
+    fake_uname=Linux
 
     secrets_env=$home/.config/maki/.env
     auth_file=$home/.local/state/maki/auth/neuralwatt.json

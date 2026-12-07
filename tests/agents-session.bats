@@ -134,7 +134,7 @@ brief() { printf '{"lane": "%s"}\n' "$1" > "$PARKED/$1.json"; }
     assert_success
     refute_log 'focus-pane-id'
     assert_log 'maki -r D8ji69XbVZJDpber7Mt5G1'
-    assert_log "cwd=$BATS_TEST_TMPDIR/repo"
+    assert_log "cwd=$(cd "$BATS_TEST_TMPDIR/repo" && pwd -P)"
 }
 
 @test "a stored id resumes in the cwd it was recorded with" {
@@ -143,7 +143,7 @@ brief() { printf '{"lane": "%s"}\n' "$1" > "$PARKED/$1.json"; }
     run "$launcher" 3nH4kP2xQ8mZ7wV1cR6yTd "a stale brief"
     assert_success
     assert_log 'maki -r 3nH4kP2xQ8mZ7wV1cR6yTd'
-    assert_log "cwd=$BATS_TEST_TMPDIR/repo"
+    assert_log "cwd=$(cd "$BATS_TEST_TMPDIR/repo" && pwd -P)"
     refute_log '--session-id'
 }
 

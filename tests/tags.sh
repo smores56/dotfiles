@@ -128,7 +128,7 @@ if $run; then
         # shellcheck disable=SC2046 # one suite path per line
         set -- $(listing)
     fi
-    TMPDIR=/var/tmp exec bats --jobs "$(nproc)" "$@" "$root"/tests/statics/*.bats
+    TMPDIR=/var/tmp exec bats --jobs "$(getconf _NPROCESSORS_ONLN)" "$@" "$root"/tests/statics/*.bats
 fi
 
 listing
