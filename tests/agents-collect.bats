@@ -64,6 +64,55 @@ task_dir() { mkdir -p "$RUNS/$1/tasks/$2"; }
 # brief <name>: a park brief, recognized by its existence at that name.
 brief() { printf '{"lane": "%s"}\n' "$1" > "$PARKED/$1.json"; }
 
+# lane <slug>: a repo whose origin/main is the base commit, with a worktree cut
+# from it on smores/<slug>, so merged detection reads real git history.
+lane() {
+    repo=$BATS_TEST_TMPDIR/repo
+    git init -q -b main "$repo"
+    git -C "$repo" config user.email test@example.com
+    git -C "$repo" config user.name test
+    printf 'base\n' >"$repo/file"
+    git -C "$repo" add file
+    git -C "$repo" commit -qm base
+    git -C "$repo" update-ref refs/remotes/origin/main HEAD
+    base=$(git -C "$repo" rev-parse HEAD)
+    worktree=$repo/.worktrees/$1
+    git -C "$repo" worktree add -q "$worktree" -b "smores/$1" origin/main
+}
+
+# contract <run> <task> <base>: the task contract agents-run start would write,
+# with a gate that leaves a mark if anything ever runs it.
+contract() {
+    task_dir "$1" "$2"
+    cat >"$RUNS/$1/tasks/$2/task.toml" <<EOF
+schema = 1
+run = "$1"
+task = "$2"
+goal = "test"
+repo = "$repo"
+base = "$3"
+worktree = "$worktree"
+gate = "touch $BATS_TEST_TMPDIR/gate-ran"
+deadline_s = 3600
+interactive = true
+created = "2024-01-01T00:00:00Z"
+EOF
+}
+
+# refute_gate: the gate left no mark and agents-run collect was never called.
+refute_gate() {
+    refute_log 'agents-run collect'
+    run test ! -e "$BATS_TEST_TMPDIR/gate-ran"
+    assert_success
+}
+
+# verdict <run> <task> <value>: the reported verdict.
+verdict() {
+    run python3 -c 'import json,sys; assert json.load(open(sys.argv[1]))["verdict"] == sys.argv[2]' \
+        "$RUNS/$1/tasks/$2/verdict.json" "$3"
+    assert_success
+}
+
 # watch [<log line>]: run the daemon until it logs <log line>, or for one full
 # retry cycle when the test expects nothing, then stop it the way the unit does.
 # Its stderr and status land in $OUT and $daemon_status.
@@ -189,4 +238,47 @@ watch() {
     assert_equal "$daemon_status" 0
     run grep -c "^agents-run collect --task-dir $RUNS/run1/tasks/task1$" "$LOG"
     assert_output 1
+}
+
+@test "a lane already merged into origin/main is not gated" {
+    lane merged
+    printf 'work\n' >"$worktree/file"
+    git -C "$worktree" commit -qam work
+    git -C "$repo" merge -q --ff-only smores/merged
+    git -C "$repo" update-ref refs/remotes/origin/main HEAD
+    worker w1 run1 task1 terminal_7
+    contract run1 task1 "$base"
+    watch
+    assert_equal "$daemon_status" 0
+    refute_gate
+    verdict run1 task1 merged
+}
+
+@test "a branch deleted after a squash merge is not gated" {
+    lane squashed
+    printf 'work\n' >"$worktree/file"
+    git -C "$worktree" commit -qam work
+    git -C "$repo" merge -q --squash smores/squashed
+    git -C "$repo" commit -qm 'squash squashed'
+    git -C "$worktree" checkout -q --detach
+    git -C "$repo" branch -D smores/squashed
+    git -C "$repo" update-ref refs/remotes/origin/main HEAD
+    worker w1 run1 task1 terminal_7
+    contract run1 task1 "$base"
+    watch
+    assert_equal "$daemon_status" 0
+    refute_gate
+    verdict run1 task1 merged
+}
+
+@test "a deliberately closed pane is not gated" {
+    worker w1 run1 task1 terminal_7
+    task_dir run1 task1
+    mkdir -p "$WORKERS/w1"
+    : >"$WORKERS/w1/closed"
+    printf '{"event":"pane_closed","pane_id":"terminal_7","tab_id":0}\n' > "$EVENTS"
+    watch
+    assert_equal "$daemon_status" 0
+    refute_gate
+    verdict run1 task1 closed
 }

@@ -25,6 +25,7 @@ import subprocess
 import sys
 import threading
 import time
+import tomllib
 from pathlib import Path
 
 import agents_zellij
@@ -37,9 +38,10 @@ PARKED = agents_zellij.agents_state() / "parked"
 # The shape agents-run accepts: a component that does not match it, or one that
 # is only dots, would escape the runs directory this path is built from.
 ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
-# What agents-run records in `status` once the parent has read the task. A
-# `pending`/`running`/`exited` task is still owed a collect.
-VERDICTS = ("green", "red", "blocked", "killed", "unverified")
+# What agents-run records in `status` once the parent has read the task, plus
+# the states this collector settles itself. A `pending`/`running`/`exited` task
+# is still owed a collect.
+VERDICTS = ("green", "red", "blocked", "killed", "unverified", "merged", "closed")
 
 BACKOFF_FIRST_S = 1
 BACKOFF_MAX_S = 30
@@ -70,7 +72,10 @@ def safe_id(value):
 
 
 def workers():
-    """Every dispatch mapping that names a run there is a verdict to collect for."""
+    """Every dispatch mapping that names a run there is a verdict to collect for.
+
+    Yields `(path, record)` because the close marker sits beside the mapping.
+    """
     for path in sorted(WORKERS.glob("*.json")):
         try:
             record = json.loads(path.read_text(encoding="utf-8"))
@@ -85,7 +90,7 @@ def workers():
         if not (safe_id(run) and safe_id(task)):
             log("%s names no usable run/task; skipping it" % path.name)
             continue
-        yield record
+        yield path, record
 
 
 def collected(task_dir):
@@ -105,7 +110,147 @@ def parked(record):
     return safe_id(name) and (PARKED / (name + ".json")).exists()
 
 
-def collect(record, done):
+def closed(path):
+    """Whether a deliberate pane close left its marker beside the mapping."""
+    return (path.with_suffix("") / "closed").exists()
+
+
+def read_contract(task_dir):
+    try:
+        with open(task_dir / "task.toml", "rb") as handle:
+            return tomllib.load(handle)
+    except (OSError, ValueError):
+        return None
+
+
+def git(repo, *argv):
+    try:
+        return subprocess.run(["git", "-C", str(repo), *argv],
+                              capture_output=True, text=True, env=agents_zellij.clean_env())
+    except OSError:
+        return None
+
+
+def git_text(repo, *argv):
+    done = git(repo, *argv)
+    if done is None or done.returncode != 0:
+        return None
+    return done.stdout.strip()
+
+
+def patch_id(diff):
+    """The stable id of a patch, or None when git cannot compute one."""
+    try:
+        done = subprocess.run(["git", "patch-id", "--stable"], input=diff,
+                              capture_output=True, text=True, env=agents_zellij.clean_env())
+    except OSError:
+        return None
+    if done.returncode != 0:
+        return None
+    fields = done.stdout.split()
+    return fields[0] if fields else None
+
+
+def lane(contract, record):
+    """`(repo, base, head, branch, branch_exists)` for a lane, or None."""
+    if not isinstance(contract, dict):
+        return None
+    repo = contract.get("repo")
+    if not isinstance(repo, str) or not repo:
+        return None
+    worktree = contract.get("worktree")
+    base = contract.get("base")
+    branch = None
+    if isinstance(worktree, str) and worktree:
+        branch = git_text(worktree, "symbolic-ref", "--short", "-q", "HEAD")
+    name = record.get("name")
+    if not branch and safe_id(name):
+        branch = "smores/" + name
+    head = None
+    if isinstance(worktree, str) and worktree:
+        head = git_text(worktree, "rev-parse", "--verify", "HEAD")
+    if not head and branch:
+        head = git_text(repo, "rev-parse", "--verify", "refs/heads/" + branch)
+    if not head:
+        return None
+    exists = bool(branch and git_text(repo, "rev-parse", "--verify", "--quiet",
+                                      "refs/heads/" + branch))
+    return repo, base, head, branch, exists
+
+
+def merged(record, contract):
+    """A reason string when the lane's work is already on origin/main."""
+    info = lane(contract, record)
+    if info is None:
+        return None
+    repo, base, head, _, branch_exists = info
+    origin = git_text(repo, "rev-parse", "--verify", "origin/main")
+    if not origin:
+        return None
+    ancestor = git(repo, "merge-base", "--is-ancestor", head, origin)
+    if ancestor is not None and ancestor.returncode == 0:
+        return "the branch head is on origin/main"
+    # The branch is gone: a squash merge leaves the same patch under another
+    # commit, so match the lane's whole diff by patch-id instead.
+    if branch_exists or not isinstance(base, str) or not base or base == head:
+        return None
+    diff = git(repo, "diff", "--no-ext-diff", base, head)
+    if diff is None or diff.returncode != 0:
+        return None
+    wanted = patch_id(diff.stdout)
+    if not wanted:
+        return None
+    commits = git(repo, "rev-list", "--no-merges", "%s..%s" % (base, origin))
+    if commits is None or commits.returncode != 0:
+        return None
+    for sha in commits.stdout.split():
+        candidate = git(repo, "diff-tree", "--root", "-r", "-p", "--no-commit-id", sha)
+        if candidate is not None and candidate.returncode == 0 and patch_id(candidate.stdout) == wanted:
+            return "the squashed commit is on origin/main"
+    return None
+
+
+def settle(path, record, contract):
+    """The verdict this lane is already owed, or None when it still needs a collect."""
+    if closed(path):
+        return "closed", "the pane was closed deliberately"
+    reason = merged(record, contract)
+    if reason:
+        return "merged", reason
+    return None
+
+
+def write_atomic(path, text):
+    pending = path.with_name(path.name + ".tmp")
+    with open(pending, "w", encoding="utf-8") as handle:
+        handle.write(text)
+    os.replace(str(pending), str(path))
+
+
+def report(record, task_dir, contract, verdict, reason):
+    """Record a verdict that needs no gate, so it is never collected again."""
+    document = {
+        "schema": contract.get("schema", 1) if isinstance(contract, dict) else 1,
+        "run": record["run"],
+        "task": record["task"],
+        "verdict": verdict,
+        "reasons": [reason],
+        "gate": None,
+        "diff": None,
+        "dirty": "",
+        "question": None,
+        "over_deadline": False,
+        "result": None,
+    }
+    try:
+        write_atomic(task_dir / "verdict.json", json.dumps(document, indent=2) + "\n")
+        write_atomic(task_dir / "status", verdict + "\n")
+    except OSError as error:
+        log("cannot report %s/%s as %s: %s" % (record["run"], record["task"], verdict, error))
+    log("%s/%s %s: %s" % (record["run"], record["task"], verdict, reason))
+
+
+def collect(path, record, done):
     """Collect one task; a collect that fails without a verdict is retried.
 
     A green/red verdict on disk ends the task for good, even when the collect
@@ -123,6 +268,17 @@ def collect(record, done):
             done.add(key)
             return False
         active.add(key)
+    contract = read_contract(task_dir)
+    already = settle(path, record, contract)
+    if already is not None:
+        verdict, reason = already
+        report(record, task_dir, contract, verdict, reason)
+        with worker_lock:
+            active.discard(key)
+            done.add(key)
+            failures.pop(key, None)
+            retry.pop(key, None)
+        return True
     try:
         with collect_lock:
             result = subprocess.run([AGENTS_RUN, "collect", "--task-dir", str(task_dir)],
@@ -143,7 +299,7 @@ def collect(record, done):
             return True
         delay = min(RETRY_MAX_S, RETRY_FIRST_S * (2 ** failures.get(key, 0)))
         failures[key] = failures.get(key, 0) + 1
-        retry[key] = (record, time.monotonic() + delay)
+        retry[key] = (path, record, time.monotonic() + delay)
         if result is not None:
             detail = (result.stdout + result.stderr).strip() or "no output"
             log("collect %s/%s exited %d: %s; retrying in %.1fs"
@@ -156,11 +312,11 @@ def retry_loop(done):
     while running[0]:
         now = time.monotonic()
         with worker_lock:
-            due = [record for _, (record, at) in retry.items() if at <= now]
-        for record in due:
+            due = [(path, record) for path, record, at in retry.values() if at <= now]
+        for path, record in due:
             if not running[0]:
                 return
-            collect(record, done)
+            collect(path, record, done)
         time.sleep(0.5)
 
 
@@ -181,10 +337,10 @@ def sweep(session, done):
     live = live_panes(session)
     if live is None:
         return
-    for record in workers():
+    for path, record in workers():
         pane = record.get("pane")
         if isinstance(pane, str) and pane and pane not in live:
-            collect(record, done)
+            collect(path, record, done)
 
 
 def on_exit(line, done):
@@ -198,9 +354,9 @@ def on_exit(line, done):
     pane = event.get("pane_id")
     if not isinstance(pane, str):
         return
-    for record in workers():
+    for path, record in workers():
         if record.get("pane") == pane:
-            collect(record, done)
+            collect(path, record, done)
 
 
 def stream_events(session, done):
