@@ -217,7 +217,7 @@ test("a dispatched lane counts before the watch adopts its pane", function()
         workers = live,
         reported = { fresh = 999 },
         cap = 5,
-        registry_output = "",
+        queue_output = "",
     })
     contains(digest, "1/5 lanes: fresh")
     contains(digest, "free 4 of 5 lanes: dispatch ready work in parallel")
@@ -247,7 +247,7 @@ test("a parked dispatch record with no watch row never counts", function()
     eq(#house.finished(live, {}), 0, "a parked lane is neither live nor finished")
     eq(#house.live({}, dispatched, "D8", nil), 0, "an unread listing seeds no record")
 
-    local digest = house.board({ workers = live, reported = {}, cap = 5, registry_output = "" })
+    local digest = house.board({ workers = live, reported = {}, cap = 5, queue_output = "" })
     contains(digest, "1/5 lanes: fresh")
     contains(digest, "free 4 of 5 lanes: dispatch ready work in parallel")
     eq(digest:find("parked-", 1, true), nil, "no phantom name")
@@ -317,7 +317,7 @@ test("the state scan counts proposed features only", function()
     eq(house.queue(nil), nil)
 end)
 
-test("the registry scan parses the approved count", function()
+test("the approval scan parses the approved count", function()
     eq(house.registry("0\n"), 0)
     eq(house.registry("11\n"), 11)
     eq(house.registry(" 7 "), 7)
@@ -326,7 +326,7 @@ test("the registry scan parses the approved count", function()
     eq(house.registry("rate limited"), nil)
 end)
 
-test("the board names approved registry work beside proposed features", function()
+test("the board names approved features beside proposed features", function()
     local digest = house.board({
         workers = {},
         reported = {},
@@ -335,7 +335,7 @@ test("the board names approved registry work beside proposed features", function
         approved = 11,
         approved_ok = true,
     })
-    contains(digest, "queue: 1 proposed, 11 approved registry")
+    contains(digest, "queue: 1 proposed, 11 approved feature")
 
     -- Approved work with no proposed feature still renders as work.
     local approved = house.board({
@@ -346,9 +346,9 @@ test("the board names approved registry work beside proposed features", function
         approved = 11,
         approved_ok = true,
     })
-    contains(approved, "queue: 0 proposed, 11 approved registry")
+    contains(approved, "queue: 0 proposed, 11 approved feature")
 
-    -- A failed registry scan never reads as zero approved work.
+    -- A failed approval scan never reads as zero approved work.
     local failed = house.board({
         workers = {},
         reported = {},
@@ -356,7 +356,7 @@ test("the board names approved registry work beside proposed features", function
         queue_output = "",
         approved_ok = false,
     })
-    contains(failed, "queue: 0 proposed, registry: unavailable")
+    contains(failed, "queue: 0 proposed, approvals: unavailable")
 
     -- A failed state tree scan still names the approved work that is known.
     local ledger_failed = house.board({
@@ -368,7 +368,7 @@ test("the board names approved registry work beside proposed features", function
         approved_ok = true,
     })
     contains(ledger_failed, "ledger: unavailable")
-    contains(ledger_failed, "11 approved registry")
+    contains(ledger_failed, "11 approved feature")
 end)
 
 test("a failed ledger scan renders unavailable instead of guessing", function()
@@ -457,18 +457,17 @@ test("a pause between the tick and the ledger callback suppresses the digest", f
     files["/state/agents/paused.json"] = "{}"
     queue_job.on_exit(1, 0)
     eq(#notifies, 0, "the callback must re-check the marker")
-    eq(job, queue_job, "a paused callback starts no registry job")
+    eq(job, queue_job, "a paused callback starts no approval job")
 
-    -- Resume again: the ledger job, then the registry job, emits the digest.
+    -- Resume again: the ledger job, then the approval job, emits the digest.
     files["/state/agents/paused.json"] = nil
     autocmd({ data = { session_id = "D8" } })
     local resumed_queue = job
     resumed_queue.on_exit(1, 0)
-    local registry_job = job
-    truthy(registry_job, "the registry job")
-    eq(#notifies, 0, "the digest waits for the registry scan")
-    registry_job.on_stdout(2, "0")
-    registry_job.on_exit(2, 0)
+    local approval_job = job
+    truthy(approval_job, "the approval job")
+    eq(#notifies, 0, "the digest waits for the approval scan")
+    approval_job.on_exit(2, 1)
     eq(#notifies, 1, "the digest returns after resume")
     eq(notifies[1].wake, true)
 end)
@@ -544,9 +543,9 @@ test("an empty queue parks once per transition", function()
     }), "parked: nothing queued", "a new transition parks again")
 end)
 
--- Approved registry work is waiting work even when the state tree has no
--- proposed feature, and the notice says which queue it counted.
-test("approved registry work alone stalls and is named", function()
+-- Approved feature work is waiting work even when the tree has no proposed
+-- feature, and the notice says which count it named.
+test("approved feature work alone stalls and is named", function()
     local notice = house.observe({ last_working_at = 1000 }, {
         workers = { worker("a", "alpha", "Idle", 940) },
         queue = 0, queue_ok = true,
@@ -554,35 +553,35 @@ test("approved registry work alone stalls and is named", function()
         now = 1000 + STALL,
     })
     contains(notice, "stalled")
-    contains(notice, "11 approved registry issues")
+    contains(notice, "11 approved features")
     eq(notice:find("proposed", 1, true), nil, "no proposed feature is named")
 end)
 
-test("a stall names both queues when both wait", function()
+test("a stall names both counts when both wait", function()
     local notice = house.observe({ last_working_at = 1000 }, {
         workers = { worker("a", "alpha", "Idle", 940) },
         queue = 2, queue_ok = true,
         approved = 1, approved_ok = true,
         now = 1000 + STALL,
     })
-    contains(notice, "2 proposed features and 1 approved registry issue")
+    contains(notice, "2 proposed features and 1 approved feature")
 end)
 
--- A failed registry scan uses the count saved by the last good scan, so a
+-- A failed approval scan uses the count saved by the last good scan, so a
 -- known approved queue still breaks silence instead of going quiet.
-test("a failed registry scan does not silence a known approved queue", function()
+test("a failed approval scan does not silence a known approved queue", function()
     local notice = house.observe({ last_working_at = 1000, approved = 11 }, {
         workers = { worker("a", "alpha", "Idle", 940) },
         queue = 0, queue_ok = true,
         approved_ok = false,
         now = 1000 + STALL,
     })
-    contains(notice, "11 approved registry issues")
+    contains(notice, "11 approved features")
 end)
 
--- With no last known count, a failed registry scan cannot prove the factory
+-- With no last known count, a failed approval scan cannot prove the factory
 -- is parked, so it says nothing rather than "nothing queued".
-test("a failed registry scan cannot claim nothing is queued", function()
+test("a failed approval scan cannot claim nothing is queued", function()
     local notice, state = house.observe({ last_working_at = 1000 }, {
         workers = {}, queue = 0, queue_ok = true,
         approved_ok = false, now = 2000,
@@ -591,16 +590,16 @@ test("a failed registry scan cannot claim nothing is queued", function()
     eq(state.parked, false)
 end)
 
--- The registry is independent of the tree: a failed state tree scan must not
--- hide approved work that is still waiting.
-test("approved work stalls even when the state tree scan failed", function()
+-- The proposed and approval scans are separate jobs: a failed proposed scan
+-- must not hide approved work that is still waiting.
+test("approved work stalls even when the proposed scan failed", function()
     local notice = house.observe({ last_working_at = 1000 }, {
         workers = { worker("a", "alpha", "Idle", 940) },
         queue_ok = false,
         approved = 11, approved_ok = true,
         now = 1000 + STALL,
     })
-    contains(notice, "11 approved registry issues")
+    contains(notice, "11 approved features")
 end)
 
 -- A fresh zero is authoritative: the last known count is a fallback for a
@@ -614,17 +613,17 @@ test("a fresh zero replaces a stale approved count", function()
     eq(state.approved, 0)
 end)
 
--- The approved registry work is separate from the state tree: the tick asks gh
--- for the open `status:approved` count and saves it in the same clock file the
--- digest reads, so the next scan (or a failed one) has a number to fall back to.
-test("a tick scans the approved registry and records the count", function()
-    local files, jobs = {}, {}
-    local encoded
+-- The approval count comes from the state tree, not GitHub: git grep lists the
+-- feature files whose headmatter records `approval`, and the job counts them.
+-- A landed feature is deleted when it lands its claims, so a feature without
+-- the record is out of the command's own output. A failed scan is reported
+-- unavailable rather than guessed as zero.
+test("a tick counts approved features from the state tree", function()
+    local files, jobs, encoded, doc = {}, {}, nil, nil
     maki = {
         uv = {
             os_getenv = function(name)
                 if name == "AI_SDLC_STATE" then return "/state/tree" end
-                if name == "SDLC_REPO" then return "smores56/ai-sdlc-state" end
                 return nil
             end,
             os_homedir = function() return "/home/u" end,
@@ -636,7 +635,11 @@ test("a tick scans the approved registry and records the count", function()
             atomic_write = function(path, body) files[path] = body; return true end,
         },
         json = {
-            encode = function(value) encoded = value; return "{}" end,
+            encode = function(value)
+                encoded = value
+                if value.lines then doc = value end
+                return "{}"
+            end,
             decode = function() return {} end,
         },
         fn = {
@@ -653,19 +656,33 @@ test("a tick scans the approved registry and records the count", function()
         async = { spawn = function() end, sleep = function() end },
     }
     eq(house.setup({ session = "D8", state = "/state" }), true)
+
+    -- Two approved features and one without: git grep emits only the two.
     autocmd({ data = { session_id = "D8" } })
-    eq(jobs[1].cmd[1], "git", "the state tree scan runs first")
     jobs[1].spec.on_exit(1, 0)
+    local approval = jobs[2]
+    truthy(approval, "the approval scan")
+    eq(approval.cmd[1], "git", "the scan never calls gh")
+    eq(approval.spec.cwd, "/state/tree", "the scan runs in the state tree")
+    contains(table.concat(approval.cmd, " "), "^approval[[:space:]]*=")
+    contains(table.concat(approval.cmd, " "), "features/*/feature.md")
+    approval.spec.on_stdout(2, "features/approved/feature.md")
+    approval.spec.on_stdout(2, "features/also-approved/feature.md")
+    approval.spec.on_exit(2, 0)
+    eq(encoded.approved, 2, "two approved features count")
 
-    truthy(jobs[2], "the registry scan")
-    local registry = table.concat(jobs[2].cmd, " ")
-    contains(registry, "gh issue list")
-    contains(registry, "smores56/ai-sdlc-state")
-    contains(registry, "status:approved")
-    jobs[2].spec.on_stdout(2, "11")
-    jobs[2].spec.on_exit(2, 0)
+    -- An empty tree exits 1 with no match: zero, not a failed scan.
+    autocmd({ data = { session_id = "D8" } })
+    jobs[3].spec.on_exit(3, 0)
+    jobs[4].spec.on_exit(4, 1)
+    eq(encoded.approved, 0, "an empty tree counts zero")
 
-    eq(encoded.approved, 11, "the approved count is recorded in the clock")
+    -- A failed scan leaves no approved count and says unavailable.
+    autocmd({ data = { session_id = "D8" } })
+    jobs[5].spec.on_exit(5, 0)
+    jobs[6].spec.on_exit(6, 128)
+    eq(doc.queue.approved, nil, "a failed scan publishes no count")
+    contains(table.concat(doc.lines, "\n"), "approvals: unavailable")
 end)
 
 -- A fresh setup is a reload: load_state reads the persisted clock, so a stall
@@ -722,11 +739,11 @@ test("the working clock survives a reload", function()
     local queue_job = job
     queue_job.on_stdout(1, "features/one/feature.md")
     queue_job.on_exit(1, 0)
-    truthy(job, "the registry job")
-    job.on_exit(1, 0)
+    truthy(job, "the approval job")
+    job.on_exit(1, 128)
     eq(#notifies, 1, "the persisted clock still stalls after a reload")
     contains(notifies[1].display or "", "stalled")
-    contains(notifies[1].display or "", "11 approved registry issues")
+    contains(notifies[1].display or "", "11 approved features")
     eq(encoded.last_working_at, persisted.last_working_at,
         "the clock is carried forward")
     truthy(encoded.last_notice_at, "the notice is stamped")
@@ -842,7 +859,7 @@ test("a failed ledger scan omits the queue instead of guessing", function()
     eq(body.queue, nil)
 end)
 
-test("the status document records the approved registry count", function()
+test("the status document records the approved feature count", function()
     stub_maki()
     local body
     house.publish(publish_opts({
