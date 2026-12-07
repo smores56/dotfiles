@@ -120,21 +120,45 @@ test("a parked dispatch record with no watch row never counts", function()
     eq(digest:find("parked-", 1, true), nil, "no phantom name")
 end)
 
--- A full board with nothing to act on cannot change what the orchestrator does,
--- so the digest is suppressed instead of paying the human a status ping.
-test("a full board with nothing finished stays silent", function()
+-- Silence is only correct when every lane is live and working: idle or done
+-- lanes leave dispatchable headroom, so the digest must still speak.
+test("a board of idle lanes at the cap still digests", function()
+    local full = {
+        worker("a", "alpha", "Idle", 100),
+        worker("b", "beta", "Idle", 100),
+        worker("c", "gamma", "Idle", 100),
+    }
+    local digest = house.digest({
+        workers = full,
+        reported = {},
+        cap = 3,
+        queue_output = "",
+    })
+    contains(digest, "3/3 lanes: alpha, beta, gamma")
+    contains(digest, "finished but open: none")
+    eq(digest:find("free ", 1, true), nil, "no free-lane line at the cap")
+end)
+
+test("a board of working lanes at the cap stays silent", function()
     local full = {
         worker("a", "alpha", "Working", 0),
         worker("b", "beta", "Working", 0),
-        worker("c", "gamma", "Idle", 100),
+        worker("c", "gamma", "NeedsYou", 0),
     }
     eq(house.digest({
         workers = full,
         reported = {},
         cap = 3,
         queue_output = "",
-    }), nil, "full board speaks")
+    }), nil, "a fully working board speaks")
+end)
 
+test("cap working lanes plus one finished lane digests", function()
+    local full = {
+        worker("a", "alpha", "Working", 0),
+        worker("b", "beta", "Working", 0),
+        worker("c", "gamma", "Idle", 100),
+    }
     local digest = house.digest({
         workers = full,
         reported = { c = 200 },
@@ -311,6 +335,78 @@ test("a steady digest re-arms after ten quiet intervals", function()
     end
     eq(table.concat(ticks, ","), "0,1,2,12,13,14", "three per ten-interval window")
     eq(sent, 6, "deliveries")
+end)
+
+-- The in-memory last delivery is gone after /reload, so the re-arm window has
+-- to start from the time persisted with the exhausted count instead.
+test("an exhausted digest re-arms from its persisted last delivery", function()
+    local digest = "1/5 lanes: alpha\nfinished but open: none\nqueue: 0 proposed"
+    local delivery = { digest = digest, count = 3, last_at = 1000 }
+    local due, fresh = house.due(delivery, digest, delivery.last_at, 3999, 300, 3)
+    eq(due, false, "one interval before the window")
+    due, fresh = house.due(delivery, digest, delivery.last_at, 4000, 300, 3)
+    eq(due, true, "ten quiet intervals")
+    eq(fresh, true, "the budget re-arms")
+end)
+
+-- A fresh setup is a reload: load_delivery reads the persisted count and time,
+-- and the same digest must speak again once the persisted window has passed.
+test("a reload re-arms an exhausted digest from its persisted last delivery", function()
+    local digest = house.digest({
+        workers = {},
+        reported = {},
+        cap = 5,
+        queue_output = "",
+    })
+    local persisted = { digest = digest, count = 3, last_at = os.time() - 10000 }
+    local notifies, autocmd, job = {}, nil, nil
+    local encoded
+    maki = {
+        uv = {
+            os_getenv = function(name)
+                if name == "AI_SDLC_STATE" then return "/state/tree" end
+                if name == "MAKI_HOUSEKEEPING_INTERVAL" then return "60" end
+                return nil
+            end,
+            os_homedir = function() return "/home/u" end,
+        },
+        fs = {
+            read = function(path)
+                if path == "/state/agents/housekeeping.json" then return "persisted" end
+                return nil
+            end,
+            dir = function() return {} end,
+            mkdir = function() return true end,
+            atomic_write = function() return true end,
+        },
+        json = {
+            encode = function(value) encoded = value; return "{}" end,
+            decode = function(raw) return raw == "persisted" and persisted or nil end,
+        },
+        fn = {
+            jobstart = function(_, spec) job = spec; return 1 end,
+            jobstop = function() end,
+        },
+        defer_fn = function() end,
+        log = { warn = function() end },
+        session = {
+            notify = function(_, opts)
+                notifies[#notifies + 1] = { wake = opts.wake }
+                return true
+            end,
+        },
+        api = { create_autocmd = function(_, spec) autocmd = spec.callback; return true end },
+        async = { spawn = function() end, sleep = function() end },
+    }
+    eq(house.setup({ session = "D8", state = "/state" }), true)
+    autocmd({ data = { session_id = "D8" } })
+    truthy(job, "the ledger job")
+    job.on_exit(1, 0)
+    eq(#notifies, 1, "the exhausted digest re-armed after the reload")
+    eq(notifies[1].wake, true)
+    eq(encoded.digest, digest, "the text did not change")
+    eq(encoded.count, 1, "a fresh budget")
+    truthy(encoded.last_at, "the last delivery time is persisted")
 end)
 
 test("a changed digest resets the count to zero", function()

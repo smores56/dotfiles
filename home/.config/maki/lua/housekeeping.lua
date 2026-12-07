@@ -197,6 +197,17 @@ function M.render(opts)
   return table.concat(render_lines(opts), "\n")
 end
 
+-- A lane is live and working when it is Working or NeedsYou: NeedsYou is a
+-- question, which still holds a slot. Idle and done leave headroom to fill.
+local function working(workers)
+  local count = 0
+  for _, worker in ipairs(workers or {}) do
+    local state = status(worker.status)
+    if state == "working" or state == "needsyou" then count = count + 1 end
+  end
+  return count
+end
+
 -- One pass over the tick's inputs. The digest and the status document both
 -- read this, so a tick never computes the lanes, the finished set, the queue,
 -- or the rendered lines twice.
@@ -215,6 +226,7 @@ local function board(opts)
   })
   return {
     lanes = lanes,
+    working = working(opts.workers),
     finished = finished,
     queue = queue,
     queue_ok = queue_ok,
@@ -222,12 +234,13 @@ local function board(opts)
   }
 end
 
--- A full board with nothing waiting on a human says nothing: headroom and queue
+-- A board whose every lane is live and working says nothing: headroom and queue
 -- depth cannot change what the orchestrator does, so the digest would only be
--- noise. A finished lane breaks the silence immediately, because the next step
--- is a decision.
+-- noise. An idle or done lane leaves headroom the orchestrator can fill, and a
+-- finished lane breaks the silence immediately, because the next step is a
+-- decision. NeedsYou is still a live lane, so it works toward the cap.
 local function digest_of(b)
-  if b.lanes.count >= b.lanes.cap and #b.finished == 0 then return nil end
+  if b.working >= b.lanes.cap and #b.finished == 0 then return nil end
   return table.concat(b.lines, "\n")
 end
 
@@ -466,14 +479,19 @@ local function snapshot(root, session, panes)
   return { workers = workers, reported = read_reported(root, workers) }
 end
 
--- The delivery count survives /reload and restarts. A corrupt or partial file
--- seeds an empty count, which only costs the current digest its first three.
+-- The delivery count and last delivery time survive /reload and restarts. The
+-- time is what lets an exhausted digest re-arm after a reload instead of
+-- staying silent forever. A corrupt or partial file seeds an empty count,
+-- which only costs the current digest its first three.
 local function load_delivery(root)
   local decoded = read_json(root .. "/housekeeping.json")
-  if type(decoded) ~= "table" then return { digest = nil, count = 0 } end
+  if type(decoded) ~= "table" then
+    return { digest = nil, count = 0, last_at = nil }
+  end
   return {
     digest = type(decoded.digest) == "string" and decoded.digest or nil,
     count = tonumber(decoded.count) or 0,
+    last_at = tonumber(decoded.last_at) or nil,
   }
 end
 
@@ -559,7 +577,7 @@ function M.setup(opts)
   if not cap or cap < 0 then cap = DEFAULT_CAP end
   cap = math.floor(cap)
 
-  local polling, last_delivery = false, nil
+  local polling = false
   local delivery = load_delivery(root)
 
   local function poll()
@@ -592,11 +610,13 @@ function M.setup(opts)
       -- A change resets the count even if the interval still suppresses the
       -- delivery, so a reload cannot resurrect the old digest's silence.
       if delivery.digest ~= digest then
-        delivery = { digest = digest, count = 0 }
+        -- The count belongs to the old digest, but the last delivery still
+        -- gates the new one's first interval; a reload must keep both.
+        delivery = { digest = digest, count = 0, last_at = delivery.last_at }
         save_delivery(root, delivery)
       end
       local now = os.time()
-      local due, fresh = M.due(delivery, digest, last_delivery, now, interval, MAX_DELIVERIES)
+      local due, fresh = M.due(delivery, digest, delivery.last_at, now, interval, MAX_DELIVERIES)
       if not due then
         return
       end
@@ -609,8 +629,8 @@ function M.setup(opts)
         maki.log.warn("housekeeping: notify: " .. tostring(nerr))
         return
       end
-      last_delivery = now
       delivery = M.record(delivery, digest, fresh)
+      delivery.last_at = now
       save_delivery(root, delivery)
     end)
   end
