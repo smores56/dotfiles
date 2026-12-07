@@ -109,6 +109,27 @@ line=agents-run
 for arg in "$@"; do line="$line $arg"; done
 printf '%s\n' "$line" >> "$LOG"
 cat >/dev/null
+# Mirror the real start's one refusal this suite is about: a reused task id.
+run=
+task=
+prev=
+for arg in "$@"; do
+    [ "$prev" = "--run" ] && run=$arg
+    [ "$prev" = "--task" ] && task=$arg
+    prev=$arg
+done
+case " $* " in
+    *" start "*)
+        dir="$XDG_STATE_HOME/agents/runs/$run/tasks/$task"
+        if [ -f "$dir/task.toml" ]; then
+            printf 'agents-run: task %s/%s already exists; an attempt needs its own --task id\n' \
+                "$run" "$task" >&2
+            exit 2
+        fi
+        mkdir -p "$dir"
+        : > "$dir/task.toml"
+        ;;
+esac
 printf '{"command":"%s/agents-run","args":["exec","--task-dir","%s/task"],"cwd":"%s","brief":"%s/task/brief.md"}\n' \
     "$FAKE_DIR" "$FAKE_DIR" "$PWD" "$FAKE_DIR"
 FAKE
@@ -279,9 +300,41 @@ PY
     assert_log "agents-worker "
     assert_log "fix the flaky test"
     assert_log "action focus-pane-id terminal_5"
-    run python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["run"]=="fix-the-flaky-test" and d["task"]=="fix-the-flaky-test" and d["tab"]==1 and d["pane"]=="terminal_9"' \
-        "$XDG_STATE_HOME/agents/workers/$id.json"
+    run python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["run"]=="fix-the-flaky-test" and d["task"]==sys.argv[2] and d["tab"]==1 and d["pane"]=="terminal_9"' \
+        "$XDG_STATE_HOME/agents/workers/$id.json" "$id"
     assert_success
+}
+
+@test "a finished run does not block the slug, but a live run still refuses" {
+    # A previous attempt that ended with a verdict, exactly as a collected
+    # dispatch leaves it: the run is the slug, the task is the attempt.
+    finished=$XDG_STATE_HOME/agents/runs/fix-the-flaky-test/tasks/fix-the-flaky-test
+    mkdir -p "$finished"
+    printf 'schema = 1\nrun = "fix-the-flaky-test"\ntask = "fix-the-flaky-test"\n' >"$finished/task.toml"
+    printf 'green\n' >"$finished/status"
+    printf '{"verdict":"green"}\n' >"$finished/verdict.json"
+
+    run env PATH="$fake:$PATH" "$dispatch" --repo "$repo" \
+        --goal "fix the flaky test" --accept "the suite passes" --gate "mise run check"
+    assert_success
+    id=$(printf '%s\n' "$output" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
+    task=$(sed -n 's/^agents-run start --run fix-the-flaky-test --task \([^ ]*\) .*/\1/p' "$LOG")
+    [ "$task" != "fix-the-flaky-test" ]
+    assert_regex "$task" '^[1-9A-HJ-NP-Za-km-z]+$'
+    [ -f "$XDG_STATE_HOME/agents/runs/fix-the-flaky-test/tasks/$task/task.toml" ]
+    # The ended attempt's state is untouched.
+    assert_equal "$(cat "$finished/status")" green
+    assert_equal "$(cat "$finished/verdict.json")" '{"verdict":"green"}'
+    run python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["run"]=="fix-the-flaky-test" and d["task"]==sys.argv[2]' \
+        "$XDG_STATE_HOME/agents/workers/$id.json" "$task"
+    assert_success
+
+    # The pane this dispatch just opened owns the slug, so a live run refuses.
+    run env PATH="$fake:$PATH" "$dispatch" --repo "$repo" \
+        --goal "fix the flaky test" --accept "the suite passes" --gate "mise run check"
+    assert_failure 2
+    assert_output --partial 'already owned by live session'
+    [ "$(grep -c 'agents-run start' "$LOG")" -eq 1 ]
 }
 
 @test "a live pane already using the slug refuses the dispatch, naming both ids" {
@@ -349,8 +402,8 @@ PY
     run python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); e=d["fix-the-flaky-test"]; assert e["id"]!="fix-the-flaky-test" and e["pane"]=="terminal_9" and isinstance(e["created"],int)' \
         "$XDG_STATE_HOME/agents/sid-map.json"
     assert_success
-    run python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["run"]=="fix-the-flaky-test" and d["task"]=="fix-the-flaky-test" and d["name"]=="fix-the-flaky-test"' \
-        "$XDG_STATE_HOME/agents/workers/$id.json"
+    run python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["run"]=="fix-the-flaky-test" and d["task"]==sys.argv[2] and d["name"]=="fix-the-flaky-test"' \
+        "$XDG_STATE_HOME/agents/workers/$id.json" "$id"
     assert_success
 }
 

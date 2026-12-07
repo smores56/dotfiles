@@ -398,7 +398,10 @@ def main():
                 "agents-run",
                 "start",
                 "--run", slug,
-                "--task", slug,
+                # The run is the slug, but the task is the attempt: reusing the
+                # slug would collide with a finished attempt's task.toml and
+                # block a re-dispatch. A fresh attempt leaves earlier state alone.
+                "--task", worker,
                 "--repo", str(repo),
                 "--worktree", str(worktree),
                 "--gate", args.gate,
@@ -409,7 +412,7 @@ def main():
         )
         if started.returncode != 0:
             return fail("agents-run start failed: %s" % started.stderr.strip())
-        run, task = slug, slug
+        run, task = slug, worker
         # The worker pane is interactive. agents-run exec captures the child's
         # stdout for a headless JSON result, so a TUI child would exit before
         # the pane appears; run the launcher directly and let agents-collect
