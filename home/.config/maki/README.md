@@ -122,6 +122,40 @@ denies them and names the replacement. A restart, not `/reload`, drops that
 registration: `/reload` re-runs Lua but cannot remove a server maki already
 started. The maki MCP config is gone, so no maki config names the agents server.
 
+## Factory policy
+
+Decided 2026-12-07. These are the operating rules the orchestrator follows; the
+machinery that enforces each one is named beside it, and a rule with no
+enforcement is instructions only.
+
+- **Supply.** Approved registry work comes first, including the approved
+  homelab-platform features. When nothing is approved, the orchestrator may take
+  maintenance it can name from evidence — dead code, missing or flaky tests, doc
+  drift, stale pins, log noise, `ai-sdlc-state` upkeep — and nothing that widens
+  product or host scope. Enforced by the orchestrator; nothing in the state tree
+  distinguishes a maintenance brief.
+- **Homelab WIP.** At most three unmerged homelab-platform PRs. Past that, lanes
+  work the stack (red checks, rebases, splits, review threads) instead of opening
+  more, so the review queue stays finite. Not enforced by any check today.
+- **Stack authority.** A lane may rewrite any PR in the stack, not only its own.
+  Rewrites use `--force-with-lease` and record the pre-rewrite head SHA in the
+  report; a branch the human pushed within the hour is reported before it is
+  touched, and nothing is ever merged by the factory.
+- **Pick order.** The approved feature that unblocks the most other work first,
+  then the oldest approved one, so leaves stop outrunning their parents.
+- **Digest.** The digest is a dead-man's switch, not a board snapshot: it speaks
+  when no lane has been Working for 15 minutes while approved work exists, at
+  most every 30 minutes, and says once that the factory is parked when the queue
+  is empty. Silence therefore means busy or parked, never stalled. Today
+  `housekeeping.lua` still speaks the whole board; changing it is issue #1462.
+- **Ready means.** Before calling a PR ready for the human: the repo gate exits 0
+  in the worktree, the final diff passed an adversarial review, and every claim
+  in the PR body names a command that ran, with its exit code. Anything not
+  verified is listed as unverified.
+- **Close and scope.** The watch closes a lane that rests past the grace, only
+  panes in the orchestrator's tab count as lanes, and a pane the human opened
+  elsewhere is never watched or closed (`worker_watch.lua`, `housekeeping.lua`).
+
 ## Rollback
 
 Agent sessions: remove the presence setup and the inbox drainer from `init.lua`
