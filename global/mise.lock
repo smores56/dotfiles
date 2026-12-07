@@ -4152,18 +4152,18 @@ url = "https://github.com/olastor/age-plugin-fido2-hmac/releases/download/v0.5.0
 url_api = "https://api.github.com/repos/olastor/age-plugin-fido2-hmac/releases/assets/417696844"
 
 [[tools."github:smores56/zellij-build"]]
-version = "zellij-793aa61-p2"
+version = "zellij-793aa61-p4"
 backend = "github:smores56/zellij-build"
-specifiers = ["zellij-793aa61-p2"]
+specifiers = ["zellij-793aa61-p4"]
 
 [tools."github:smores56/zellij-build".options]
 matching = "aarch64-apple-darwin.tar.gz"
 
 [tools."github:smores56/zellij-build"."platforms.macos-arm64"]
-checksum = "sha256:ff52a5b7ffd38c5994ed86022aeb4c47898768df1943e7e1ddb0c8aea7023612"
+checksum = "sha256:a3a644dbb8e5c7cf08072a16315dd7c24834699ef9aed1f9f02358dde996357e"
 checksum_source = "mise-versions"
-url = "https://github.com/smores56/zellij-build/releases/download/zellij-793aa61-p2/zellij-aarch64-apple-darwin.tar.gz"
-url_api = "https://api.github.com/repos/smores56/zellij-build/releases/assets/834156511"
+url = "https://github.com/smores56/zellij-build/releases/download/zellij-793aa61-p4/zellij-aarch64-apple-darwin.tar.gz"
+url_api = "https://api.github.com/repos/smores56/zellij-build/releases/assets/846102920"
 
 [[tools."github:umputun/revdiff"]]
 version = "1.15.0"
