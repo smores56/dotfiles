@@ -29,13 +29,40 @@ a process boundary except files: maki 0.7.4 has no cross-process control.
   stdin). `agents-worker` stays a straight alias. Never start a second session
   for an id that already has one.
 - Dispatch: `agents-dispatch` opens each worker in its own tab named after the
-  slug, running `agents-worker <id>` and pinned as the tab's resurrect command;
-  `~/.local/state/agents/workers/<id>.json` records `{run, task, tab, name,
-  pane}`. No pane stacking, and no tab per orchestrator: it is an ordinary
-  session whose id `agents-orchestrator` generates once into
-  `~/.local/state/maki/orchestrator.id` and resumes thereafter. `agents-tab`
-  (bound to `Ctrl Alt a`) focuses the orchestrator when its pane is live and
-  opens it in a new tab otherwise.
+  slug, running `agents-worker <id>`; `~/.local/state/agents/workers/<id>.json`
+  records `{run, task, tab, name, pane}`. No pane stacking, and no tab per
+  orchestrator: it is an ordinary session whose id `agents-orchestrator`
+  generates once into `~/.local/state/maki/orchestrator.id` and resumes
+  thereafter. `agents-tab` (bound to `Ctrl Alt a`) focuses the orchestrator when
+  its pane is live and opens it in a new tab otherwise.
+- Pause: the orchestrator's `factory_pause` tool atomically writes
+  `~/.local/state/agents/paused.json`, and `factory_resume` removes it. Both are
+  registered only in `init.lua`'s orchestrator branch, so a worker cannot hold
+  them and stop the factory; there is no `agents-pause` binary. Existence alone
+  is authoritative (the body is diagnostic), a second pause leaves the bytes
+  untouched, and nothing clears the marker on reload or reboot, so the pause
+  survives both until resume. While it exists, `agents-dispatch` refuses new
+  lanes naming the marker, and housekeeping sends no digest. The human drives
+  both tools by talking to the orchestrator; Ctrl+C on the orchestrator is the
+  escape hatch if the session is wedged.
+- Drain: pausing with drain waits for each live lane's `TurnEnd`, bounded at 10
+  minutes, then commits that lane's uncommitted work as
+  `wip(<slug>): parked at EOD` on the lane branch without running the gate,
+  writes a parked brief, and only then closes the lane's confirmed pane;
+  processes whose cwd is in the worktree are reaped. The orchestrator's and the
+  human's panes are never touched. A lane whose pane is already gone gets no
+  brief: it is reaped and reported so collect can still reach a verdict.
+- Parked brief: `~/.local/state/agents/parked/<slug>.json` names the lane's
+  worktree, branch, HEAD, the files the wip commit touched, and the next step.
+  `agents-collect` skips a lane that has a brief, and `agents-session` retires
+  the brief when the human reopens that lane.
+- Resume: `factory_resume` removes the marker, lists the parked briefs, and
+  spawns them oldest-first up to `MAKI_LANE_CAP` (5), reusing each lane's
+  `.worktrees/<slug>` and branch with the brief's next step as the goal; the
+  rest stay parked and listed.
+- No resurrect: `agents-dispatch` writes no Zellij resurrect command, and the
+  Zellij config keeps `session_serialization false` (pinned by a statics test),
+  so nothing revives a lane behind the marker.
 - Collect: `agents-collect` subscribes to this host session's `pane_exited`
   events, matches the pane against the dispatch mappings, and runs
   `agents-run collect` once per task, skipping a task that already has a
