@@ -31,6 +31,9 @@ TAB = "agents"
 ORCHESTRATOR = Path.home() / ".local" / "bin" / "agents-orchestrator"
 ORCHESTRATOR_NAME = ORCHESTRATOR.name
 STATUS_NAME = "agents-status"
+# The pane title is the renderer name behind one glyph, so the stack reads at a
+# glance and the lookup can still name the binary.
+STATUS_TITLE = "📊 " + STATUS_NAME
 # A fresh session's window and its first tab are not instant.
 SESSION_WAIT = 10.0
 POLL = 0.1
@@ -215,9 +218,13 @@ def status_binary():
 
 
 def find_status(panes, tab_id):
-    """The live pane titled `agents-status` in `tab_id`, or None."""
+    """The live status pane in `tab_id`, or None.
+
+    The bare name is accepted so a pane opened before the glyph existed is
+    adopted rather than duplicated.
+    """
     for pane in live_panes(panes):
-        if pane.get("tab_id") == tab_id and pane.get("title") == STATUS_NAME:
+        if pane.get("tab_id") == tab_id and pane.get("title") in (STATUS_TITLE, STATUS_NAME):
             return pane
     return None
 
@@ -333,7 +340,7 @@ def main():
                     "stacking without a status pane\n" % STATUS_NAME)
             else:
                 rpc(session, {"op": "new_pane", "command": renderer,
-                              "name": STATUS_NAME, "tab": tab_id})
+                              "name": STATUS_TITLE, "tab": tab_id})
                 panes, status = wait_status(session, tab_id)
                 if status is None:
                     raise FocusError("%s did not come up in the %s tab"

@@ -250,7 +250,7 @@ run_helper() {
     run cat "$FAKE_LOG"
     assert_line 'zellij-terminal testhost'
     assert_line "new_tab session=testhost name=agents command=$HOME/.local/bin/agents-orchestrator"
-    assert_line "new_pane session=testhost tab=3 name=agents-status command=$fake/agents-status"
+    assert_line "new_pane session=testhost tab=3 name=📊 agents-status command=$fake/agents-status"
     assert_line 'stack_panes session=testhost panes=terminal_30 terminal_31'
     assert_line 'focus_pane session=testhost pane=terminal_30'
     run python3 - "$FAKE_STATE" <<'PY'
@@ -261,7 +261,7 @@ panes = state["panes"]
 assert len(tabs) == 1 and tabs[0]["name"] == "agents" and tabs[0]["active"], tabs
 assert len(panes) == 2, panes
 orch = next(p for p in panes if (p.get("terminal_command") or "").endswith("/agents-orchestrator"))
-status = next(p for p in panes if p["title"] == "agents-status")
+status = next(p for p in panes if p["title"] == "📊 agents-status")
 assert orch["is_focused"] and not orch["is_suppressed"], orch
 assert not status["is_focused"], status
 assert state["stacks"]["3"] == ["terminal_30", "terminal_31"], state["stacks"]
@@ -278,7 +278,7 @@ PY
     assert_success
     run cat "$FAKE_LOG"
     assert_line "new_pane session=testhost tab=3 command=$HOME/.local/bin/agents-orchestrator"
-    assert_line "new_pane session=testhost tab=3 name=agents-status command=$fake/agents-status"
+    assert_line "new_pane session=testhost tab=3 name=📊 agents-status command=$fake/agents-status"
     refute_line --partial 'new_tab'
     # zellij lists a stack top row first and focuses the last id. The new
     # orchestrator is pane 30 and the status pane 31, so they go first and
@@ -290,7 +290,7 @@ import json, sys
 state = json.load(open(sys.argv[1]))
 orch = next(p for p in state["panes"]
             if (p.get("terminal_command") or "").endswith("/agents-orchestrator"))
-status = next(p for p in state["panes"] if p["title"] == "agents-status")
+status = next(p for p in state["panes"] if p["title"] == "📊 agents-status")
 worker = next(p for p in state["panes"] if p["id"] == 25)
 assert state["stacks"]["3"] == ["terminal_30", "terminal_31", "terminal_25"], state["stacks"]
 assert orch["is_focused"] and not orch["is_suppressed"], orch
@@ -345,7 +345,8 @@ PY
     run python3 - "$FAKE_STATE" <<'PY'
 import json, sys
 state = json.load(open(sys.argv[1]))
-statuses = [p for p in state["panes"] if p.get("title") == "agents-status"]
+statuses = [p for p in state["panes"]
+            if (p.get("title") or "").endswith("agents-status")]
 assert len(statuses) == 1, statuses
 PY
     assert_success
@@ -379,7 +380,7 @@ PY
     run_helper
     assert_success
     run cat "$FAKE_LOG"
-    assert_line "new_pane session=testhost tab=3 name=agents-status command=$fake/agents-status"
+    assert_line "new_pane session=testhost tab=3 name=📊 agents-status command=$fake/agents-status"
     assert_line 'stack_panes session=testhost panes=terminal_30 terminal_31 terminal_25'
     assert_line 'focus_pane session=testhost pane=terminal_30'
     run python3 - "$FAKE_STATE" <<'PY'
@@ -392,6 +393,11 @@ PY
 
 @test "a missing agents-status binary warns and still orders without it" {
     rm "$fake/agents-status"
+    # The ambient PATH carries the real renderer on an installed machine, which
+    # would make the helper find one that this test removed. Keep only what the
+    # helper needs to run: its interpreter and the fake RPC.
+    PATH="$fake:/usr/bin:/bin"
+    export PATH
     seed_tab 3 agents 1
     pane 30 3 "$HOME/.local/bin/agents-orchestrator" 1 0 0 1 39
     pane 25 3 /usr/local/bin/maki 0 0 50 1 20 50
