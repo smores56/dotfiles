@@ -86,7 +86,7 @@ test("a worker keeps maki's auto title and runs no orchestrator block", function
         XDG_STATE_HOME = "/state",
     }, {
         ["/state/agents-mcp/orchestrator.pane"] = "45\n",
-        ["/state/agents-mcp/orchestrator.session"] = orchestrator_id .. "\n",
+        ["/state/maki/orchestrator.id"] = orchestrator_id .. "\n",
     })
     eq(#calls.setup, 0)
     eq(#calls.watch, 0)
@@ -109,7 +109,7 @@ test("the recorded pane runs the block, the watcher, and send_message", function
         XDG_STATE_HOME = "/state",
     }, {
         ["/state/agents-mcp/orchestrator.pane"] = "45\n",
-        ["/state/agents-mcp/orchestrator.session"] = orchestrator_id .. "\n",
+        ["/state/maki/orchestrator.id"] = orchestrator_id .. "\n",
     })
     eq(#calls.setup, 1)
     eq(calls.setup[1].session, orchestrator_id)
@@ -145,19 +145,31 @@ test("no pane id is a no-op even when the env and pane file exist", function()
     eq(#calls.setup, 0)
 end)
 
-test("a matching pane takes the id from the session file when the env is absent", function()
+test("a matching pane takes the id from the maki state file when the env is absent", function()
     local calls = run_init({
         ZELLIJ_PANE_ID = "45",
         XDG_STATE_HOME = "/state",
     }, {
         ["/state/agents-mcp/orchestrator.pane"] = "45\n",
-        ["/state/agents-mcp/orchestrator.session"] = "FROM-FILE\n",
+        ["/state/maki/orchestrator.id"] = "FROM-FILE\n",
     })
     eq(#calls.setup, 1)
     eq(calls.setup[1].session, "FROM-FILE")
     eq(#calls.watch, 1)
     eq(calls.watch[1].session, "FROM-FILE")
     eq(#calls.titlers, 0)
+end)
+
+test("a legacy agents-mcp record still names the orchestrator", function()
+    local calls = run_init({
+        ZELLIJ_PANE_ID = "45",
+        XDG_STATE_HOME = "/state",
+    }, {
+        ["/state/agents-mcp/orchestrator.pane"] = "45\n",
+        ["/state/agents-mcp/orchestrator.session"] = "OLD-ID\n",
+    })
+    eq(#calls.setup, 1)
+    eq(calls.setup[1].session, "OLD-ID")
 end)
 
 print(string.format("%d passed, %d failed", passed, failed))

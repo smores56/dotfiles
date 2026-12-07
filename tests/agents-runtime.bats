@@ -49,10 +49,10 @@ run_agents_tab() {
         "$tab_helper" "$@"
 }
 
-# orchestrator_records <zellij-session> <pane>: the fixed id and its presence.
+# orchestrator_records <zellij-session> <pane>: a recorded id and its presence.
 orchestrator_records() {
-    mkdir -p "$XDG_STATE_HOME/agents-mcp" "$XDG_STATE_HOME/agents/sessions"
-    printf '%s\n' D8ji69XbVZJDpber7Mt5G1 >"$XDG_STATE_HOME/agents-mcp/orchestrator.session"
+    mkdir -p "$XDG_STATE_HOME/maki" "$XDG_STATE_HOME/agents/sessions"
+    printf '%s\n' D8ji69XbVZJDpber7Mt5G1 >"$XDG_STATE_HOME/maki/orchestrator.id"
     python3 - "$XDG_STATE_HOME/agents/sessions/D8ji69XbVZJDpber7Mt5G1.json" "$1" "$2" <<'PY'
 import json, sys
 path, session, pane = sys.argv[1:]
@@ -99,11 +99,14 @@ setup() {
 }
 
 @test "the orchestrator keeps its stable conversation" {
-    run grep -qx 'id=orchestrator' \
-        "$dotfiles_root/home/.local/bin/agents-orchestrator"
+    launcher=$dotfiles_root/home/.local/bin/agents-orchestrator
+    run grep -q 'orchestrator_id(create=True)' "$launcher"
     assert_success
     run grep -q 'orchestrator.setup' "$dotfiles_root/home/.config/maki/init.lua"
     assert_success
+    # No machine-specific id may be baked into the launcher or the tab helper.
+    run grep -Eq 'D8ji69XbVZJDpber7Mt5G1' "$launcher" "$dotfiles_root/home/.local/bin/agents-tab"
+    assert_failure
 }
 
 # fake_maki <session-list-json>: a stand-in that logs its argv and answers the
@@ -130,21 +133,54 @@ run_orchestrator() {
         "$dotfiles_root/home/.local/bin/agents-orchestrator"
 }
 
-@test "the orchestrator starts the literal id when no session is live" {
+@test "the orchestrator records a generated id on first use" {
     fake_maki '[]'
     run_orchestrator
     assert_success
-    run grep -q -- '--session-id orchestrator' "$MAKI_LOG"
+    id_file=$BATS_TEST_TMPDIR/state/maki/orchestrator.id
+    run test -s "$id_file"
     assert_success
-    run grep -qx orchestrator "$BATS_TEST_TMPDIR/state/agents-mcp/orchestrator.session"
+    id=$(cat "$id_file")
+    run grep -Eq '^[1-9A-HJ-NP-Za-km-z]{21,22}$' <<<"$id"
+    assert_success
+    run grep -q -- "--session-id $id" "$MAKI_LOG"
     assert_success
 }
 
-@test "the orchestrator resumes the literal id when it is live" {
-    fake_maki '[{"id":"orchestrator","title":"orchestrator","cwd":"/tmp"}]'
+@test "the orchestrator reuses the recorded id" {
+    fake_maki '[]'
     run_orchestrator
     assert_success
-    run grep -qx -- '-r orchestrator' "$MAKI_LOG"
+    id_file=$BATS_TEST_TMPDIR/state/maki/orchestrator.id
+    id=$(cat "$id_file")
+    : >"$MAKI_LOG"
+    run_orchestrator
+    assert_success
+    run grep -qx "$id" "$id_file"
+    assert_success
+    run grep -q -- "--session-id $id" "$MAKI_LOG"
+    assert_success
+}
+
+@test "the orchestrator migrates a legacy recorded id" {
+    mkdir -p "$BATS_TEST_TMPDIR/state/agents-mcp"
+    printf '%s\n' D8ji69XbVZJDpber7Mt5G1 >"$BATS_TEST_TMPDIR/state/agents-mcp/orchestrator.session"
+    fake_maki '[{"id":"D8ji69XbVZJDpber7Mt5G1","title":"orchestrator","cwd":"/tmp"}]'
+    run_orchestrator
+    assert_success
+    run grep -qx D8ji69XbVZJDpber7Mt5G1 "$BATS_TEST_TMPDIR/state/maki/orchestrator.id"
+    assert_success
+    run grep -qx -- '-r D8ji69XbVZJDpber7Mt5G1' "$MAKI_LOG"
+    assert_success
+}
+
+@test "the orchestrator resumes the recorded id when it is live" {
+    mkdir -p "$BATS_TEST_TMPDIR/state/maki"
+    printf '%s\n' D8ji69XbVZJDpber7Mt5G1 >"$BATS_TEST_TMPDIR/state/maki/orchestrator.id"
+    fake_maki '[{"id":"D8ji69XbVZJDpber7Mt5G1","title":"orchestrator","cwd":"/tmp"}]'
+    run_orchestrator
+    assert_success
+    run grep -qx -- '-r D8ji69XbVZJDpber7Mt5G1' "$MAKI_LOG"
     assert_success
     run grep -q -- '--session-id' "$MAKI_LOG"
     assert_failure

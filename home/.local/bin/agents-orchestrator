@@ -1,8 +1,8 @@
 #!/bin/sh
-# The stable maki conversation that is the machine's orchestrator. One fixed
-# literal id, so the launcher always resumes the same conversation, and the
-# conversation is an ordinary session in the Zellij inbox like every other.
-# The pane id is recorded so a /reload can find this session.
+# The stable maki conversation that is the machine's orchestrator. One id,
+# recorded in maki's XDG state, so every run resumes the same conversation and
+# every machine gets its own. The pane id is recorded so a /reload can find
+# this session.
 set -u
 
 state=${XDG_STATE_HOME:-$HOME/.local/state}/agents-mcp
@@ -11,15 +11,21 @@ mkdir -p "$state"
 # shared root owner-only so message files are not even listable by other users.
 queue=${XDG_STATE_HOME:-$HOME/.local/state}/agents/queue
 mkdir -p "$queue" 2>/dev/null && chmod 700 "$queue" 2>/dev/null || true
-# A readable literal, not a generated base58 id. Switch it only with zero live
-# dispatched workers: a worker inherits MAKI_ORCHESTRATOR_SESSION from this
-# launcher and keeps naming the old id until it exits.
-id=orchestrator
+# The id is generated once and recorded in maki's state, so every machine
+# gets its own. Switch it only with zero live dispatched workers: a worker
+# inherits MAKI_ORCHESTRATOR_SESSION from this launcher and keeps naming the
+# old id until it exits.
+bin=$(CDPATH='' cd -- "$(dirname "$0")" && pwd)
+id=$(PYTHONPATH="$bin${PYTHONPATH:+:$PYTHONPATH}" python3 -c \
+    'import agents_zellij, sys; sys.stdout.write(agents_zellij.orchestrator_id(create=True) or "")') || id=
+if [ -z "$id" ]; then
+    printf '%s\n' "agents-orchestrator: could not resolve the orchestrator id" >&2
+    exit 1
+fi
 # The orchestrator map: maki plugins scope their housekeeping to this id. The
-# file is what a reload sees, since init.lua cannot ask for the session then.
+# record is what a reload sees, since init.lua cannot ask for the session then.
 MAKI_ORCHESTRATOR_SESSION=$id
 export MAKI_ORCHESTRATOR_SESSION
-printf '%s\n' "$id" > "$state/orchestrator.session"
 
 [ -n "${ZELLIJ_PANE_ID:-}" ] && printf '%s\n' "$ZELLIJ_PANE_ID" > "$state/orchestrator.pane"
 

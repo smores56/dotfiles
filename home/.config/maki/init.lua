@@ -79,14 +79,24 @@ if not iok then
 elseif not sok then
   maki.log.warn("sessions: load: " .. tostring(sessions))
 else
+  -- The launcher records the orchestrator id in maki's state; the legacy
+  -- agents-mcp record still names an older conversation.
+  local function recorded_id(path)
+    local value = maki.fs.read(path)
+    if type(value) ~= "string" then return nil end
+    value = value:gsub("%s+$", "")
+    return value ~= "" and value or nil
+  end
+
   local function orchestrator_target()
     local from_env = maki.uv.os_getenv("MAKI_ORCHESTRATOR_SESSION")
     if type(from_env) == "string" and from_env:gsub("%s+$", "") ~= "" then
       return (from_env:gsub("%s+$", ""))
     end
-    local saved = maki.fs.read(state .. "/agents-mcp/orchestrator.session")
-    if type(saved) == "string" and saved:gsub("%s+$", "") ~= "" then
-      return (saved:gsub("%s+$", ""))
+    local saved = recorded_id(state .. "/maki/orchestrator.id")
+      or recorded_id(state .. "/agents-mcp/orchestrator.session")
+    if saved then
+      return saved
     end
     return nil
   end
@@ -97,7 +107,7 @@ else
     if target == nil or target == "" then
       local id = orchestrator_target()
       if not id then
-        return nil, "no orchestrator session: set MAKI_ORCHESTRATOR_SESSION or record one in <state>/agents-mcp/orchestrator.session"
+        return nil, "no orchestrator session: set MAKI_ORCHESTRATOR_SESSION or record one in <state>/maki/orchestrator.id"
       end
       return sessions.by_id(id) or { id = id }
     end

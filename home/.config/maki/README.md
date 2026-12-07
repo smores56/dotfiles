@@ -32,9 +32,10 @@ a process boundary except files: maki 0.7.4 has no cross-process control.
   slug, running `agents-worker <id>` and pinned as the tab's resurrect command;
   `~/.local/state/agents/workers/<id>.json` records `{run, task, tab, name,
   pane}`. No pane stacking, and no tab per orchestrator: it is an ordinary
-  session with the fixed id in `agents-orchestrator`. `agents-tab` (bound to
-  `Ctrl Alt a`) focuses the orchestrator when its pane is live and opens it in
-  a new tab otherwise.
+  session whose id `agents-orchestrator` generates once into
+  `~/.local/state/maki/orchestrator.id` and resumes thereafter. `agents-tab`
+  (bound to `Ctrl Alt a`) focuses the orchestrator when its pane is live and
+  opens it in a new tab otherwise.
 - Collect: `agents-collect` subscribes to this host session's `pane_exited`
   events, matches the pane against the dispatch mappings, and runs
   `agents-run collect` once per task, skipping a task that already has a

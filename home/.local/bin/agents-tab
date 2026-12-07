@@ -21,7 +21,8 @@ from pathlib import Path
 import agents_zellij
 
 TAB = "agents"
-ORCHESTRATOR_ID = "D8ji69XbVZJDpber7Mt5G1"
+# The launcher records this id in maki's XDG state on first use.
+ORCHESTRATOR_ID = agents_zellij.orchestrator_id()
 ORCHESTRATOR = Path.home() / ".local" / "bin" / "agents-orchestrator"
 
 
@@ -39,11 +40,12 @@ def recorded_pane():
     orchestrator.
     """
     recorded = []
-    try:
-        record = json.loads((agents_zellij.agents_state() / "sessions" / (ORCHESTRATOR_ID + ".json")).read_text())
-        recorded.append(record.get("pane"))
-    except (OSError, ValueError):
-        pass
+    if ORCHESTRATOR_ID:
+        try:
+            record = json.loads((agents_zellij.agents_state() / "sessions" / (ORCHESTRATOR_ID + ".json")).read_text())
+            recorded.append(record.get("pane"))
+        except (OSError, ValueError):
+            pass
     try:
         recorded.append((agents_zellij.state_root() / "agents-mcp" / "orchestrator.pane").read_text().strip())
     except OSError:

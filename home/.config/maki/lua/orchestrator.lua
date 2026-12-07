@@ -137,6 +137,13 @@ end
 -- only proof, because agents-dispatch exports MAKI_ORCHESTRATOR_SESSION to
 -- workers too; the env var supplies just the id once the pane matches. A
 -- missing file or pane id is a no-op rather than an env-var fallback.
+local function recorded_id(read, path)
+  local value = read(path)
+  if type(value) ~= "string" then return nil end
+  value = value:gsub("%s+$", "")
+  return value ~= "" and value or nil
+end
+
 function M.identity(opts)
   local env = opts and opts.env or {}
   local pane = env.ZELLIJ_PANE_ID
@@ -151,11 +158,8 @@ function M.identity(opts)
   if type(from_env) == "string" and from_env:gsub("%s+$", "") ~= "" then
     return from_env:gsub("%s+$", "")
   end
-  local saved = read(state .. "/agents-mcp/orchestrator.session")
-  if type(saved) == "string" and saved:gsub("%s+$", "") ~= "" then
-    return saved:gsub("%s+$", "")
-  end
-  return nil
+  return recorded_id(read, state .. "/maki/orchestrator.id")
+    or recorded_id(read, state .. "/agents-mcp/orchestrator.session")
 end
 
 -- {session} is the orchestrator session id.

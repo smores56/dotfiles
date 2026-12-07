@@ -382,6 +382,21 @@ check("without the env, the recorded orchestrator session is the default", funct
     ZELLIJ_PANE_ID = "99",
     XDG_STATE_HOME = root,
   }, {
+    [root .. "/maki/orchestrator.id"] = ORCHESTRATOR .. "\n",
+  })
+  truthy(worker_tool, "send_message in a worker")
+  writes = {}
+  local result = worker_tool.handler({ text = "status" })
+  truthy(not result.is_error, tostring(result.llm_output))
+  eq(result, "queued for " .. ORCHESTRATOR .. ": status", "ack")
+end)
+
+check("a legacy agents-mcp record still defaults to the orchestrator", function()
+  records = {}
+  local worker_tool = reload({
+    ZELLIJ_PANE_ID = "99",
+    XDG_STATE_HOME = root,
+  }, {
     [root .. "/agents-mcp/orchestrator.session"] = ORCHESTRATOR .. "\n",
   })
   truthy(worker_tool, "send_message in a worker")

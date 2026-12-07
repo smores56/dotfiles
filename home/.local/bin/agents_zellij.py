@@ -7,9 +7,11 @@ MCP server that already inserts this directory on `sys.path`.
 
 import json
 import os
+import secrets
 import socket
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 ZELLIJ_BIN = os.environ.get("ZELLIJ_BIN") or "zellij"
@@ -44,6 +46,74 @@ def state_root():
 
 def agents_state():
     return state_root() / "agents"
+
+
+# maki encodes a session id as the base58 form of a 16-byte UUIDv7.
+_B58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
+_LEGACY_ORCHESTRATOR_ID = Path("agents-mcp") / "orchestrator.session"
+
+
+def _base58_encode(raw):
+    number = int.from_bytes(raw, "big")
+    encoded = ""
+    while number:
+        number, digit = divmod(number, 58)
+        encoded = _B58[digit] + encoded
+    for byte in raw:
+        if byte:
+            break
+        encoded = "1" + encoded
+    return encoded or "1"
+
+
+def new_session_id():
+    """A maki session id: base58 of a time-ordered UUIDv7."""
+    millis = int(time.time() * 1000) & ((1 << 48) - 1)
+    raw = bytearray(millis.to_bytes(6, "big") + secrets.token_bytes(10))
+    raw[6] = (raw[6] & 0x0F) | 0x70
+    raw[8] = (raw[8] & 0x3F) | 0x80
+    return _base58_encode(bytes(raw))
+
+
+def orchestrator_id_file():
+    """The one recording of the orchestrator's id, in maki's XDG state."""
+    return state_root() / "maki" / "orchestrator.id"
+
+
+def _read_id(path):
+    try:
+        value = path.read_text(encoding="utf-8").strip()
+    except OSError:
+        return None
+    return value or None
+
+
+def orchestrator_id(create=False):
+    """The orchestrator's session id, generated and recorded on first use.
+
+    A legacy `agents-mcp/orchestrator.session` still names the conversation,
+    so a machine that predates this file keeps its session; `create` migrates
+    it into the canonical record. Readers pass no `create` and get None until
+    the launcher has run once.
+    """
+    path = orchestrator_id_file()
+    session_id = _read_id(path)
+    if session_id is not None:
+        return session_id
+    session_id = _read_id(state_root() / _LEGACY_ORCHESTRATOR_ID)
+    if session_id is None:
+        if not create:
+            return None
+        session_id = new_session_id()
+    if create:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        except FileExistsError:
+            return _read_id(path) or session_id
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(session_id + "\n")
+    return session_id
 
 
 def clean_env():
