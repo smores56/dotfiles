@@ -30,6 +30,8 @@ end
 local ROOT = "/state/agents"
 local MARKER = ROOT .. "/paused.json"
 local PARKED = ROOT .. "/parked"
+-- The fake clock starts at zero, so the first drain's stamp is 0.
+local DRAIN = ROOT .. "/drain/0.json"
 local HOST = "host"
 local WORKTREE = "/repo/.worktrees/alpha"
 
@@ -229,6 +231,47 @@ test("drain waits for TurnEnd but cuts a working lane at ten minutes", function(
     eq(result.parked[1].name, "alpha")
     eq(fs.files[PARKED .. "/alpha.json"] ~= nil, true)
     eq(called(state, "close-pane"), true)
+    local progress = fs.files[DRAIN]
+    eq(progress ~= nil, true)
+    contains(progress, '"ok":true')
+    contains(progress, '"complete":true')
+    contains(progress, '{"name":"alpha","id":"laneid","state":"parked","brief":"'
+        .. PARKED .. '/alpha.json"}')
+    contains(progress, '"still_working":[]')
+    contains(progress, '"lines":["parked alpha (laneid) headsha"]')
+end)
+
+test("drain seeds a progress file listing every lane as working", function()
+    local fs = memory()
+    local alpha = lane()
+    local beta = lane()
+    beta.id = "betaid"
+    beta.name = "beta"
+    beta.pane = "terminal_4"
+    beta.presence_pane = "terminal_4"
+    beta.worktree = "/repo/.worktrees/beta"
+    local state = { panes = { pane(3, "Idle"), pane(4, "Idle") } }
+    state.run = git_run(state)
+    local seed
+    local listed = state.panes
+    state.panes = function(host, st)
+        if seed == nil then seed = fs.files[DRAIN] end
+        return listed
+    end
+    local result = factory.drain({
+        root = ROOT,
+        io = fs,
+        ops = fake_ops(state),
+        enqueue = fake_enqueue(state),
+        host = HOST,
+        lanes = { alpha, beta },
+    })
+    eq(result.ok, true)
+    eq(seed ~= nil, true)
+    contains(seed, '{"name":"alpha","id":"laneid","state":"working"}')
+    contains(seed, '{"name":"beta","id":"betaid","state":"working"}')
+    contains(seed, '"complete":false')
+    eq(seed:find('"still_working"', 1, true), nil)
 end)
 
 test("drain commits uncommitted work as wip and runs no gate", function()
@@ -449,11 +492,15 @@ test("a cancelled drain reports parked and still-working lanes mid-way", functio
     beta.pane = "terminal_4"
     beta.presence_pane = "terminal_4"
     beta.worktree = "/repo/.worktrees/beta"
+    local partial
     local state = {
         head = "headsha",
         branch = "smores/alpha",
         panes = function(_, st)
-            if st.polls > 1 then error("cancelled") end
+            if st.polls > 1 then
+                partial = fs.files[DRAIN]
+                error("cancelled")
+            end
             return { pane(3, "Idle"), pane(4, "Working") }
         end,
     }
@@ -477,6 +524,40 @@ test("a cancelled drain reports parked and still-working lanes mid-way", functio
     eq(fs.files[PARKED .. "/alpha.json"] ~= nil, true)
     eq(fs.files[PARKED .. "/beta.json"], nil)
     contains(table.concat(result.lines, "\n"), "still working [beta]")
+    eq(partial ~= nil, true)
+    contains(partial, '{"name":"alpha","id":"laneid","state":"parked","brief":"'
+        .. PARKED .. '/alpha.json"}')
+    contains(partial, '{"name":"beta","id":"betaid","state":"working"}')
+    contains(partial, '"complete":false')
+    eq(partial:find('"still_working"', 1, true), nil)
+    local progress = fs.files[DRAIN]
+    contains(progress, '"ok":false')
+    contains(progress, '"complete":true')
+    contains(progress, '"still_working":["beta"]')
+    contains(progress, '"failed":[]')
+end)
+
+test("a failed progress write never aborts the drain or the park", function()
+    local fs = memory()
+    local write = fs.write
+    fs.write = function(path, text)
+        if path:find("/drain/", 1, true) then error("disk full") end
+        return write(path, text)
+    end
+    local state = { panes = { pane(3, "Idle") }, head = "headsha", branch = "smores/alpha" }
+    state.run = git_run(state)
+    local result = factory.drain({
+        root = ROOT,
+        io = fs,
+        ops = fake_ops(state),
+        enqueue = fake_enqueue(state),
+        host = HOST,
+        lanes = { lane() },
+    })
+    eq(result.ok, true)
+    eq(#result.parked, 1)
+    eq(fs.files[PARKED .. "/alpha.json"] ~= nil, true)
+    eq(fs.files[DRAIN], nil)
 end)
 
 test("setup registers the orchestrator tool pair", function()

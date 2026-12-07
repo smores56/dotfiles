@@ -222,6 +222,44 @@ function M.brief(info)
   return "{" .. table.concat(parts, ",") .. "}\n"
 end
 
+-- One lane per entry, settled in place as the drain runs: an external cancel
+-- leaves the last whole write as the durable truth, since no return is reached.
+local function drain_body(progress)
+  local lanes = {}
+  for _, lane in ipairs(progress.lanes) do
+    local parts = {
+      json_string("name") .. ":" .. json_value(lane.name),
+      json_string("id") .. ":" .. json_value(lane.id),
+      json_string("state") .. ":" .. json_value(lane.state),
+    }
+    if lane.brief then
+      parts[#parts + 1] = json_string("brief") .. ":" .. json_value(lane.brief)
+    end
+    if lane.error then
+      parts[#parts + 1] = json_string("error") .. ":" .. json_value(lane.error)
+    end
+    lanes[#lanes + 1] = "{" .. table.concat(parts, ",") .. "}"
+  end
+  local parts = {
+    json_string("ok") .. ":" .. json_value(progress.ok),
+    json_string("complete") .. ":" .. json_value(progress.complete),
+    json_string("start") .. ":" .. json_value(progress.start),
+    json_string("updated") .. ":" .. json_value(progress.updated),
+    json_string("lanes") .. ":[" .. table.concat(lanes, ",") .. "]",
+  }
+  if progress.still_working then
+    parts[#parts + 1] = json_string("still_working") .. ":"
+      .. json_value(progress.still_working)
+  end
+  if progress.failed then
+    parts[#parts + 1] = json_string("failed") .. ":" .. json_value(progress.failed)
+  end
+  if progress.lines then
+    parts[#parts + 1] = json_string("lines") .. ":" .. json_value(progress.lines)
+  end
+  return "{" .. table.concat(parts, ",") .. "}\n"
+end
+
 local function shell_quote(word)
   return "'" .. tostring(word):gsub("'", "'\\''") .. "'"
 end
@@ -662,6 +700,41 @@ function M.drain(opts)
     still_working = {}, lines = {},
   }
   local settled = {}
+  local parked_dir = M.parked_dir(root)
+
+  -- Seeded before any waiting, then rewritten as each lane settles: an external
+  -- cancel tears the coroutine down without a return, so only these writes last.
+  local start = math.floor(ops.now() / 1000)
+  local progress = {
+    ok = true, complete = false, start = start, updated = start, lanes = {},
+  }
+  local progress_by_id = {}
+  for _, lane in ipairs(lanes) do
+    local entry = { name = lane.name, id = lane.id, state = "working" }
+    progress.lanes[#progress.lanes + 1] = entry
+    progress_by_id[lane.id] = entry
+  end
+  local drain_dir = root .. "/drain"
+  local drain_path = drain_dir .. "/" .. tostring(start) .. ".json"
+
+  -- Best-effort: a failed progress write must never abort the drain or a park.
+  local function save_progress(complete)
+    pcall(function()
+      progress.updated = math.floor(ops.now() / 1000)
+      progress.complete = complete
+      progress.ok = result.ok
+      if complete then
+        progress.still_working = result.still_working
+        local names = {}
+        for _, entry in ipairs(result.failed) do names[#names + 1] = entry.lane end
+        progress.failed = names
+        progress.lines = result.lines
+      end
+      io.mkdir(drain_dir, { parents = true })
+      io.write(drain_path, drain_body(progress))
+    end)
+  end
+  save_progress(false)
 
   local function fail(line)
     result.ok = false
@@ -695,6 +768,19 @@ function M.drain(opts)
         "failed %s: %d processes survived SIGKILL", lane.name, outcome.survivors
       ))
     end
+    local entry = progress_by_id[lane.id]
+    if entry then
+      if outcome.parked then
+        entry.state = "parked"
+        entry.brief = parked_dir .. "/" .. lane.name .. ".json"
+      elseif outcome.gone then
+        entry.state = "gone"
+      else
+        entry.state = "failed"
+        entry.error = outcome.error
+      end
+    end
+    save_progress(false)
   end
 
   local send = opts.enqueue or inbox_enqueue
@@ -703,7 +789,7 @@ function M.drain(opts)
     io = io,
     host = host,
     panes = nil,
-    parked_dir = M.parked_dir(root),
+    parked_dir = parked_dir,
     grace_ms = opts.grace_ms,
   }
 
@@ -781,6 +867,7 @@ function M.drain(opts)
     )
   end
   if #lanes == 0 then result.lines[#result.lines + 1] = "no live lanes to drain" end
+  save_progress(true)
   return result
 end
 
