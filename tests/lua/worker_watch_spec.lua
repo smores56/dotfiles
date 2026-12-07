@@ -281,7 +281,7 @@ test("Failed and NeedsYou are watched; Done and Working are not", function()
     end
 end)
 
-test("a failed notification keeps the old status so the tick retries", function()
+test("a failed notification on a live pane is never retried", function()
     local workers = { ["80"] = { id = "w", name = "worker w" } }
     local n, prev = watch.tick({
         prev = { w = "Working" },
@@ -290,7 +290,53 @@ test("a failed notification keeps the old status so the tick retries", function(
         notify = function() return false, "session not live" end,
     })
     eq(n, 0)
-    eq(prev["w"], "Working")
+    eq(prev["w"].status, "Failed", "the live pane's transition stands")
+    eq(prev["w"].attempts, 0, "a listed pane is never retried")
+end)
+
+test("an undeliverable vanished note is abandoned after three attempts", function()
+    local logs = {}
+    local saved = maki
+    maki = { log = { warn = function(line) logs[#logs + 1] = line end } }
+    local workers = watch.workers({
+        { id = "w", title = "worker", pane = "88" },
+    }, { pane = "38", session = "D8" })
+    local prev = { w = { status = "Working", active_at = 0, slug = "lang-fix", pane = "88" } }
+    for attempt = 1, 3 do
+        local n, next = watch.tick({
+            prev = prev,
+            workers = workers,
+            panes = {},
+            dispatched = { w = "lang-fix" },
+            session = "D8",
+            notify = function() return false, "session not live" end,
+        })
+        eq(n, 0)
+        if attempt < 3 then
+            truthy(next["w"], "the note is still pending after attempt " .. attempt)
+            eq(next["w"].attempts, attempt)
+            eq(next["w"].status, "Working", "the old status is kept for the retry")
+        else
+            eq(next["w"], nil, "the third failed attempt abandons the note")
+        end
+        prev = next
+    end
+    eq(#logs, 1, "one log line for the abandoned id")
+    truthy(logs[1]:find("abandoned", 1, true), "the log says delivery was abandoned")
+    truthy(logs[1]:find("w", 1, true), "the log names the id")
+
+    local again = 0
+    local n = watch.tick({
+        prev = prev,
+        workers = workers,
+        panes = {},
+        dispatched = { w = "lang-fix" },
+        session = "D8",
+        notify = function() again = again + 1; return true end,
+    })
+    eq(n, 0)
+    eq(again, 0, "an abandoned id does not notify again")
+    maki = saved
 end)
 
 test("a worker that leaves the pane table drops its state", function()
@@ -380,6 +426,45 @@ test("non-dispatched and orchestrator ids never produce a notice", function()
     })
     eq(n, 0)
     eq(#sent, 0)
+end)
+
+test("a consumed close marker settles the lane for good", function()
+    local workers = watch.workers({
+        { id = "w", title = "worker", pane = "88" },
+    }, { pane = "38", session = "D8" })
+    local markers = { w = true }
+    local sent = 0
+    local function closed(id)
+        local had = markers[id] == true
+        markers[id] = nil
+        return had
+    end
+    local n, prev = watch.tick({
+        prev = { w = { status = "NeedsYou", active_at = 0, slug = "digest-lane-count", pane = "88" } },
+        workers = workers,
+        panes = {},
+        dispatched = { w = "digest-lane-count" },
+        session = "D8",
+        closed = closed,
+        notify = function() sent = sent + 1; return true end,
+    })
+    eq(n, 0)
+    eq(sent, 0, "the marker makes the vanish silent")
+    eq(markers["w"], nil, "the marker was taken")
+    eq(prev["w"], nil, "the settled id leaves no watch state")
+
+    local n2, prev2 = watch.tick({
+        prev = prev,
+        workers = workers,
+        panes = {},
+        dispatched = { w = "digest-lane-count" },
+        session = "D8",
+        closed = closed,
+        notify = function() sent = sent + 1; return true end,
+    })
+    eq(n2, 0)
+    eq(sent, 0, "the next tick cannot re-notify")
+    eq(prev2["w"], nil)
 end)
 
 test("the last-status map round-trips through disk", function()

@@ -20,6 +20,9 @@ local sessions = require("sessions")
 local INTERVAL_MS = 1000
 local JOB_TIMEOUT_MS = 5000
 local close_seq = 0
+-- A note that keeps failing is dropped after this many delivery attempts. The
+-- count rides the state row so a reload cannot reset the retry budget.
+local MAX_ATTEMPTS = 3
 
 -- The statuses worth waking the orchestrator for. Done is quiet because the
 -- worker already reports completion with send_message; Working, Idle, Quiet,
@@ -113,9 +116,10 @@ local function entry(value)
       active_at = tonumber(value.active_at) or 0,
       slug = type(value.slug) == "string" and value.slug or nil,
       pane = value.pane ~= nil and M.normalize(value.pane) or nil,
+      attempts = tonumber(value.attempts) or 0,
     }
   end
-  if type(value) == "string" then return { status = value, active_at = 0 } end
+  if type(value) == "string" then return { status = value, active_at = 0, attempts = 0 } end
   return nil
 end
 
@@ -177,6 +181,7 @@ function M.diff(prev, current, opts)
       active_at = active_at,
       slug = (row.worker and row.worker.slug) or (before and before.slug) or nil,
       pane = row.pane,
+      attempts = (before and before.attempts) or 0,
     }
     if before and before.status ~= row.status then
       if M.WATCH[row.status] then
@@ -219,7 +224,11 @@ function M.diff(prev, current, opts)
     local gone = opts.panes == nil or pane == nil or not present[pane]
     if before and gone and id ~= opts.session and current[id] == nil
       and (opts.dispatched == nil or opts.dispatched[id]) then
-      if not closed_at(opts.closed, id) then
+      if closed_at(opts.closed, id) then
+        -- The marker is consumed, so the close is settled for good: the id
+        -- must not survive into the next tick or it would notify again.
+        next_prev[id] = nil
+      else
         notes[#notes + 1] = {
           kind = "vanished",
           id = id,
@@ -242,24 +251,49 @@ function M.diff(prev, current, opts)
   return notes, next_prev
 end
 
--- A failed delivery leaves the old state in place, so the next tick retries
--- the same transition instead of losing it. A drained lane's brief means its
--- pane was closed on purpose, so its vanished/idle note is consumed instead of
--- spoken. {opts.paused} turns every other note into a silent observation.
+-- A failed delivery of a vanished note keeps the old state so the next tick
+-- retries, bounded by MAX_ATTEMPTS. A note whose pane is still listed is never
+-- retried: the lane is alive, so the transition stands and the next tick starts
+-- from the new status. A drained lane's brief means its pane was closed on
+-- purpose, so its vanished/idle note is consumed instead of spoken.
+-- {opts.paused} turns every other note into a silent observation.
 function M.tick(opts)
   local prev = opts.prev or {}
   local notes, next_prev = M.diff(prev, M.current(opts.panes, opts.workers), opts)
   local sent = 0
   local wake = not opts.paused
+  local present = {}
+  for _, pane in ipairs(opts.panes or {}) do present[M.normalize(pane.id)] = true end
   for _, note in ipairs(notes) do
     local parked = (note.kind == "silent" or note.kind == "vanished")
       and opts.briefed ~= nil and opts.briefed(note.id)
-    if not parked then
-      local ok = opts.notify(note, wake)
-      if ok then
-        sent = sent + 1
-      elseif prev[note.id] ~= nil then
-        next_prev[note.id] = prev[note.id]
+    local pane = note.pane ~= nil and M.normalize(note.pane) or nil
+    if parked then
+      if next_prev[note.id] then next_prev[note.id].attempts = 0 end
+    elseif opts.notify(note, wake) then
+      sent = sent + 1
+      if next_prev[note.id] then next_prev[note.id].attempts = 0 end
+    elseif pane ~= nil and present[pane] then
+      -- The pane is still on screen, so this is not a vanished retry.
+      if next_prev[note.id] then next_prev[note.id].attempts = 0 end
+    else
+      local before = entry(prev[note.id])
+      local attempts = (before and before.attempts or 0) + 1
+      if attempts >= MAX_ATTEMPTS then
+        next_prev[note.id] = nil
+        local name = (note.worker and note.worker.slug) or note.slug or note.id
+        if maki and maki.log and maki.log.warn then
+          maki.log.warn("worker_watch: delivery abandoned for " .. tostring(name)
+            .. " (" .. tostring(note.id) .. ") after " .. MAX_ATTEMPTS .. " attempts")
+        end
+      elseif before then
+        next_prev[note.id] = {
+          status = before.status,
+          active_at = before.active_at,
+          slug = before.slug,
+          pane = before.pane,
+          attempts = attempts,
+        }
       end
     end
   end
@@ -353,17 +387,18 @@ end
 local function fields(value)
   if type(value) == "table" then
     return value.status, tonumber(value.active_at) or 0, value.slug,
-      value.pane ~= nil and M.normalize(value.pane) or nil
+      value.pane ~= nil and M.normalize(value.pane) or nil,
+      tonumber(value.attempts) or 0
   end
-  return value, 0, nil, nil
+  return value, 0, nil, nil, 0
 end
 
 function M.same(a, b)
   for key, value in pairs(a) do
     if b[key] == nil then return false end
-    local sa, aa, ga, pa = fields(value)
-    local sb, ab, gb, pb = fields(b[key])
-    if sa ~= sb or aa ~= ab or ga ~= gb or pa ~= pb then return false end
+    local sa, aa, ga, pa, ta = fields(value)
+    local sb, ab, gb, pb, tb = fields(b[key])
+    if sa ~= sb or aa ~= ab or ga ~= gb or pa ~= pb or ta ~= tb then return false end
   end
   for key in pairs(b) do
     if a[key] == nil then return false end
