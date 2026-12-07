@@ -17,11 +17,9 @@ home/.config/git/config
 home/.config/git/ignore
 home/.config/git/template/hooks/post-checkout
 home/.config/helix/config.toml
-home/.config/helix/languages.toml
 home/.config/lazygit/config.yml
 home/.config/maki/permissions.toml
 home/.config/maki/plugin.toml
-home/.config/rumdl.toml
 home/.config/yazi/yazi.toml
 scripts/build-cbonsai.sh
 scripts/build-yubikey-touch-detector.sh
