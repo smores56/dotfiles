@@ -20,7 +20,7 @@ state_path = os.environ["FAKE_STATE"]
 try:
     state = json.load(open(state_path))
 except Exception:
-    state = {"tabs": [], "panes": [], "clients": 0, "next_tab": 3, "next_pane": 30}
+    state = {"tabs": [], "panes": [], "stacks": {}, "clients": 0, "next_tab": 3, "next_pane": 30}
 
 def pid(pane):
     return ("plugin_" if pane.get("is_plugin") else "terminal_") + str(pane["id"])
@@ -92,6 +92,9 @@ elif op == "focus_pane":
 elif op == "stack_panes":
     ids = req["panes"]
     tab_id = tab_of(ids[0])
+    # zellij keeps the given order as the stack list, top row first, and
+    # focuses the last id.
+    state.setdefault("stacks", {})[str(tab_id)] = ids
     for pane in state["panes"]:
         if pane.get("tab_id") == tab_id and not pane.get("is_plugin"):
             pane["pane_x"], pane["pane_y"] = 0, 1
@@ -149,6 +152,16 @@ import json, sys
 path, tab_id, name, active = sys.argv[1:5]
 state = json.load(open(path))
 state["tabs"].append({"tab_id": int(tab_id), "name": name, "active": active == "1"})
+json.dump(state, open(path, "w"))
+PY
+}
+
+seed_stack() {
+    python3 - "$FAKE_STATE" "$@" <<'PY'
+import json, sys
+path, tab, *ids = sys.argv[1:]
+state = json.load(open(path))
+state.setdefault("stacks", {})[tab] = ids
 json.dump(state, open(path, "w"))
 PY
 }
@@ -224,15 +237,18 @@ PY
     run cat "$FAKE_LOG"
     assert_line "new_pane session=testhost tab=3 command=$HOME/.local/bin/agents-orchestrator"
     refute_line --partial 'new_tab'
-    # The new orchestrator is pane 30 (next_pane), so it goes last and the
-    # existing session lands beneath it.
-    assert_line 'stack_panes session=testhost panes=terminal_25 terminal_30'
+    # zellij lists a stack top row first and focuses the last id. The new
+    # orchestrator is pane 30 (next_pane), so it goes first for the top row and
+    # the explicit focus keeps it expanded and visible.
+    assert_line 'stack_panes session=testhost panes=terminal_30 terminal_25'
+    assert_line 'focus_pane session=testhost pane=terminal_30'
     run python3 - "$FAKE_STATE" <<'PY'
 import json, sys
 state = json.load(open(sys.argv[1]))
 orch = next(p for p in state["panes"]
             if (p.get("terminal_command") or "").endswith("/agents-orchestrator"))
 worker = next(p for p in state["panes"] if p["id"] == 25)
+assert state["stacks"]["3"][0] == "terminal_30", state["stacks"]
 assert orch["is_focused"] and not orch["is_suppressed"], orch
 assert worker["is_suppressed"], worker
 assert all(orch[f] == worker[f] for f in ("pane_x", "pane_y", "pane_rows", "pane_columns")), (orch, worker)
@@ -251,9 +267,15 @@ PY
     run_helper
     assert_success
     run cat "$FAKE_LOG"
-    assert_line 'stack_panes session=testhost panes=terminal_25 terminal_41 terminal_30'
+    assert_line 'stack_panes session=testhost panes=terminal_30 terminal_25 terminal_41'
     refute_line --partial 'terminal_50'
     refute_line --partial 'plugin_0'
+    run python3 - "$FAKE_STATE" <<'PY'
+import json, sys
+state = json.load(open(sys.argv[1]))
+assert state["stacks"]["3"] == ["terminal_30", "terminal_25", "terminal_41"], state["stacks"]
+PY
+    assert_success
 }
 
 @test "a live orchestrator is never launched a second time" {
@@ -270,6 +292,7 @@ PY
     seed_tab 3 agents 1
     pane 30 3 "$HOME/.local/bin/agents-orchestrator" 1 0
     pane 25 3 /usr/local/bin/maki 0 0 0 21
+    seed_stack 3 terminal_30 terminal_25
     run_helper
     assert_success
     : >"$FAKE_LOG"

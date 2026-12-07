@@ -251,13 +251,17 @@ def main():
         if settled:
             return 0
 
-        # The stack focuses the last id, so the orchestrator goes last and the
-        # tab's other sessions land beneath it.
+        # zellij lists a stack's panes in the order given, top row first, and
+        # focuses the last id. The orchestrator goes first so its row is the
+        # top of the list; the explicit focus then makes it the expanded,
+        # visible pane instead of the last session the stack focused.
         if others:
             rpc(session, {"op": "stack_panes",
-                          "panes": [agents_zellij.pane_id(pane) for pane in others]
-                          + [agents_zellij.pane_id(orchestrator)]})
-        if not orchestrator.get("is_focused"):
+                          "panes": [agents_zellij.pane_id(orchestrator)]
+                          + [agents_zellij.pane_id(pane) for pane in others]})
+            rpc(session, {"op": "focus_pane",
+                          "pane": agents_zellij.pane_id(orchestrator)})
+        elif not orchestrator.get("is_focused"):
             rpc(session, {"op": "focus_pane",
                           "pane": agents_zellij.pane_id(orchestrator)})
         return 0
