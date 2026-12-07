@@ -61,6 +61,8 @@ so gather what a lane needs and put it in the brief.
   `/loop` heartbeat every 30 minutes that runs the digest and tells Sam only
   what it prints. After reviewing a finished lane, `grid-lanes ack <lane>`.
 - `grid-lanes usage [--since 7d]` is Sam's Grid spend and each lane's cost.
+- `grid-lanes watch <lane>` follows a lane live in a new Zellij pane; offer it
+  when Sam wants to see a lane work.
 - Per lane, `~/.local/state/claude-lanes/<repo>--<branch with / as ->/` holds
   `lane.json` (brief, model, status, cost), `out/report.md` (the lane's own
   report) and `result.json` (the run's JSON result, with `session_id`).

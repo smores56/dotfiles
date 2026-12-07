@@ -210,3 +210,74 @@ record() {
     run grid-lanes usage --since soon
     assert_failure 2
 }
+
+# transcript <lane>: the transcript directory Claude Code keeps for a recorded lane.
+transcript() {
+    dir=$HOME/.claude/projects/$(printf '%s' "$(cd "$BATS_TEST_TMPDIR" && pwd -P)/wt-$1" | tr '/.' '--')
+    mkdir -p "$dir"
+    printf '%s' "$dir/s.jsonl"
+}
+
+# line <kind> <json fields...>: one transcript line, written by python for exact JSON.
+transcript_lines() {
+    python3 - "$1" <<'PY'
+import json, sys
+lines = [
+    {"type": "api-request-route", "credential": "SECRET-ROUTE"},
+    {"type": "assistant", "message": {"content": [{"type": "text", "text": "I will add the test first.\x1b]52;c;cGF3bmVk\x07"}]}},
+    {"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "Bash", "input": {"command": "python3 -m unittest", "description": "run"}}]}},
+    {"type": "user", "message": {"content": [{"type": "tool_result", "content": "\n".join("line %d" % i for i in range(1, 9))}]}},
+    {"type": "user", "message": {"content": [{"type": "tool_result", "content": "PATH=" + "x" * 400}]}},
+    {"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "Edit", "input": {"file_path": "/w/calc.py", "old_string": "a", "new_string": "b"}}]}},
+]
+with open(sys.argv[1], "a") as out:
+    for line in lines:
+        out.write(json.dumps(line) + "\n")
+PY
+}
+
+@test "watch --here renders a finished lane's transcript readably and safely" {
+    record done done
+    transcript_lines "$(transcript done)"
+    run grid-lanes watch --here done
+    assert_success
+    assert_output --partial "I will add the test first."
+    assert_output --partial "\$ python3 -m unittest"
+    assert_output --partial "  line 1"
+    assert_output --partial "  … 3 more lines"
+    assert_output --partial "Edit /w/calc.py"
+    assert_output --partial "done: lane is done"
+    refute_output --partial "line 8"
+    refute_output --partial "$(printf 'x%.0s' $(seq 250))"
+    assert_output --partial "PATH=xxx"
+    refute_output --partial "SECRET-ROUTE"
+    refute_output --partial $'\x1b'
+    refute_output --partial $'\x07'
+}
+
+@test "watch --here follows a live lane until it stops" {
+    sleep 3 &
+    live=$!
+    record live running "$live"
+    file=$(transcript live)
+    : > "$file"
+    (sleep 1; transcript_lines "$file") &
+    run timeout 30 grid-lanes watch --here live
+    assert_success
+    assert_output --partial "I will add the test first."
+    assert_output --partial "live: lane is lost"
+}
+
+@test "watch opens a Zellij pane inside Zellij and refuses unknown lanes" {
+    record done done
+    printf '#!/bin/sh\nprintf "%%s\\n" "$*" > "%s/zellij.args"\n' "$BATS_TEST_TMPDIR" > "$fake/zellij"
+    chmod +x "$fake/zellij"
+    ZELLIJ=0 run grid-lanes watch done
+    assert_success
+    run cat "$BATS_TEST_TMPDIR/zellij.args"
+    assert_output "run --name done -- grid-lanes watch --here done"
+    run grid-lanes watch nope
+    assert_failure 1
+    run grid-lanes watch ../x
+    assert_failure 1
+}
