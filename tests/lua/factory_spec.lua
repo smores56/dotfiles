@@ -560,6 +560,158 @@ test("a failed progress write never aborts the drain or the park", function()
     eq(fs.files[DRAIN], nil)
 end)
 
+-- The reader decodes with maki.json.decode in production; the drain fixtures
+-- below are the drain's own JSON, so the spec needs a decoder for that shape.
+-- Escapes are not exercised: lane names and paths the fixtures carry have none.
+local function json_decode(raw)
+    local pos = 1
+    local value
+    local function skip()
+        pos = raw:find("[^ \t\r\n]", pos) or (#raw + 1)
+    end
+    local function read_string()
+        pos = pos + 1
+        local out = {}
+        while pos <= #raw do
+            local char = raw:sub(pos, pos)
+            if char == '"' then
+                pos = pos + 1
+                return table.concat(out)
+            end
+            out[#out + 1] = char
+            pos = pos + 1
+        end
+        error("unterminated string")
+    end
+    local function read_array()
+        pos = pos + 1
+        local out = {}
+        skip()
+        if raw:sub(pos, pos) == "]" then
+            pos = pos + 1
+            return out
+        end
+        while true do
+            out[#out + 1] = value()
+            skip()
+            local sep = raw:sub(pos, pos)
+            pos = pos + 1
+            if sep == "]" then return out end
+            if sep ~= "," then error("bad array") end
+        end
+    end
+    local function read_object()
+        pos = pos + 1
+        local out = {}
+        skip()
+        if raw:sub(pos, pos) == "}" then
+            pos = pos + 1
+            return out
+        end
+        while true do
+            skip()
+            local key = read_string()
+            skip()
+            if raw:sub(pos, pos) ~= ":" then error("bad object") end
+            pos = pos + 1
+            out[key] = value()
+            skip()
+            local sep = raw:sub(pos, pos)
+            pos = pos + 1
+            if sep == "}" then return out end
+            if sep ~= "," then error("bad object") end
+        end
+    end
+    function value()
+        skip()
+        local char = raw:sub(pos, pos)
+        if char == "{" then return read_object() end
+        if char == "[" then return read_array() end
+        if char == '"' then return read_string() end
+        local rest = raw:sub(pos)
+        if rest:sub(1, 4) == "true" then pos = pos + 4; return true end
+        if rest:sub(1, 5) == "false" then pos = pos + 5; return false end
+        if rest:sub(1, 4) == "null" then pos = pos + 4; return nil end
+        local number = rest:match("^-?%d+%.?%d*")
+        if number then
+            pos = pos + #number
+            return tonumber(number)
+        end
+        error("bad value")
+    end
+    return value()
+end
+
+local function report_fs(files)
+    maki = { json = { decode = json_decode } }
+    return memory(files)
+end
+
+-- The complete file the drain writes as its last act: every lane settled, the
+-- still_working list and lines filled in.
+local COMPLETE_DRAIN = table.concat({
+    '{"ok":true,"complete":true,"start":1700000060,"updated":1700000100,',
+    '"lanes":[{"name":"alpha","id":"a","state":"parked",',
+    '"brief":"/state/agents/parked/alpha.json"},',
+    '{"name":"beta","id":"b","state":"gone"},',
+    '{"name":"gamma","id":"c","state":"failed","error":"boom"}],',
+    '"still_working":["delta"],"failed":["gamma"],',
+    '"lines":["parked alpha (a) sha"]}',
+}, "") .. "\n"
+
+test("drain_report names the newest complete drain's lanes", function()
+    local fs = report_fs({
+        [ROOT .. "/drain/1700000060.json"] = COMPLETE_DRAIN,
+        [ROOT .. "/drain/1700000000.json"] = '{"ok":true,"complete":false,'
+            .. '"start":1700000000,"updated":1700000000,'
+            .. '"lanes":[{"name":"older","id":"o","state":"working"}]}\n',
+    })
+    local line, reason = factory.drain_report({ root = ROOT, io = fs })
+    eq(reason, nil)
+    contains(line, "started 1700000060")
+    contains(line, "(complete)")
+    contains(line, "parked [alpha]")
+    contains(line, "gone [beta]")
+    contains(line, "failed [gamma]")
+    contains(line, "still working [delta]")
+    eq(line:find("older", 1, true), nil)
+end)
+
+test("drain_report reports the incomplete file a cancel leaves behind", function()
+    local fs = report_fs({
+        [ROOT .. "/drain/1700000030.json"] = '{"ok":true,"complete":false,'
+            .. '"start":1700000030,"updated":1700000040,'
+            .. '"lanes":[{"name":"alpha","id":"a","state":"parked",'
+            .. '"brief":"/state/agents/parked/alpha.json"},'
+            .. '{"name":"beta","id":"b","state":"working"}]}\n',
+    })
+    local line, reason = factory.drain_report({ root = ROOT, io = fs })
+    eq(reason, nil)
+    contains(line, "started 1700000030")
+    contains(line, "(incomplete)")
+    contains(line, "parked [alpha]")
+    contains(line, "still working [beta]")
+end)
+
+test("drain_report returns a reason for a corrupt drain file", function()
+    local fs = report_fs({ [ROOT .. "/drain/1700000090.json"] = '{"ok":true,\n' })
+    local line, reason = factory.drain_report({ root = ROOT, io = fs })
+    eq(line, nil)
+    contains(reason, "could not decode " .. ROOT .. "/drain/1700000090.json")
+end)
+
+test("drain_report returns a reason when the drain dir is missing or empty", function()
+    local fs = report_fs({})
+    local line, reason = factory.drain_report({ root = ROOT, io = fs })
+    eq(line, nil)
+    contains(reason, "no drain reports under " .. ROOT .. "/drain")
+
+    fs.dir = function() error("permission denied") end
+    line, reason = factory.drain_report({ root = ROOT, io = fs })
+    eq(line, nil)
+    contains(reason, "could not list " .. ROOT .. "/drain")
+end)
+
 test("setup registers the orchestrator tool pair", function()
     local registered = {}
     maki = {

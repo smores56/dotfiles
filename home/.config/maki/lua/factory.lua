@@ -378,6 +378,81 @@ local function decode(io, path)
   return nil
 end
 
+-- The drain writes <root>/drain/<start>.json as each lane settles; a cancel
+-- tears the coroutine down before it can return, so the newest whole file is
+-- the only record of what actually happened.
+local SETTLED = { parked = true, gone = true, failed = true }
+
+local function names_in(lanes, wanted)
+  local names = {}
+  for _, lane in ipairs(lanes) do
+    if type(lane) == "table" and lane.state == wanted then
+      names[#names + 1] = tostring(lane.name or lane.id)
+    end
+  end
+  return table.concat(names, ", ")
+end
+
+-- An incomplete file never gets still_working written, so its lanes left in
+-- state "working" are the ones the cancel caught mid-turn.
+local function still_names(progress)
+  local lanes = progress.lanes or {}
+  if type(progress.still_working) == "table" then
+    return table.concat(progress.still_working, ", ")
+  end
+  local names = {}
+  for _, lane in ipairs(lanes) do
+    if type(lane) == "table" and not SETTLED[lane.state] then
+      names[#names + 1] = tostring(lane.name or lane.id)
+    end
+  end
+  return table.concat(names, ", ")
+end
+
+local function drain_line(progress)
+  return string.format(
+    "last drain started %s (%s): parked [%s]; gone [%s]; failed [%s]; still working [%s]",
+    tostring(progress.start or "?"),
+    progress.complete and "complete" or "incomplete",
+    names_in(progress.lanes or {}, "parked"),
+    names_in(progress.lanes or {}, "gone"),
+    names_in(progress.lanes or {}, "failed"),
+    still_names(progress)
+  )
+end
+
+-- Best-effort by design: the report is a convenience for the human, so a
+-- missing, empty or unreadable drain dir returns a reason instead of raising.
+function M.drain_report(opts)
+  opts = opts or {}
+  local root = opts.root or M.root()
+  local io = opts.io or M.io()
+  local dir = root .. "/drain"
+  local listed, entries = pcall(io.dir, dir)
+  if not listed then
+    return nil, "could not list " .. dir .. ": " .. tostring(entries)
+  end
+  local list = type(entries) == "table" and entries or {}
+  local newest
+  for _, entry in ipairs(list) do
+    local file = type(entry) == "table" and entry[1] or nil
+    local stamp = type(file) == "string" and file:match("^(%d+)%.json$") or nil
+    if stamp and (entry[2] == nil or entry[2] == "file") then
+      local start = tonumber(stamp)
+      if not newest or start > newest.start then
+        newest = { start = start, path = dir .. "/" .. file }
+      end
+    end
+  end
+  if not newest then return nil, "no drain reports under " .. dir end
+  local progress = decode(io, newest.path)
+  if not progress then return nil, "could not decode " .. newest.path end
+  if type(progress.lanes) ~= "table" then
+    return nil, newest.path .. " has no lanes"
+  end
+  return drain_line(progress)
+end
+
 -- One lane per workers/<id>.json: the dispatch record names the pane and the
 -- run, the presence record supplies the session and cwd, and the task contract
 -- supplies the worktree/base/gate for a gated lane.
@@ -871,6 +946,14 @@ function M.drain(opts)
   return result
 end
 
+-- A cancelled drain never returns, so the pause surface reads the newest
+-- on-disk drain: that file names the lanes the cancel left settled.
+local function last_drain_line()
+  local line = M.drain_report()
+  if line then return "\n" .. line end
+  return ""
+end
+
 local function pause_tool(input)
   input = input or {}
   local marker, changed = M.pause()
@@ -879,7 +962,7 @@ local function pause_tool(input)
   end
   local prefix = changed and ("factory paused: " .. marker)
     or ("factory already paused: " .. marker)
-  if not input.drain then return prefix end
+  if not input.drain then return prefix .. last_drain_line() end
   local drained = M.drain()
   local text = prefix .. "\n" .. table.concat(drained.lines, "\n")
   if not drained.ok then return { is_error = true, llm_output = text } end
@@ -891,14 +974,16 @@ local function resume_tool(_input)
   if not marker then
     return { is_error = true, llm_output = "could not resume: " .. tostring(changed) }
   end
-  if not changed then return "factory already running: " .. marker .. " is absent" end
-  return "factory resumed: removed " .. marker
+  if not changed then
+    return "factory already running: " .. marker .. " is absent" .. last_drain_line()
+  end
+  return "factory resumed: removed " .. marker .. last_drain_line()
 end
 
 local TOOLS = {
   {
     name = "factory_pause",
-    description = "Pause the factory: atomically write ~/.local/state/agents/paused.json. While it exists, agents-dispatch refuses new lanes and housekeeping sends no digest. Idempotent. Pass drain=true to also wait for each live lane's TurnEnd (bounded at 10 minutes), commit its uncommitted work as wip(<slug>): parked at EOD without running the gate, write ~/.local/state/agents/parked/<slug>.json, close only the lane's confirmed pane, and reap processes in its worktree.",
+    description = "Pause the factory: atomically write ~/.local/state/agents/paused.json. While it exists, agents-dispatch refuses new lanes and housekeeping sends no digest. Idempotent. Pass drain=true to also wait for each live lane's TurnEnd (bounded at 10 minutes), commit its uncommitted work as wip(<slug>): parked at EOD without running the gate, write ~/.local/state/agents/parked/<slug>.json, close only the lane's confirmed pane, and reap processes in its worktree. Without drain=true, reports the newest on-disk drain so a call after an interrupted drain names the lanes it settled.",
     schema = {
       type = "object",
       properties = {
@@ -910,7 +995,7 @@ local TOOLS = {
   },
   {
     name = "factory_resume",
-    description = "Resume the factory: remove ~/.local/state/agents/paused.json. Idempotent when the marker is already absent.",
+    description = "Resume the factory: remove ~/.local/state/agents/paused.json. Idempotent when the marker is already absent. Reports the newest on-disk drain when one exists.",
     schema = { type = "object", properties = {}, additionalProperties = false },
     handler = resume_tool,
   },
