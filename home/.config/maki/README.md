@@ -38,13 +38,17 @@ a process boundary except files: maki 0.7.4 has no cross-process control.
   `agents-focus-orchestrator` (desktop `Mod+A`, macOS `Cmd+Ctrl+A`, in-session
   `Ctrl Alt a`) focuses or launches it and stacks the other panes under it.
 - Completion: a lane finishes by sending its report with `send_message`; the
-  worker never closes its own pane and there is no close-on-exit. The
-  orchestrator's worker watch tick closes the pane once the lane is idle or done,
-  `workers/<id>/reported` is strictly newer than the rest transition, and
-  neither `paused.json` nor the lane's parked brief exists; a missing report
-  leaves the lane open. The close writes `workers/<id>/closed` before the
-  pane-close RPC, so the next tick consumes the marker, settles the id, and
-  reports no vanished pane. One lane stays one long-lived session.
+  worker never closes its own pane and there is no close-on-exit. Lanes are
+  one-shot: when a lane sits idle or done for five watch ticks, the grace that
+  lets the orchestrator message a lane between turns, the watch writes
+  `workers/<id>/closed`, queues one inbox message naming the lane, whether it
+  reported, and `agents-session <id>`, then closes the pane. It never closes a
+  lane in another tab, a lane with a parked brief or a `closed` marker, the
+  orchestrator's own pane, or a lane waiting on the human; a paused factory
+  closes nothing. Without the orchestrator's own pane in `list-panes` it logs
+  once and leaves every lane open. The marker is written before the pane-close
+  RPC, so the next tick consumes it and reports no vanished pane.
+  One lane stays one long-lived session.
 - Pause: the orchestrator's `factory_pause` tool atomically writes
   `~/.local/state/agents/paused.json`, and `factory_resume` removes it. Both are
   registered only in `init.lua`'s orchestrator branch, so a worker cannot hold

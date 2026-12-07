@@ -23,10 +23,11 @@ local function truthy(got, what)
     if not got then error("expected " .. (what or "a truthy value"), 2) end
 end
 
-local function pane(id, status, text)
+local function pane(id, status, text, tab)
     return {
         id = id,
         is_plugin = false,
+        tab_id = tab,
         attention = { status = status, text = text or "" },
     }
 end
@@ -405,6 +406,306 @@ test("an idle after a report stays quiet", function()
     eq(#sent, 0)
 end)
 
+-- A resting lane's grace is five ticks. These cases seed a lane one tick short
+-- of it where possible, so one tick shows the decision without four noise ticks.
+local function seeded(id, status, slug, pane_id)
+    return {
+        [id] = {
+            status = status or "Idle",
+            active_at = 100,
+            slug = slug,
+            pane = pane_id or "80",
+            idle_ticks = 4,
+            settled = false,
+        },
+    }
+end
+
+test("a lane idle past the grace is closed once and messaged once", function()
+    local workers = { ["80"] = { id = "w", name = "status pane", slug = "status-pane-data" } }
+    local panes = { pane(45, "Working", "", 7), pane(80, "Idle", "", 7) }
+    local events, messages, sent = {}, {}, {}
+    local prev = {}
+    for tick = 1, 7 do
+        local _, next = watch.tick({
+            prev = prev,
+            workers = workers,
+            panes = panes,
+            pane = "45",
+            dispatched = { w = "status-pane-data" },
+            session = "D8",
+            now = 100 + tick,
+            reported = function() return nil end,
+            mark = function(id) events[#events + 1] = "mark:" .. id; return "/s/closed" end,
+            enqueue = function(msg)
+                messages[#messages + 1] = msg
+                events[#events + 1] = "message"
+                return true
+            end,
+            close = function(worker) events[#events + 1] = "close:" .. worker.pane end,
+            notify = function(note) sent[#sent + 1] = note; return true end,
+        })
+        prev = next
+    end
+    eq(#events, 3, "one marker, one message, one close")
+    eq(events[1], "mark:w")
+    eq(events[2], "message")
+    eq(events[3], "close:80")
+    eq(#messages, 1)
+    eq(messages[1].id, "D8")
+    truthy(messages[1].text:find("status-pane-data", 1, true), "names the lane")
+    truthy(messages[1].text:find("without a report", 1, true), "says it did not report")
+    truthy(messages[1].text:find("agents-session w", 1, true), "says how to resume")
+    eq(#sent, 0, "a closed lane is not also called out")
+    truthy(prev["w"].settled, "the episode is settled")
+end)
+
+test("the finish message says when the lane reported", function()
+    local workers = { ["80"] = { id = "w", name = "status pane", slug = "status-pane-render" } }
+    local panes = { pane(45, "Working", "", 7), pane(80, "Idle", "", 7) }
+    local messages = {}
+    watch.tick({
+        prev = seeded("w", "Idle", "status-pane-render"),
+        workers = workers,
+        panes = panes,
+        pane = "45",
+        dispatched = { w = "status-pane-render" },
+        session = "D8",
+        now = 200,
+        reported = function() return 150 end,
+        mark = function() return "/s/closed" end,
+        enqueue = function(msg) messages[#messages + 1] = msg; return true end,
+        close = function() end,
+        notify = function() return true end,
+    })
+    eq(#messages, 1)
+    truthy(messages[1].text:find("finished and reported", 1, true), "says it reported")
+end)
+
+test("two idle ticks do nothing", function()
+    local workers = { ["80"] = { id = "w", name = "status pane", slug = "status-pane-data" } }
+    local panes = { pane(45, "Working", "", 7), pane(80, "Idle", "", 7) }
+    local events = {}
+    local prev = {}
+    for tick = 1, 2 do
+        local _, next = watch.tick({
+            prev = prev,
+            workers = workers,
+            panes = panes,
+            pane = "45",
+            dispatched = { w = "status-pane-data" },
+            session = "D8",
+            now = 100 + tick,
+            reported = function() return nil end,
+            mark = function() events[#events + 1] = "mark"; return "/s/closed" end,
+            enqueue = function() events[#events + 1] = "message"; return true end,
+            close = function() events[#events + 1] = "close" end,
+            notify = function() return true end,
+        })
+        prev = next
+    end
+    eq(#events, 0)
+end)
+
+test("a lane waiting on the human stays open and gets a notice", function()
+    local workers = { ["80"] = { id = "w", name = "status pane", slug = "status-pane-order" } }
+    local panes = { pane(45, "Working", "", 7), pane(80, "NeedsYou", "permission: bash", 7) }
+    local events, sent = {}, {}
+    local prev = { w = { status = "Working", active_at = 50, slug = "status-pane-order", pane = "80" } }
+    for tick = 1, 5 do
+        local _, next = watch.tick({
+            prev = prev,
+            workers = workers,
+            panes = panes,
+            pane = "45",
+            dispatched = { w = "status-pane-order" },
+            session = "D8",
+            now = 100 + tick,
+            reported = function() return nil end,
+            mark = function() events[#events + 1] = "mark"; return "/s/closed" end,
+            enqueue = function() events[#events + 1] = "message"; return true end,
+            close = function() events[#events + 1] = "close" end,
+            notify = function(note) sent[#sent + 1] = note; return true end,
+        })
+        prev = next
+    end
+    eq(#events, 0, "a question is never closed")
+    eq(#sent, 1)
+    eq(sent[1].kind, "attention")
+end)
+
+test("a lane in another tab is never closed", function()
+    local workers = { ["80"] = { id = "w", name = "status pane", slug = "status-pane-data" } }
+    local panes = { pane(45, "Working", "", 7), pane(80, "Idle", "", 8) }
+    local events, sent = {}, {}
+    local prev = {}
+    for tick = 1, 5 do
+        local _, next = watch.tick({
+            prev = prev,
+            workers = workers,
+            panes = panes,
+            pane = "45",
+            dispatched = { w = "status-pane-data" },
+            session = "D8",
+            now = 100 + tick,
+            reported = function() return nil end,
+            mark = function() events[#events + 1] = "mark"; return "/s/closed" end,
+            enqueue = function() events[#events + 1] = "message"; return true end,
+            close = function() events[#events + 1] = "close" end,
+            notify = function(note) sent[#sent + 1] = note; return true end,
+        })
+        prev = next
+    end
+    eq(#events, 0, "another tab is untouched")
+    local idle = 0
+    for _, note in ipairs(sent) do
+        if note.kind == "idle" then idle = idle + 1 end
+    end
+    eq(idle, 1, "the lane is called out instead")
+end)
+
+test("a missing orchestrator presence closes nothing and logs", function()
+    local workers = { ["80"] = { id = "w", name = "status pane", slug = "status-pane-recon" } }
+    local panes = { pane(80, "Idle", "", 7) }
+    local events, logs = {}, {}
+    local _, prev = watch.tick({
+        prev = seeded("w", "Idle", "status-pane-recon"),
+        workers = workers,
+        panes = panes,
+        pane = "45",
+        dispatched = { w = "status-pane-recon" },
+        session = "D8",
+        now = 200,
+        reported = function() return nil end,
+        log = function(line) logs[#logs + 1] = line end,
+        mark = function() events[#events + 1] = "mark"; return "/s/closed" end,
+        enqueue = function() events[#events + 1] = "message"; return true end,
+        close = function() events[#events + 1] = "close" end,
+        notify = function() return true end,
+    })
+    eq(#events, 0)
+    eq(#logs, 1)
+    truthy(logs[1]:find("not closing", 1, true), "says it did not guess")
+    eq(prev["w"].settled, false, "the lane is retried once the record appears")
+end)
+
+test("a lane with a close marker is never touched again", function()
+    local workers = { ["80"] = { id = "w", name = "status pane", slug = "status-pane-order" } }
+    local panes = { pane(45, "Working", "", 7), pane(80, "Idle", "", 7) }
+    local events, sent = {}, {}
+    local _, prev = watch.tick({
+        prev = seeded("w", "Idle", "status-pane-order"),
+        workers = workers,
+        panes = panes,
+        pane = "45",
+        dispatched = { w = "status-pane-order" },
+        session = "D8",
+        now = 200,
+        reported = function() return nil end,
+        marked = function() return true end,
+        closed = function() error("a live pane's marker must not be consumed") end,
+        mark = function() events[#events + 1] = "mark"; return "/s/closed" end,
+        enqueue = function() events[#events + 1] = "message"; return true end,
+        close = function() events[#events + 1] = "close" end,
+        notify = function(note) sent[#sent + 1] = note; return true end,
+    })
+    eq(#events, 0)
+    eq(#sent, 0)
+    truthy(prev["w"].settled, "the episode is settled")
+end)
+
+test("leaving idle and idling again finishes the lane again", function()
+    local workers = { ["80"] = { id = "w", name = "status pane", slug = "status-pane-data" } }
+    local markers = {}
+    local marks, messages, closes = 0, 0, 0
+    local prev = {}
+    local function step(status, now)
+        local _, next = watch.tick({
+            prev = prev,
+            workers = workers,
+            panes = status == "Working"
+                and { pane(45, "Working", "", 7), pane(80, "Working", "", 7) }
+                or { pane(45, "Working", "", 7), pane(80, "Idle", "", 7) },
+            pane = "45",
+            dispatched = { w = "status-pane-data" },
+            session = "D8",
+            now = now,
+            reported = function() return nil end,
+            marked = function(id) return markers[id] == true end,
+            mark = function(id) marks = marks + 1; markers[id] = true; return "/s/closed" end,
+            enqueue = function() messages = messages + 1; return true end,
+            close = function() closes = closes + 1 end,
+            notify = function() return true end,
+        })
+        prev = next
+    end
+    for tick = 1, 5 do step("Idle", 100 + tick) end
+    eq(marks, 1)
+    eq(messages, 1)
+    eq(closes, 1)
+    markers.w = nil
+    step("Working", 110)
+    for tick = 1, 5 do step("Idle", 110 + tick) end
+    eq(marks, 2, "the second episode is finished too")
+    eq(messages, 2)
+    eq(closes, 2)
+end)
+
+test("a paused tick does not close and closes once resumed", function()
+    local workers = { ["80"] = { id = "w", name = "status pane", slug = "status-pane-data" } }
+    local panes = { pane(45, "Working", "", 7), pane(80, "Idle", "", 7) }
+    local events = {}
+    local opts = {
+        workers = workers,
+        panes = panes,
+        pane = "45",
+        dispatched = { w = "status-pane-data" },
+        session = "D8",
+        reported = function() return nil end,
+        mark = function() events[#events + 1] = "mark"; return "/s/closed" end,
+        enqueue = function() events[#events + 1] = "message"; return true end,
+        close = function() events[#events + 1] = "close" end,
+        notify = function() return true end,
+    }
+    local paused = {}
+    for key, value in pairs(opts) do paused[key] = value end
+    paused.prev = seeded("w", "Idle", "status-pane-data")
+    paused.now = 200
+    paused.paused = true
+    local _, prev = watch.tick(paused)
+    eq(#events, 0, "paused marks nothing")
+    paused.prev = prev
+    paused.now = 201
+    paused.paused = false
+    watch.tick(paused)
+    eq(#events, 3, "the first unpaused tick finishes the lane")
+end)
+
+test("a parked brief keeps the lane open with a notice", function()
+    local workers = { ["80"] = { id = "w", name = "status pane", slug = "status-pane-data" } }
+    local panes = { pane(45, "Working", "", 7), pane(80, "Idle", "", 7) }
+    local events, sent = {}, {}
+    watch.tick({
+        prev = seeded("w", "Idle", "status-pane-data"),
+        workers = workers,
+        panes = panes,
+        pane = "45",
+        dispatched = { w = "status-pane-data" },
+        session = "D8",
+        now = 200,
+        reported = function() return nil end,
+        parked = function() return true end,
+        mark = function() events[#events + 1] = "mark"; return "/s/closed" end,
+        enqueue = function() events[#events + 1] = "message"; return true end,
+        close = function() events[#events + 1] = "close" end,
+        notify = function(note) sent[#sent + 1] = note; return true end,
+    })
+    eq(#events, 0)
+    eq(#sent, 1)
+    eq(sent[1].kind, "idle")
+    truthy(watch.notice(sent[1]):find("with no report", 1, true), "names the miss")
+end)
+
 test("non-dispatched and orchestrator ids never produce a notice", function()
     local workers = watch.workers({
         { id = "D8", title = "orchestrator", pane = "terminal_38" },
@@ -570,137 +871,41 @@ test("a lane is briefed when its dispatch name has a park file", function()
     eq(watch.briefed("/state/agents", "w", opts), false)
 end)
 
-local function lane(id, slug, status, active_at, pane_id)
-    return { id = id, slug = slug, status = status, active_at = active_at, pane = pane_id or "80" }
-end
-
-test("the sweeper closes only a resting lane with a newer report", function()
-    local got = watch.sweep({
-        lane("a", "alpha", "Idle", 100, "80"),
-        lane("b", "beta", "Done", 100, "81"),
-        lane("c", "gamma", "Working", 0, "82"),
-        lane("d", "delta", "Idle", 100, "83"),
-        lane("e", "epsilon", "Done", 0, "84"),
-    }, { a = 150, b = 100, c = 999, e = 999 })
-    eq(#got, 1)
-    eq(got[1].id, "a")
-end)
-
-test("a paused factory exempts every resting lane", function()
-    local lanes = { lane("a", "alpha", "Idle", 100) }
-    eq(#watch.sweep(lanes, { a = 150 }, { paused = true }), 0)
-    local paused = false
-    eq(#watch.sweep(lanes, { a = 150 }, { paused = function() return paused end }), 1)
-    paused = true
-    eq(#watch.sweep(lanes, { a = 150 }, { paused = function() return paused end }), 0)
-end)
-
-test("a parked brief exempts only the lane it names", function()
-    local got = watch.sweep({
-        lane("a", "alpha", "Idle", 100, "80"),
-        lane("b", "beta", "Idle", 100, "81"),
-    }, { a = 150, b = 150 }, { parked = function(id) return id == "a" end })
-    eq(#got, 1)
-    eq(got[1].id, "b")
-end)
-
-test("a reported rest transition closes the lane on the tick", function()
+test("a finished lane's close marker keeps the vanish silent", function()
     local workers = { ["80"] = { id = "w", name = "worker", slug = "lang-fix" } }
-    local sent = {}
     local _, prev = watch.tick({
-        prev = { w = { status = "Working", active_at = 100, slug = "lang-fix" } },
+        prev = seeded("w", "Idle", "lang-fix"),
         workers = workers,
-        panes = { pane(80, "Idle", "") },
+        panes = { pane(45, "Working", "", 7), pane(80, "Idle", "", 7) },
+        pane = "45",
+        dispatched = { w = "lang-fix" },
+        session = "D8",
         now = 200,
-        dispatched = { w = "lang-fix" },
-        reported = function() return 100 end,
-        notify = function(note) sent[#sent + 1] = note; return true end,
-    })
-    eq(#sent, 0)
-    eq(prev.w.active_at, 200)
-
-    local closes = {}
-    local n = watch.tick({
-        prev = prev,
-        workers = workers,
-        panes = { pane(80, "Idle", "") },
-        now = 201,
-        dispatched = { w = "lang-fix" },
-        reported = function() return 201 end,
-        close = function(worker) closes[#closes + 1] = worker end,
-        notify = function(note) sent[#sent + 1] = note; return true end,
-    })
-    eq(n, 0)
-    eq(#closes, 1)
-    eq(closes[1].id, "w")
-    eq(closes[1].pane, "80")
-end)
-
-test("a lane without a report marker is not closed", function()
-    local closes = 0
-    local workers = { ["80"] = { id = "w", name = "worker", slug = "lang-fix" } }
-    watch.tick({
-        prev = { w = { status = "Idle", active_at = 200, slug = "lang-fix", pane = "80" } },
-        workers = workers,
-        panes = { pane(80, "Idle", "") },
-        now = 201,
-        dispatched = { w = "lang-fix" },
         reported = function() return nil end,
-        close = function() closes = closes + 1 end,
+        mark = function() return "/s/closed" end,
+        enqueue = function() return true end,
+        close = function() end,
         notify = function() return true end,
     })
-    eq(closes, 0)
-end)
+    eq(prev["w"].settled, true)
 
-test("pause and park keep the tick from closing", function()
-    local closed = 0
-    local workers = { ["80"] = { id = "w", name = "worker", slug = "lang-fix" } }
-    local function run(extra)
-        local opts = {
-            prev = { w = { status = "Idle", active_at = 200, slug = "lang-fix", pane = "80" } },
-            workers = workers,
-            panes = { pane(80, "Idle", "") },
-            now = 201,
-            dispatched = { w = "lang-fix" },
-            reported = function() return 201 end,
-            close = function() closed = closed + 1 end,
-            notify = function() return true end,
-        }
-        for key, value in pairs(extra) do opts[key] = value end
-        watch.tick(opts)
-    end
-    run({ paused_now = function() return true end })
-    run({ parked = function() return true end })
-    eq(closed, 0)
-    run({})
-    eq(closed, 1)
-end)
-
-test("a swept close leaves no vanished notice", function()
-    local workers = { ["80"] = { id = "w", name = "worker", slug = "lang-fix" } }
-    local sent = {}
-    local _, prev = watch.tick({
-        prev = { w = { status = "Idle", active_at = 200, slug = "lang-fix", pane = "80" } },
-        workers = workers,
-        panes = { pane(80, "Idle", "") },
-        now = 201,
-        dispatched = { w = "lang-fix" },
-        reported = function() return 201 end,
-        close = function() end,
-        notify = function(note) sent[#sent + 1] = note; return true end,
-    })
-    eq(#sent, 0)
+    local markers = { w = true }
     local n, next = watch.tick({
         prev = prev,
         workers = workers,
         panes = {},
         dispatched = { w = "lang-fix" },
         session = "D8",
-        closed = { w = true },
-        notify = function() error("a swept close must stay quiet") end,
+        closed = function(id)
+            local had = markers[id] == true
+            markers[id] = nil
+            return had
+        end,
+        notify = function() error("a finished close must stay quiet") end,
     })
     eq(n, 0)
     eq(next["w"], nil)
+    eq(markers["w"], nil, "the marker was consumed")
 end)
 
 print(string.format("%d passed, %d failed", passed, failed))

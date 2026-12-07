@@ -9,12 +9,14 @@
 -- limited to the sessions whose <state>/agents/workers records say the
 -- orchestrator dispatched them.
 -- A last-status map on disk makes one transition notify once, including across
--- a /reload, which recreates the async task.
+-- a /reload, which recreates the async task. Lanes are one-shot: a resting lane
+-- that stays resting past GRACE_TICKS is finished, so the watch closes it and
+-- tells the orchestrator how to resume it. The grace exists because a lane can
+-- go idle between turns and be messaged again; five ticks is the compromise.
 
 local M = {}
 
 local factory = require("factory")
-local housekeeping = require("housekeeping")
 local sessions = require("sessions")
 
 local INTERVAL_MS = 1000
@@ -23,6 +25,9 @@ local close_seq = 0
 -- A note that keeps failing is dropped after this many delivery attempts. The
 -- count rides the state row so a reload cannot reset the retry budget.
 local MAX_ATTEMPTS = 3
+-- Consecutive resting ticks before a lane is finished. The lane may be idle
+-- between turns and about to be messaged, so a short grace comes first.
+local GRACE_TICKS = 5
 
 -- The statuses worth waking the orchestrator for. Done is quiet because the
 -- worker already reports completion with send_message; Working, Idle, Quiet,
@@ -98,6 +103,7 @@ function M.current(panes, workers)
           status = attention.status,
           text = attention.text,
           pane = key,
+          tab = pane.tab_id,
           worker = worker,
         }
       end
@@ -117,9 +123,13 @@ local function entry(value)
       slug = type(value.slug) == "string" and value.slug or nil,
       pane = value.pane ~= nil and M.normalize(value.pane) or nil,
       attempts = tonumber(value.attempts) or 0,
+      idle_ticks = tonumber(value.idle_ticks) or 0,
+      settled = value.settled == true,
     }
   end
-  if type(value) == "string" then return { status = value, active_at = 0, attempts = 0 } end
+  if type(value) == "string" then
+    return { status = value, active_at = 0, attempts = 0, idle_ticks = 0, settled = false }
+  end
   return nil
 end
 
@@ -129,29 +139,29 @@ local function report_at(source, id)
   return nil
 end
 
-local function paused(value)
-  if type(value) == "function" then return value() == true end
-  return value == true
-end
-
--- The resting, reported lanes a tick owes a close, minus the paused factory
--- and any lane with a parked brief. The finish predicate is housekeeping's, so
--- the digest and the close agree; a missing report marker is never a close.
--- The exemptions are functions in the tick, so they are read at close time.
-function M.sweep(workers, reported, opts)
-  opts = opts or {}
-  local out = {}
-  for _, worker in ipairs(housekeeping.resting(workers, reported)) do
-    if not paused(opts.paused) and not (opts.parked and opts.parked(worker.id)) then
-      out[#out + 1] = worker
-    end
+-- The orchestrator's own live row is its presence in the pane listing: the
+-- session record carries a pane but no tab, so the listing is the only source
+-- for the tab. No row means no tab, and the tick must not guess one.
+function M.orchestrator_tab(panes, pane)
+  local wanted = pane and M.normalize(pane)
+  if not wanted then return nil end
+  for _, row in ipairs(panes or {}) do
+    if not row.is_plugin and M.normalize(row.id) == wanted then return row.tab_id end
   end
-  return out
+  return nil
 end
 
 -- The close marker is consumed when the vanished pane is accounted for, so a
 -- resurrected id is watched again; a plain table lets the spec stay pure.
 local function closed_at(source, id)
+  if type(source) == "function" then return source(id) == true end
+  if type(source) == "table" then return source[id] == true end
+  return false
+end
+
+-- The idle check must not consume a close marker: the lane's pane is still
+-- live, so only the vanished path may take it.
+local function marked_at(source, id)
   if type(source) == "function" then return source(id) == true end
   if type(source) == "table" then return source[id] == true end
   return false
@@ -170,11 +180,21 @@ function M.diff(prev, current, opts)
 
   for id, row in pairs(current) do
     local before = entry(prev[id])
-    local active_at
+    local active_at, idle_ticks, settled
     if M.rest(row.status) then
-      active_at = (before and M.rest(before.status)) and before.active_at or now
+      if before and M.rest(before.status) then
+        active_at = before.active_at
+        idle_ticks = before.idle_ticks + 1
+        settled = before.settled
+      else
+        active_at = now
+        idle_ticks = 1
+        settled = false
+      end
     else
       active_at = before and before.active_at or 0
+      idle_ticks = 0
+      settled = false
     end
     next_prev[id] = {
       status = row.status,
@@ -182,6 +202,8 @@ function M.diff(prev, current, opts)
       slug = (row.worker and row.worker.slug) or (before and before.slug) or nil,
       pane = row.pane,
       attempts = (before and before.attempts) or 0,
+      idle_ticks = idle_ticks,
+      settled = settled,
     }
     if before and before.status ~= row.status then
       if M.WATCH[row.status] then
@@ -251,15 +273,90 @@ function M.diff(prev, current, opts)
   return notes, next_prev
 end
 
+-- A close or message failure is a warning, never a retry loop: the lane is one
+-- shot, and a repeated close on every tick would be worse than one miss.
+local function warn(line)
+  if maki and maki.log and maki.log.warn then maki.log.warn(line) end
+end
+
+-- The finished lane's one message: it says the lane is done, whether it
+-- reported this episode, and the command that brings it back.
+local function finish_text(row, id, reported)
+  local name = (row.worker and row.worker.slug) or row.slug or id
+  return "(" .. name .. ") finished "
+    .. (reported and "and reported" or "without a report")
+    .. " - pane closed; resume with agents-session " .. tostring(id)
+end
+
+-- The lanes this tick finishes, plus the notice for a resting lane it may not
+-- close. A resting lane past the grace is finished only when its pane sits in
+-- the orchestrator's tab; another tab, a parked brief, a paused factory, or an
+-- unknown orchestrator pane leaves it open. The marker check never consumes a
+-- marker, and a lane that already has one is settled without a second close.
+-- {opts.log} is called when the orchestrator's own pane is missing, and the
+-- caller dedupes that line; this function never guesses a tab.
+function M.finishes(current, next_prev, opts)
+  local out, notices = {}, {}
+  if opts.paused then return out, notices end
+  local tab = M.orchestrator_tab(opts.panes, opts.pane)
+  if tab == nil then
+    if opts.log then
+      opts.log("worker_watch: no orchestrator pane " .. tostring(opts.pane)
+        .. " in list-panes; not closing lanes")
+    end
+    return out, notices
+  end
+  local now = tonumber(opts.now) or os.time()
+  for id, row in pairs(current) do
+    local state = next_prev[id]
+    if state and M.rest(row.status) and state.idle_ticks >= GRACE_TICKS
+      and not state.settled then
+      state.settled = true
+      if marked_at(opts.marked, id) then
+        -- Already closed on purpose; nothing to say and nothing to do.
+      elseif (opts.parked and opts.parked(id)) or row.tab == nil or row.tab ~= tab then
+        notices[#notices + 1] = {
+          kind = "idle",
+          id = id,
+          pane = row.pane,
+          status = row.status,
+          worker = row.worker,
+          slug = (row.worker and row.worker.slug) or state.slug,
+          idle_seconds = math.max(0, now - state.active_at),
+        }
+      else
+        out[#out + 1] = { id = id, row = row, state = state }
+      end
+    end
+  end
+  table.sort(out, function(a, b)
+    local left, right = a.row.pane or "", b.row.pane or ""
+    if left ~= right then return left < right end
+    return a.id < b.id
+  end)
+  return out, notices
+end
+
 -- A failed delivery of a vanished note keeps the old state so the next tick
 -- retries, bounded by MAX_ATTEMPTS. A note whose pane is still listed is never
 -- retried: the lane is alive, so the transition stands and the next tick starts
 -- from the new status. A drained lane's brief means its pane was closed on
--- purpose, so its vanished/idle note is consumed instead of spoken.
+-- purpose, so its vanished/silent note is consumed instead of spoken.
 -- {opts.paused} turns every other note into a silent observation.
 function M.tick(opts)
   local prev = opts.prev or {}
-  local notes, next_prev = M.diff(prev, M.current(opts.panes, opts.workers), opts)
+  local current = M.current(opts.panes, opts.workers)
+  local notes, next_prev = M.diff(prev, current, opts)
+  local finishes, notices = M.finishes(current, next_prev, opts)
+  for _, note in ipairs(notices) do notes[#notes + 1] = note end
+  if #notices > 0 then
+    table.sort(notes, function(a, b)
+      local left, right = a.pane or "", b.pane or ""
+      if left ~= right then return left < right end
+      return a.id < b.id
+    end)
+  end
+
   local sent = 0
   local wake = not opts.paused
   local present = {}
@@ -293,33 +390,43 @@ function M.tick(opts)
           slug = before.slug,
           pane = before.pane,
           attempts = attempts,
+          idle_ticks = before.idle_ticks,
+          settled = before.settled,
         }
       end
     end
   end
 
-  -- The tick also owes a close for a lane that finished and reported. The
-  -- close happens after the notes above so the vanished accounting still sees
-  -- the pane; the marker the close writes keeps the next tick quiet.
-  if opts.close then
-    local workers, reported = {}, {}
-    for id, row in pairs(next_prev) do
-      workers[#workers + 1] = {
-        id = id,
-        slug = row.slug,
-        status = row.status,
-        active_at = row.active_at,
-        pane = row.pane,
-      }
+  -- The close happens after the notes above so the vanished accounting still
+  -- sees the pane. The marker is written before the RPC (the helper repeats it
+  -- immediately before its own call), so a tick in the window sees a settled
+  -- lane and the vanished notice never fires.
+  for _, finish in ipairs(finishes) do
+    local reported = report_at(opts.reported, finish.id)
+    if opts.mark then
+      local marked, merr = opts.mark(finish.id)
+      if not marked then
+        warn("worker_watch: close marker for " .. tostring(finish.id) .. ": " .. tostring(merr))
+      end
     end
-    for _, worker in ipairs(workers) do
-      reported[worker.id] = report_at(opts.reported, worker.id)
+    if opts.enqueue then
+      local ok, err = opts.enqueue({
+        id = opts.session,
+        from = "worker-watch",
+        text = finish_text(finish.row, finish.id, reported ~= nil and reported >= finish.state.active_at),
+      })
+      if not ok then
+        warn("worker_watch: finish message for " .. tostring(finish.id) .. ": " .. tostring(err))
+      end
     end
-    for _, worker in ipairs(M.sweep(workers, reported, {
-      paused = opts.paused_now,
-      parked = opts.parked,
-    })) do
-      opts.close(worker)
+    if opts.close then
+      opts.close({
+        id = finish.id,
+        slug = finish.row.worker and finish.row.worker.slug or finish.state.slug,
+        status = finish.row.status,
+        active_at = finish.state.active_at,
+        pane = finish.row.pane,
+      })
     end
   end
   return sent, next_prev
@@ -351,10 +458,19 @@ local function clip(text, max)
   return text:sub(1, max)
 end
 
+-- The idle notice names how long the lane has sat unreported; a whole-minute
+-- idle is the case the human sees, so minutes and hours stay short.
+local function age_text(seconds)
+  seconds = math.max(0, math.floor(tonumber(seconds) or 0))
+  if seconds < 60 then return seconds .. "s" end
+  if seconds < 3600 then return math.floor(seconds / 60) .. "m" end
+  return math.floor(seconds / 3600) .. "h"
+end
+
 -- The slug names the worker in the idle/vanished notices; the attention
 -- notice keeps the presence title the human already sees.
 local function title(note)
-  if note.kind == "silent" or note.kind == "vanished" then
+  if note.kind == "silent" or note.kind == "vanished" or note.kind == "idle" then
     local slug = (note.worker and note.worker.slug) or note.slug
     if type(slug) == "string" and slug ~= "" then return slug end
   end
@@ -371,6 +487,10 @@ function M.notice(note)
   if note.kind == "vanished" then
     return "(" .. name .. ") pane vanished - open its pane"
   end
+  if note.kind == "idle" then
+    return "(" .. name .. ") idle " .. age_text(note.idle_seconds)
+      .. " with no report - close it or message it"
+  end
   local text = "[worker-watch] " .. name .. " (" .. note.pane .. ") " .. note.status
   local detail = squeeze(note.text)
   if detail ~= "" then text = text .. ": " .. clip(detail, 300) end
@@ -381,6 +501,9 @@ function M.display(note)
   local name = clip(squeeze(title(note) or ("pane " .. tostring(note.pane))), 120)
   if note.kind == "silent" then return name .. ": went idle without a report" end
   if note.kind == "vanished" then return name .. ": pane vanished" end
+  if note.kind == "idle" then
+    return name .. ": idle " .. age_text(note.idle_seconds) .. " with no report"
+  end
   return name .. ": " .. tostring(note.status)
 end
 
@@ -388,17 +511,20 @@ local function fields(value)
   if type(value) == "table" then
     return value.status, tonumber(value.active_at) or 0, value.slug,
       value.pane ~= nil and M.normalize(value.pane) or nil,
-      tonumber(value.attempts) or 0
+      tonumber(value.attempts) or 0,
+      tonumber(value.idle_ticks) or 0,
+      value.settled == true
   end
-  return value, 0, nil, nil, 0
+  return value, 0, nil, nil, 0, 0, false
 end
 
 function M.same(a, b)
   for key, value in pairs(a) do
     if b[key] == nil then return false end
-    local sa, aa, ga, pa, ta = fields(value)
-    local sb, ab, gb, pb, tb = fields(b[key])
-    if sa ~= sb or aa ~= ab or ga ~= gb or pa ~= pb or ta ~= tb then return false end
+    local sa, aa, ga, pa, ta, ia, na = fields(value)
+    local sb, ab, gb, pb, tb, ib, nb = fields(b[key])
+    if sa ~= sb or aa ~= ab or ga ~= gb or pa ~= pb or ta ~= tb
+      or ia ~= ib or na ~= nb then return false end
   end
   for key in pairs(b) do
     if a[key] == nil then return false end
@@ -487,6 +613,12 @@ function M.reported(root, id)
   return tonumber(maki.fs.read(root .. "/workers/" .. id .. "/reported"))
 end
 
+-- A live lane's close marker is only a reason to stay quiet; the vanished path
+-- owns consuming it, so this check never takes it.
+function M.closed(root, id)
+  return maki.fs.read(sessions.closed_path(root, id)) ~= nil
+end
+
 local function helper_bin()
   local value = maki.uv.os_getenv("AGENTS_ZELLIJ_RPC")
   if type(value) == "string" and value ~= "" then return value end
@@ -564,6 +696,16 @@ function M.deliver(note, session, wake)
   return true
 end
 
+-- init.lua loads inbox before the watch, but a failed load must not break the
+-- tick: the close still happens and the missing message is a warning.
+local function enqueue_inbox(message)
+  local ok, inbox = pcall(require, "inbox")
+  if not ok or type(inbox) ~= "table" or type(inbox.enqueue) ~= "function" then
+    return nil, "inbox unavailable: " .. tostring(inbox)
+  end
+  return inbox.enqueue(message)
+end
+
 -- {session} is the orchestrator id; {state} pins the state tree for the spec.
 -- Called only from init.lua's identity-gated block, so a worker never starts
 -- this loop.
@@ -581,6 +723,7 @@ function M.setup(opts)
   local is_paused = opts.paused or function() return factory.paused({ root = root }) end
   local prev = M.load(root, session)
   local last_error
+  local missing_logged = false
 
   local function tick()
     local panes, perr = list_panes(host)
@@ -603,15 +746,23 @@ function M.setup(opts)
       prev = prev,
       workers = workers,
       panes = panes,
+      pane = pane,
       dispatched = dispatched,
       session = session,
       now = os.time(),
       paused = is_paused(),
-      paused_now = is_paused,
       reported = function(id) return M.reported(root, id) end,
+      marked = function(id) return M.closed(root, id) end,
       closed = function(id) return sessions.take_closed(root, id) end,
       briefed = function(id) return M.briefed(root, id) end,
       parked = function(id) return M.briefed(root, id) end,
+      mark = function(id) return sessions.mark_closed(id, { root = root }) end,
+      enqueue = enqueue_inbox,
+      log = function(line)
+        if missing_logged then return end
+        missing_logged = true
+        maki.log.warn(line)
+      end,
       close = function(worker)
         if type(worker.pane) ~= "string" or worker.pane == "" then return end
         local ok, cerr = close_pane(root, host, worker.pane)
