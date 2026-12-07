@@ -8,6 +8,10 @@
 -- digest is emitted from its exit callback. A failed call says
 -- `ledger: unavailable` rather than guessing a queue depth.
 --
+-- Every tick also publishes <root>/status.json for the status pane: the same
+-- lanes, resting lanes, queue count, and rendered lines, written atomically and
+-- best-effort. A failed write never breaks the digest.
+--
 -- Only init.lua's orchestrator branch loads this module. Delivery is gated by
 -- the interval and a persisted per-digest count: one digest speaks at most
 -- three times before it must change, so a steady board goes quiet. After ten
@@ -143,7 +147,9 @@ function M.queue(output)
   return count
 end
 
-function M.render(opts)
+-- The digest's rows, one string each. M.render joins them; the status
+-- document wants the same strings as an array, so both read this.
+local function render_lines(opts)
   opts = opts or {}
   local lanes = opts.lanes or { count = 0, cap = DEFAULT_CAP, names = {} }
   local lane_line
@@ -184,27 +190,123 @@ function M.render(opts)
   if free_line then lines[#lines + 1] = free_line end
   lines[#lines + 1] = finished_line
   lines[#lines + 1] = queue_line
-  return table.concat(lines, "\n")
+  return lines
+end
+
+function M.render(opts)
+  return table.concat(render_lines(opts), "\n")
+end
+
+-- One pass over the tick's inputs. The digest and the status document both
+-- read this, so a tick never computes the lanes, the finished set, the queue,
+-- or the rendered lines twice.
+local function board(opts)
+  opts = opts or {}
+  local lanes = M.lanes(opts.workers, opts.cap)
+  local finished = M.finished(opts.workers, opts.reported)
+  local queue_ok = opts.queue_ok
+  if queue_ok == nil then queue_ok = opts.queue_output ~= nil end
+  local queue = M.queue(opts.queue_output)
+  local lines = render_lines({
+    lanes = lanes,
+    finished = finished,
+    queue_ok = queue_ok,
+    queue = queue,
+  })
+  return {
+    lanes = lanes,
+    finished = finished,
+    queue = queue,
+    queue_ok = queue_ok,
+    lines = lines,
+  }
 end
 
 -- A full board with nothing waiting on a human says nothing: headroom and queue
 -- depth cannot change what the orchestrator does, so the digest would only be
 -- noise. A finished lane breaks the silence immediately, because the next step
 -- is a decision.
+local function digest_of(b)
+  if b.lanes.count >= b.lanes.cap and #b.finished == 0 then return nil end
+  return table.concat(b.lines, "\n")
+end
+
 function M.digest(opts)
+  return digest_of(board(opts))
+end
+
+-- list-panes spells a pane `80`; a watch row may carry `terminal_80`, and the
+-- status pane wants the number.
+local function pane_number(pane)
+  return (tostring(pane):gsub("^terminal_", ""))
+end
+
+-- The lanes array the status pane reads: the same workers the digest counted,
+-- in their sorted order. A worker with no status or pane omits that key.
+local function lane_rows(workers)
+  local rows = {}
+  for _, worker in ipairs(workers or {}) do
+    local row = { name = worker.slug or worker.id }
+    if worker.status ~= nil and tostring(worker.status) ~= "" then
+      row.status = tostring(worker.status)
+    end
+    if worker.pane ~= nil and tostring(worker.pane) ~= "" then
+      row.pane = pane_number(worker.pane)
+    end
+    rows[#rows + 1] = row
+  end
+  return rows
+end
+
+-- The document is built from the tick's one computation. Only what the tick
+-- knows is set: the queue is the proposed count it already scanned, so todo
+-- and approved are omitted rather than invented, and a failed scan omits the
+-- queue entirely.
+local function status_doc(opts, b)
+  local doc = {
+    updated = tonumber(opts.now) or os.time(),
+    session = opts.session,
+    cap = b.lanes.cap,
+    lanes = lane_rows(opts.workers),
+    resting = b.finished,
+    lines = b.lines,
+  }
+  if b.queue_ok then doc.queue = { proposed = b.queue } end
+  return doc
+end
+
+-- Best-effort: the status pane is an observation, so a failed encode or write
+-- only warns. atomic_write writes a temp file in the same directory and renames
+-- it, so a failed write leaves the previous document whole.
+local function write_status(opts, doc)
+  local encode = opts.encode or maki.json.encode
+  local ok, body = pcall(encode, doc)
+  if not ok or type(body) ~= "string" then
+    maki.log.warn("housekeeping: status: could not encode")
+    return false
+  end
+  local mok, merr = maki.fs.mkdir(opts.root, { parents = true })
+  if not mok then
+    maki.log.warn("housekeeping: status dir: " .. tostring(merr))
+    return false
+  end
+  local write = opts.write or maki.fs.atomic_write
+  local wrote, werr = write(opts.root .. "/status.json", body)
+  if not wrote then
+    maki.log.warn("housekeeping: status: " .. tostring(werr))
+    return false
+  end
+  return true
+end
+
+-- The tick: compute once, publish the status document, and return the digest
+-- (nil when the board is silent). The write never gates the digest.
+function M.publish(opts)
   opts = opts or {}
-  local workers = opts.workers or {}
-  local lanes = M.lanes(workers, opts.cap)
-  local finished = M.finished(workers, opts.reported)
-  if lanes.count >= lanes.cap and #finished == 0 then return nil end
-  local queue_ok = opts.queue_ok
-  if queue_ok == nil then queue_ok = opts.queue_output ~= nil end
-  return M.render({
-    lanes = lanes,
-    finished = finished,
-    queue_ok = queue_ok,
-    queue = M.queue(opts.queue_output),
-  })
+  local b = board(opts)
+  local doc = status_doc(opts, b)
+  if opts.root then write_status(opts, doc) end
+  return digest_of(b), doc
 end
 
 local function deliveries(delivery)
@@ -476,12 +578,15 @@ function M.setup(opts)
       -- The ledger job can outlive the tick that started it. A pause that
       -- lands while it runs must still keep the digest silent.
       if M.paused(root) then return end
-      local digest = M.digest({
+      local digest = M.publish({
         workers = snap.workers,
         reported = snap.reported,
         cap = cap,
         queue_output = output,
         queue_ok = output ~= nil,
+        root = root,
+        session = host,
+        now = os.time(),
       })
       if not digest then return end
       -- A change resets the count even if the interval still suppresses the

@@ -350,5 +350,108 @@ test("a digest that returns after changing is capped per occurrence", function()
     eq(house.allowed(delivery, first, 3), false, "capped once more")
 end)
 
+-- The status pane reads <root>/status.json. The tick that renders the digest
+-- publishes it too, so the two never disagree.
+local function stub_maki()
+    maki = {
+        fs = { mkdir = function() return true end },
+        log = { warn = function() end },
+    }
+end
+
+local function publish_opts(overrides)
+    local opts = {
+        workers = {
+            worker("a", "alpha", "Working", 0, "terminal_283"),
+            worker("b", "beta", "Idle", 100, "80"),
+            worker("c", "gamma", "Working", 0, "81"),
+        },
+        reported = { b = 200 },
+        cap = 5,
+        queue_output = "features/one/feature.md\n",
+        root = "/state/agents",
+        session = "zellij-host",
+        now = 1234,
+        encode = function(doc) return "encoded:" .. tostring(doc.updated) end,
+        write = function() return true end,
+    }
+    for key, value in pairs(overrides or {}) do opts[key] = value end
+    return opts
+end
+
+test("a tick writes the status file it rendered", function()
+    stub_maki()
+    local written, body
+    local digest, doc = house.publish(publish_opts({
+        encode = function(d) body = d; return "encoded" end,
+        write = function(path) written = path; return true end,
+    }))
+
+    eq(written, "/state/agents/status.json")
+    eq(body.updated, 1234)
+    eq(body.session, "zellij-host")
+    eq(body.cap, 5)
+    eq(#body.lanes, 3)
+    eq(body.lanes[1].name, "alpha")
+    eq(body.lanes[1].status, "Working")
+    eq(body.lanes[1].pane, "283")
+    eq(body.lanes[2].name, "beta")
+    eq(table.concat(body.resting, ","), "beta")
+    eq(body.queue.proposed, 1)
+    -- The array is exactly the lines the digest displayed.
+    eq(table.concat(body.lines, "\n"), digest)
+    eq(doc, body)
+end)
+
+test("two ticks leave exactly one status file", function()
+    stub_maki()
+    local files = {}
+    local opts = publish_opts({
+        workers = {},
+        reported = {},
+        queue_output = "",
+        encode = function() return "{}" end,
+        write = function(path, data) files[path] = data; return true end,
+    })
+    house.publish(opts)
+    house.publish(opts)
+    local names = {}
+    for name in pairs(files) do names[#names + 1] = name end
+    eq(#names, 1)
+    eq(names[1], "/state/agents/status.json")
+end)
+
+test("a failed status write leaves the previous file and the digest alone", function()
+    stub_maki()
+    local path = "/state/agents/status.json"
+    local files = { [path] = "previous" }
+    local failing = publish_opts({
+        encode = function() return "next" end,
+        write = function() return false, "disk full" end,
+    })
+    local digest = house.publish(failing)
+    eq(files[path], "previous", "the previous document survives")
+    contains(digest, "3/5 lanes: alpha, beta, gamma")
+
+    -- The next good tick replaces it in place.
+    local good = publish_opts({
+        encode = function() return "next" end,
+        write = function(p, data) files[p] = data; return true end,
+    })
+    house.publish(good)
+    eq(files[path], "next")
+end)
+
+test("a failed ledger scan omits the queue instead of guessing", function()
+    stub_maki()
+    local body
+    house.publish(publish_opts({
+        queue_output = nil,
+        queue_ok = false,
+        encode = function(d) body = d; return "{}" end,
+    }))
+    eq(body.queue, nil)
+end)
+
 print(string.format("%d passed, %d failed", passed, failed))
 os.exit(failed == 0 and 0 or 1)
