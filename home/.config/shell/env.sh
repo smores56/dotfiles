@@ -32,7 +32,9 @@ export BAT_THEME=ansi
 export MANPAGER="sh -c 'col -bx | bat -l man -p'"
 
 export SDLC_REPO=smores56/sdlc
-export SDLC_CHECKOUT=/srv/git/github.com/smores56/sdlc
+# The ai-sdlc checkout: the CLI, flow and the agent skills. The issues
+# registry it reads is still smores56/sdlc, named by SDLC_REPO above.
+export SDLC_CHECKOUT=/srv/git/github.com/smores56/ai-sdlc
 # The file-state ledger the orchestrator writes and housekeeping counts.
 export AI_SDLC_STATE=/srv/git/github.com/smores56/ai-sdlc-state
 

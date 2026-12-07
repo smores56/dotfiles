@@ -1,6 +1,7 @@
 #!/bin/sh
-# Link the agent skill directories to the sdlc checkout. The CLI and skills live
-# in smores56/sdlc; the dotfiles only carry the launcher and this link step.
+# Link the agent skill directories to the ai-sdlc checkout. The CLI, flow and
+# skills live in smores56/ai-sdlc; the dotfiles only carry the launcher and this
+# link step.
 #
 # `~/.agents/skills` is every machine's; `~/.claude/skills` is the work group's
 # alone (Claude Code runs only there), so the script follows MISE_ENV.
@@ -15,10 +16,10 @@ if [ -z "${SDLC_CHECKOUT:-}" ] && [ -r "$HOME/.config/shell/env.sh" ]; then
     # shellcheck source=/dev/null
     . "$HOME/.config/shell/env.sh"
 fi
-checkout=${SDLC_CHECKOUT:-/srv/git/github.com/smores56/sdlc}
+checkout=${SDLC_CHECKOUT:-/srv/git/github.com/smores56/ai-sdlc}
 
 if [ ! -d "$checkout/skills" ]; then
-    printf 'link-sdlc-skills: %s/skills is missing; run gc smores56/sdlc\n' "$checkout" >&2
+    printf 'link-sdlc-skills: %s/skills is missing; run gc smores56/ai-sdlc\n' "$checkout" >&2
     exit 0
 fi
 
