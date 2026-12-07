@@ -11,6 +11,8 @@
 
 local M = {}
 
+local factory = require("factory")
+
 local SLEEP_MS = 2000
 local seq = 0
 
@@ -207,14 +209,15 @@ end
 -- user turn: notify reports it as an observation so the receiver can act on it
 -- without the sender speaking as the user. wake starts an idle session so the
 -- orchestrator does not wait for the next turn; it needs the plugin's `agent`
--- grant, which plugin.toml carries. Without wake an observation only lands at
--- the session's next turn. display is the human-facing line: a delivered
--- observation otherwise only surfaces in the next thinking block.
-function M.deliver(msg, id)
+-- grant, which plugin.toml carries. A paused factory passes wake=false: the
+-- observation still lands at the next turn, it just starts none. display is the
+-- human-facing line: a delivered observation otherwise only surfaces in the
+-- next thinking block.
+function M.deliver(msg, id, wake)
   if msg.op == "focus" then return maki.session.focus(id) end
   return maki.session.notify(msg.text, {
     session = id,
-    wake = true,
+    wake = wake ~= false,
     display = M.display(msg),
   })
 end
@@ -235,6 +238,7 @@ end
 function M.watch(opts)
   opts = opts or {}
   local root = opts.root or M.root()
+  local is_paused = opts.paused or function() return factory.paused({ root = root }) end
   local ids = opts.ids or live_ids
   local ticks = opts.ticks or {}
   -- One drain at a time: delivery can yield, and the other tick must not read a
@@ -244,9 +248,10 @@ function M.watch(opts)
     if draining then return end
     draining = true
     local ok, err = pcall(function()
+      local paused = is_paused()
       for _, id in ipairs(ids() or {}) do
         local function deliver(msg)
-          return M.deliver(msg, id)
+          return M.deliver(msg, id, not paused)
         end
         local _, derr = M.drain({ dir = M.dir(root, id), deliver = deliver })
         if derr then maki.log.warn("inbox: " .. id .. ": " .. derr) end

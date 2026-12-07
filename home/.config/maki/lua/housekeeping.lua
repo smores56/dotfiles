@@ -374,6 +374,9 @@ function M.setup(opts)
     registry_list(function(output, err)
       polling = false
       if err then maki.log.warn("housekeeping: registry: " .. tostring(err)) end
+      -- The registry job can outlive the tick that started it. A pause that
+      -- lands while it runs must still keep the digest silent.
+      if M.paused(root) then return end
       local digest = M.digest({
         workers = snap.workers,
         reported = snap.reported,

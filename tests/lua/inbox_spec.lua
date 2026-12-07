@@ -384,5 +384,68 @@ test("a focus message still focuses the session", function()
     eq(got, "abc")
 end)
 
+test("a paused delivery still lands as an observation", function()
+    local calls = {}
+    maki = {
+        session = {
+            notify = function(text, opts)
+                calls = { text = text, wake = opts.wake }
+                return true
+            end,
+        },
+    }
+    eq(inbox.deliver({ op = "prompt", text = "hello" }, "abc", false), true)
+    eq(calls.text, "hello")
+    eq(calls.wake, false)
+    eq(inbox.deliver({ op = "prompt", text = "hello" }, "abc"), true)
+    eq(calls.wake, true, "the default still wakes")
+end)
+
+test("a paused watch drains without waking and resumes on unpause", function()
+    local fs = memory()
+    fs.dirs["/state/agents/queue/abc/inbox"] = true
+    fs.files["/state/agents/queue/abc/inbox/1.json"] = '{"op":"prompt","text":"hello"}'
+    local calls, autocmd = {}, nil
+    maki = {
+        fs = {
+            dir = fs.dir,
+            read = fs.read,
+            rename = fs.rename,
+            mkdir = fs.mkdir,
+            atomic_write = fs.write,
+        },
+        json = { decode = decode },
+        session = {
+            notify = function(text, opts)
+                calls[#calls + 1] = { text = text, wake = opts.wake }
+                return true
+            end,
+        },
+        api = { create_autocmd = function(_, spec) autocmd = spec.callback; return true end },
+        async = { spawn = function() end, sleep = function() end },
+        log = { warn = function() end },
+    }
+    local paused = true
+    inbox.watch({
+        root = "/state/agents",
+        ids = function() return { "abc" } end,
+        paused = function() return paused end,
+    })
+
+    autocmd()
+    eq(#calls, 1)
+    eq(calls[1].text, "hello")
+    eq(calls[1].wake, false)
+    eq(fs.files["/state/agents/queue/abc/delivered/1.json"], '{"op":"prompt","text":"hello"}')
+
+    fs.files["/state/agents/queue/abc/inbox/2.json"] = '{"op":"prompt","text":"again"}'
+    paused = false
+    autocmd()
+    eq(#calls, 2)
+    eq(calls[2].text, "again")
+    eq(calls[2].wake, true)
+    eq(fs.files["/state/agents/queue/abc/delivered/2.json"], '{"op":"prompt","text":"again"}')
+end)
+
 print(string.format("%d passed, %d failed", passed, failed))
 os.exit(failed == 0 and 0 or 1)

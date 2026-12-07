@@ -330,5 +330,82 @@ test("the last-status map round-trips through disk", function()
     eq(watch.load("/state/agents", "S")["w"], nil)
 end)
 
+test("a paused tick delivers its note without waking", function()
+    local workers = { ["80"] = { id = "w", name = "Build" } }
+    local got = {}
+    local function notify(note, wake) got[#got + 1] = wake; return true end
+
+    local n = watch.tick({
+        prev = { w = "Working" },
+        workers = workers,
+        panes = { pane(80, "Failed", "exit 1") },
+        paused = true,
+        notify = notify,
+    })
+    eq(n, 1)
+    eq(got[1], false, "paused delivery is an observation")
+
+    local resumed = {}
+    local n2 = watch.tick({
+        prev = { w = "Working" },
+        workers = workers,
+        panes = { pane(80, "NeedsYou", "permission: bash") },
+        paused = false,
+        notify = function(_, wake) resumed[#resumed + 1] = wake; return true end,
+    })
+    eq(n2, 1)
+    eq(resumed[1], true, "resume wakes again")
+end)
+
+test("a briefed lane's vanished note is consumed silently", function()
+    local workers = watch.workers({
+        { id = "w", title = "closed worker", pane = "88" },
+    }, { pane = "38", session = "D8" })
+    local sent = {}
+    local n, prev = watch.tick({
+        prev = { w = { status = "Working", active_at = 100, slug = "lang-fix" } },
+        workers = workers,
+        panes = {},
+        dispatched = { w = "lang-fix" },
+        session = "D8",
+        briefed = function(id) return id == "w" end,
+        notify = function(note) sent[#sent + 1] = note; return true end,
+    })
+    eq(n, 0)
+    eq(#sent, 0)
+    eq(prev["w"], nil, "the consumed note still advances the state")
+end)
+
+test("a briefed lane's idle note is consumed silently", function()
+    local workers = { ["80"] = { id = "w", name = "Build", slug = "lang-fix" } }
+    local sent = {}
+    local n = watch.tick({
+        prev = { w = { status = "Working", active_at = 100, slug = "lang-fix" } },
+        workers = workers,
+        panes = { pane(80, "Idle", "") },
+        now = 200,
+        dispatched = { w = "lang-fix" },
+        reported = function() return 50 end,
+        briefed = function(id) return id == "w" end,
+        notify = function(note) sent[#sent + 1] = note; return true end,
+    })
+    eq(n, 0)
+    eq(#sent, 0)
+end)
+
+test("a lane is briefed when its dispatch name has a park file", function()
+    local files = {
+        ["/state/agents/workers/w.json"] = '{"name":"lang-fix"}',
+        ["/state/agents/parked/lang-fix.json"] = "{}",
+    }
+    local opts = {
+        read = function(path) return files[path] end,
+        decode = function(raw) return { name = raw:match('"name":"(.-)"') } end,
+    }
+    eq(watch.briefed("/state/agents", "w", opts), true)
+    files["/state/agents/parked/lang-fix.json"] = nil
+    eq(watch.briefed("/state/agents", "w", opts), false)
+end)
+
 print(string.format("%d passed, %d failed", passed, failed))
 os.exit(failed == 0 and 0 or 1)

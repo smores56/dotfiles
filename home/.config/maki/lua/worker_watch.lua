@@ -13,6 +13,7 @@
 
 local M = {}
 
+local factory = require("factory")
 local sessions = require("sessions")
 
 local INTERVAL_MS = 1000
@@ -214,20 +215,44 @@ function M.diff(prev, current, opts)
 end
 
 -- A failed delivery leaves the old state in place, so the next tick retries
--- the same transition instead of losing it.
+-- the same transition instead of losing it. A drained lane's brief means its
+-- pane was closed on purpose, so its vanished/idle note is consumed instead of
+-- spoken. {opts.paused} turns every other note into a silent observation.
 function M.tick(opts)
   local prev = opts.prev or {}
   local notes, next_prev = M.diff(prev, M.current(opts.panes, opts.workers), opts)
   local sent = 0
+  local wake = not opts.paused
   for _, note in ipairs(notes) do
-    local ok = opts.notify(note)
-    if ok then
-      sent = sent + 1
-    elseif prev[note.id] ~= nil then
-      next_prev[note.id] = prev[note.id]
+    local parked = (note.kind == "silent" or note.kind == "vanished")
+      and opts.briefed ~= nil and opts.briefed(note.id)
+    if not parked then
+      local ok = opts.notify(note, wake)
+      if ok then
+        sent = sent + 1
+      elseif prev[note.id] ~= nil then
+        next_prev[note.id] = prev[note.id]
+      end
     end
   end
   return sent, next_prev
+end
+
+-- The drain names a brief after the dispatch record's pane slug. Reading the
+-- record here keeps the filter on the same name agents-collect checks.
+function M.briefed(root, id, opts)
+  opts = opts or {}
+  local read = opts.read or maki.fs.read
+  local decode = opts.decode or maki.json.decode
+  local raw = read(root .. "/workers/" .. id .. ".json")
+  if type(raw) ~= "string" then return false end
+  local ok, record = pcall(decode, raw)
+  if not ok or type(record) ~= "table" then return false end
+  local name = record.name
+  if type(name) ~= "string" or not name:match("^[A-Za-z0-9][A-Za-z0-9._-]*$") then
+    return false
+  end
+  return read(root .. "/parked/" .. name .. ".json") ~= nil
 end
 
 local function squeeze(text)
@@ -374,10 +399,12 @@ function M.reported(root, id)
   return tonumber(maki.fs.read(root .. "/workers/" .. id .. "/reported"))
 end
 
-local function deliver(note, session)
+-- Without wake the note still lands at the session's next turn; it just does
+-- not start one while the factory is paused.
+function M.deliver(note, session, wake)
   local ok, err = maki.session.notify(M.notice(note), {
     session = session,
-    wake = true,
+    wake = wake ~= false,
     display = M.display(note),
   })
   if not ok then
@@ -401,6 +428,7 @@ function M.setup(opts)
     or (maki.uv.os_homedir() .. "/.local/state")
   local root = M.root(state)
   local interval = opts.interval_ms or INTERVAL_MS
+  local is_paused = opts.paused or function() return factory.paused({ root = root }) end
   local prev = M.load(root, session)
   local last_error
 
@@ -428,9 +456,11 @@ function M.setup(opts)
       dispatched = dispatched,
       session = session,
       now = os.time(),
+      paused = is_paused(),
       reported = function(id) return M.reported(root, id) end,
       closed = function(id) return sessions.take_closed(root, id) end,
-      notify = function(note) return deliver(note, session) end,
+      briefed = function(id) return M.briefed(root, id) end,
+      notify = function(note, wake) return M.deliver(note, session, wake) end,
     })
     if not M.same(next_prev, prev) then M.save(root, session, next_prev) end
     prev = next_prev

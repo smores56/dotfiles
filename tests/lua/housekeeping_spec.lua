@@ -25,6 +25,9 @@ local function contains(haystack, needle)
         error(string.format("expected %q to contain %q", tostring(haystack), needle), 2)
     end
 end
+local function truthy(got, what)
+    if not got then error("expected " .. (what or "a truthy value"), 2) end
+end
 
 local function worker(id, slug, status, active_at, pane)
     return { id = id, slug = slug, status = status, active_at = active_at, pane = pane or "80" }
@@ -144,6 +147,64 @@ test("the pause marker suppresses the digest by existence", function()
     eq(house.paused("/state/agents", read), true)
     files["/state/agents/paused.json"] = nil
     eq(house.paused("/state/agents", read), false)
+end)
+
+-- The registry job can finish after the tick that started it, so a pause that
+-- lands mid-job has to be seen again in the callback.
+test("a pause between the tick and the registry callback suppresses the digest", function()
+    local files = {}
+    local notifies, autocmd, job = {}, nil, nil
+    maki = {
+        uv = {
+            os_getenv = function() return nil end,
+            os_homedir = function() return "/home/u" end,
+        },
+        fs = {
+            read = function(path) return files[path] end,
+            dir = function() return {} end,
+            mkdir = function() return true end,
+            atomic_write = function(path, body) files[path] = body; return true end,
+        },
+        json = {
+            encode = function() return "{}" end,
+            decode = function() return {} end,
+        },
+        fn = {
+            jobstart = function(_, spec) job = spec; return 1 end,
+            jobstop = function() end,
+        },
+        defer_fn = function() end,
+        log = { warn = function() end },
+        session = {
+            notify = function(_, opts)
+                notifies[#notifies + 1] = { wake = opts.wake }
+                return true
+            end,
+        },
+        api = { create_autocmd = function(_, spec) autocmd = spec.callback; return true end },
+        async = { spawn = function() end, sleep = function() end },
+    }
+    eq(house.setup({ session = "D8", state = "/state" }), true)
+
+    -- Paused at the tick: no registry job is started.
+    files["/state/agents/paused.json"] = "{}"
+    autocmd({ data = { session_id = "D8" } })
+    eq(job, nil, "a paused tick starts no registry job")
+
+    -- Resume, start the job, then pause while it runs.
+    files["/state/agents/paused.json"] = nil
+    autocmd({ data = { session_id = "D8" } })
+    truthy(job, "the registry job")
+    files["/state/agents/paused.json"] = "{}"
+    job.on_exit(1, 0)
+    eq(#notifies, 0, "the callback must re-check the marker")
+
+    -- Resume again: the next job's exit emits the digest.
+    files["/state/agents/paused.json"] = nil
+    autocmd({ data = { session_id = "D8" } })
+    job.on_exit(1, 0)
+    eq(#notifies, 1, "the digest returns after resume")
+    eq(notifies[1].wake, true)
 end)
 
 -- A delivery is one successful notify. These helpers model the setup loop:
