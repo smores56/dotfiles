@@ -4,6 +4,7 @@
 package.path = (os.getenv("DOTFILES_ROOT") or ".") .. "/home/.config/maki/lua/?.lua;"
     .. package.path
 local house = require("housekeeping")
+local watch = require("worker_watch")
 
 local passed, failed = 0, 0
 local function test(name, fn)
@@ -98,13 +99,19 @@ test("a pane outside the orchestrator tab is never a lane", function()
 end)
 
 -- The orchestrator pane missing from the listing leaves no tab to scope by.
--- No pane set is passed to M.live, so a dispatch record never seeds a lane from
--- a guessed tab; the watch's adopted rows are the only source that can count.
-test("an unresolved orchestrator tab seeds no lane from a dispatch record", function()
+-- The chosen safe behavior: a missing tab, a missing listing, or a tab that
+-- places no row all return nil (filter nothing), never an empty set. An empty
+-- set would drop every adopted lane and publish a false zero while a lane
+-- works. A dispatch record still never seeds a lane from a guessed tab.
+test("an unresolved or empty tab filters nothing instead of emptying the board", function()
     local panes = {
         { id = "80", is_plugin = false, tab_id = 7 },
     }
     eq(house.scope(panes, nil), nil, "no tab means no guess")
+    eq(house.scope(nil, 7), nil, "a missing listing is no filter, not an empty set")
+    eq(house.scope(panes, 6), nil, "a tab with no rows is unresolved, not an empty board")
+    eq(house.scope_for(panes, "99"), nil, "a pane absent from the listing means no filter")
+
     local live = house.live({}, {
         stale = { slug = "stray", pane = "terminal_80" },
     }, "D8", house.scope(panes, nil))
@@ -116,6 +123,76 @@ test("an unresolved orchestrator tab seeds no lane from a dispatch record", func
         house.scope(panes, nil))
     eq(#adopted, 1, "the watch's adopted lane still counts")
     eq(adopted[1].slug, "lane")
+
+    local missing_listing = house.live({
+        w = { status = "Working", active_at = 0, pane = "80", slug = "lane" },
+    }, { w = { slug = "lane", pane = "terminal_80" } }, "D8",
+        house.scope(nil, 7))
+    eq(#missing_listing, 1, "a missing listing never empties the board")
+end)
+
+-- The tab comes from the presence record's pane plus the listing, exactly as
+-- the watch derives it. The record spells the pane `terminal_286` while the
+-- listing spells the row `286`, so both sides are normalized before the tab
+-- comparison; a lane in that tab is a lane, one in another tab is not.
+test("a lane in the orchestrator tab is counted from the presence-derived tab", function()
+    local panes = {
+        { id = 286, is_plugin = false, tab_id = 6 },
+        { id = "terminal_330", is_plugin = false, tab_id = 6 },
+        { id = 331, is_plugin = false, tab_id = 7 },
+    }
+    local read = function(path)
+        if path == "/state/agents/sessions/D8.json" then return "record" end
+    end
+    local decode = function()
+        return { id = "D8", pane = "terminal_286", zellij_session = "work" }
+    end
+    local _, pane = watch.locate("/state/agents", "D8", {}, { read = read, decode = decode })
+    eq(pane, "286", "the presence pane is normalized")
+    eq(watch.orchestrator_tab(panes, pane), 6)
+
+    local scoped = house.scope_for(panes, pane)
+    eq(scoped["286"], true)
+    eq(scoped["330"], true)
+    eq(scoped["331"], nil, "the other tab stays out")
+
+    local live = house.live({
+        lane = { status = "Working", active_at = 0, pane = "330", slug = "lane" },
+    }, {
+        lane = { slug = "lane", pane = "terminal_330" },
+    }, "D8", scoped)
+    eq(#live, 1, "the in-tab lane is counted")
+    eq(live[1].pane, "330")
+    contains(house.digest({
+        workers = live, reported = {}, cap = 5, queue_output = "",
+    }), "1/5 lanes: lane")
+end)
+
+-- The digest must count exactly the lanes the watch adopts from one listing.
+-- Both split the same rows with the same function, so an in-tab dispatched
+-- pane is in both sets and an out-of-tab one is in neither.
+test("housekeeping and worker_watch agree on the lane set for one listing", function()
+    local panes = {
+        { id = 286, is_plugin = false, tab_id = 6 },
+        { id = "terminal_327", is_plugin = false, tab_id = 6 },
+        { id = 80, is_plugin = false, tab_id = 6 },
+        { id = "81", is_plugin = false, tab_id = 7 },
+        { id = 0, is_plugin = true, tab_id = 6 },
+    }
+    local inside = watch.split(panes, 6)
+    local scoped = house.scope(panes, 6)
+    for _, row in ipairs(inside) do
+        eq(scoped[watch.normalize(row.id)], true, "in-tab pane " .. tostring(row.id))
+    end
+    local live = house.live({
+        a = { status = "Working", active_at = 0, pane = "80", slug = "a" },
+        b = { status = "Working", active_at = 0, pane = "81", slug = "b" },
+    }, {
+        a = { slug = "a", pane = "terminal_80" },
+        b = { slug = "b", pane = "terminal_81" },
+    }, "D8", scoped)
+    eq(#live, 1, "only the pane worker_watch places in the tab")
+    eq(live[1].slug, "a")
 end)
 
 -- worker_watch writes its row a tick after the dispatch record, so the lane

@@ -60,8 +60,8 @@ function M.live(watch, dispatched, session, panes)
     local entry = type(raw) == "table" and raw or { status = raw }
     local pane = entry.pane ~= nil and tostring(entry.pane) or nil
     -- A pane set scoped to the orchestrator's tab drops a watch row whose pane
-    -- is gone or lives elsewhere. nil means the tab was not resolved, and the
-    -- watch's own adoption is the only filter then.
+    -- is gone or lives elsewhere. nil means the scope could not be trusted, so
+    -- the watch's own adoption is the only filter then.
     local in_scope = panes == nil
       or (pane ~= nil and panes[(pane:gsub("^terminal_", ""))] == true)
     if id ~= session and dispatched and dispatched[id] and pane and pane ~= ""
@@ -100,17 +100,29 @@ function M.live(watch, dispatched, session, panes)
 end
 
 -- The panes a lane may occupy: the non-plugin rows of the orchestrator's tab.
--- nil when the session record and the listing did not name the orchestrator's
--- row, so a dispatch record never seeds a lane from a guessed tab; the watch
--- state still counts because worker_watch adopts only in-tab panes.
+-- nil means "filter nothing", the safe answer whenever the tab cannot be
+-- trusted. That is a missing tab, a missing listing, or a tab that resolves to
+-- no row at all: an empty set would drop every adopted lane and publish a false
+-- zero while a lane works. M.live reads nil as no filter, so the watch's own
+-- adopted rows still count; only a dispatch record needs a resolved tab to seed
+-- a lane it has not adopted yet.
 function M.scope(panes, tab)
-  if tab == nil then return nil end
+  if tab == nil or panes == nil then return nil end
   local inside = worker_watch.split(panes, tab)
+  if #inside == 0 then return nil end
   local out = {}
   for _, pane in ipairs(inside) do
-    out[tostring(pane.id):gsub("^terminal_", "")] = true
+    out[worker_watch.normalize(pane.id)] = true
   end
   return out
+end
+
+-- The lane scope from the same pair the watch ticks on: the orchestrator's own
+-- row in the listing names the tab, and that tab's rows name the lanes. Keeping
+-- the derivation here, not in the caller, is what makes housekeeping and
+-- worker_watch agree on a lane set.
+function M.scope_for(panes, pane)
+  return M.scope(panes, worker_watch.orchestrator_tab(panes, pane))
 end
 
 function M.lanes(workers, cap)
@@ -489,10 +501,9 @@ end
 local function snapshot(root, session, env)
   local host, pane = worker_watch.locate(root, session, env)
   local panes = list_panes(host)
-  local tab = worker_watch.orchestrator_tab(panes, pane)
   local dispatched = read_dispatched(root)
   local workers = M.live(read_watch(root, session), dispatched, session,
-    M.scope(panes, tab))
+    M.scope_for(panes, pane))
   return { workers = workers, reported = read_reported(root, workers) }
 end
 
