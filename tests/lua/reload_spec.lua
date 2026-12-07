@@ -38,6 +38,10 @@ local function memory(files)
         fs.files[path] = text
         return true
     end
+    function fs.rm(path)
+        fs.files[path] = nil
+        return true
+    end
     return fs
 end
 
@@ -165,6 +169,78 @@ test("a request written by the tool is consumed by the next idle tick", function
     eq(ok, true)
     eq(seen, "1\n")
     eq(fs.files[ROOT .. "/a"], nil)
+end)
+
+test("a taken ack nudges the cancelled session and is cleared", function()
+    local fs = memory({ [ROOT .. "/a.taken"] = "1700000000\n" })
+    local queued = {}
+    local ok = reload.tick({
+        root = ROOT, io = fs, live = idle,
+        enqueue = function(msg) queued[#queued + 1] = msg; return "/queue/1.json" end,
+        reload = function() error("a settled reload must not dispatch") end,
+    })
+    eq(ok, nil)
+    eq(#queued, 1)
+    eq(queued[1].id, "a")
+    eq(queued[1].from, "reload")
+    eq(queued[1].text:find("reload", 1, true) ~= nil, true)
+    eq(queued[1].text:find("cancelled", 1, true) ~= nil, true)
+    eq(queued[1].text:find("1700000000", 1, true) ~= nil, true)
+    eq(fs.files[ROOT .. "/a.taken"], nil)
+end)
+
+test("a taken ack for a session this process does not run is left alone", function()
+    local fs = memory({
+        [ROOT .. "/a.taken"] = "1\n",
+        [ROOT .. "/other.taken"] = "2\n",
+    })
+    local queued = {}
+    local ok = reload.tick({
+        root = ROOT, io = fs, live = idle,
+        enqueue = function(msg) queued[#queued + 1] = msg; return "/queued" end,
+        reload = function() return true end,
+    })
+    eq(ok, nil)
+    eq(#queued, 1)
+    eq(queued[1].id, "a")
+    eq(fs.files[ROOT .. "/a.taken"], nil)
+    eq(fs.files[ROOT .. "/other.taken"], "2\n")
+end)
+
+test("a settled ack nudges only once", function()
+    local fs = memory({ [ROOT .. "/a.taken"] = "1\n" })
+    local queued = 0
+    local function tick()
+        return reload.tick({
+            root = ROOT, io = fs, live = idle,
+            enqueue = function() queued = queued + 1; return "/queued" end,
+            reload = function() return true end,
+        })
+    end
+    eq(tick(), nil)
+    eq(tick(), nil)
+    eq(queued, 1)
+    eq(fs.files[ROOT .. "/a.taken"], nil)
+end)
+
+test("a failed nudge leaves the ack for the next tick", function()
+    local fs = memory({ [ROOT .. "/a.taken"] = "1\n" })
+    local attempts = 0
+    local function tick(push)
+        return reload.tick({
+            root = ROOT, io = fs, live = idle, enqueue = push,
+            reload = function() return true end,
+        })
+    end
+    eq(tick(function()
+        attempts = attempts + 1
+        return nil, "queue down"
+    end), nil)
+    eq(attempts, 1)
+    eq(fs.files[ROOT .. "/a.taken"], "1\n")
+    eq(tick(function() attempts = attempts + 1; return "/queued" end), nil)
+    eq(attempts, 2)
+    eq(fs.files[ROOT .. "/a.taken"], nil)
 end)
 
 test("a path-like session id is refused before it reaches the state tree", function()

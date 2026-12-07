@@ -23,6 +23,7 @@ function M.io()
     rename = function(from, to) return maki.fs.rename(from, to) end,
     mkdir = function(path) return maki.fs.mkdir(path, { parents = true }) end,
     write = function(path, text) return maki.fs.atomic_write(path, text) end,
+    rm = function(path) return maki.fs.rm(path, { force = true }) end,
   }
 end
 
@@ -53,10 +54,35 @@ function M.all_idle(rows)
   return true
 end
 
+-- The inbox is required lazily: init.lua loads it before this module, but the
+-- spec loads reload alone and pins {enqueue} itself.
+local function enqueue(opts)
+  local ok, inbox = pcall(require, "inbox")
+  if not ok or type(inbox) ~= "table" or type(inbox.enqueue) ~= "function" then
+    return nil, "inbox unavailable: " .. tostring(inbox)
+  end
+  return inbox.enqueue(opts)
+end
+
+local function warn(message)
+  if maki and maki.log and maki.log.warn then maki.log.warn(message) end
+end
+
+local function nudge_text(stamp)
+  local text = "maki just reloaded, so the turn in flight was cancelled."
+    .. " Resume the work you were doing; do not wait for new input."
+  local at = tonumber((stamp:gsub("%s+$", "")))
+  if at then
+    text = text .. string.format(" The reload was stamped at unix time %d.",
+      math.floor(at))
+  end
+  return text
+end
+
 -- One reload per process, for any session this process runs: /reload rebuilds
 -- every tab, so a sentinel naming a session it does not own is left for the
--- process that does. {root}, {io}, {live} and {reload} pin the state tree and
--- the host calls for the spec; the defaults are maki's own.
+-- process that does. {root}, {io}, {live}, {enqueue} and {reload} pin the state
+-- tree and the host calls for the spec; the defaults are maki's own.
 function M.tick(opts)
   opts = opts or {}
   local root = opts.root or M.root()
@@ -66,6 +92,33 @@ function M.tick(opts)
 
   local rows, lerr = live()
   if not rows then return nil, lerr end
+
+  -- The ack is the only on-disk evidence that a reload cancelled a turn in
+  -- flight, so settle it before looking at new requests. inbox.watch runs its
+  -- drain before these ticks, so the nudge is delivered on the following 2 s
+  -- tick, which also makes the session busy rather than idle. Removing the ack
+  -- is the once-only rule; a Ctrl-R reload writes no sentinel and so leaves no
+  -- ack to nudge from.
+  local push = opts.enqueue or enqueue
+  for _, row in ipairs(rows) do
+    local ack = root .. "/" .. row.id .. ".taken"
+    local stamp = io.read(ack)
+    if stamp ~= nil then
+      local ok, err = push({
+        id = row.id,
+        text = nudge_text(stamp),
+        from = "reload",
+      })
+      if not ok then
+        warn("reload: nudge " .. tostring(row.id) .. ": " .. tostring(err))
+      else
+        local removed, rerr = io.rm(ack)
+        if not removed then
+          warn("reload: ack " .. tostring(row.id) .. ": " .. tostring(rerr))
+        end
+      end
+    end
+  end
 
   local requests = {}
   for _, row in ipairs(rows) do
