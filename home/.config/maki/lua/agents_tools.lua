@@ -653,15 +653,11 @@ local function pane_close(input)
   end
   local pane, panes, err = require_pane(input.pane)
   if not pane then return tool_error(err) end
-  if pane.is_plugin then
-    return tool_error("refusing to close a plugin pane: " .. tostring(input.pane))
-  end
   local force = as_bool(input.force)
   local risky = risky_panes(panes, nil, pane)
   if #risky > 0 and not force then return tool_error(attention_error(risky)) end
-  -- force covers unseen attention, never ownership.
-  local ownership = guard_owned(pane)
-  if ownership then return tool_error(ownership) end
+  -- A pane the human can see is a pane the agent may close: ownership gates
+  -- rename and tab close, never this one.
   local marked = mark_closed({ pane })
   local result, rpc_err = rpc({ op = "close_pane", pane = pane_id(pane) })
   if not result then

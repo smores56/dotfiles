@@ -689,16 +689,15 @@ test("pane_close keeps the unseen-attention guard and its error text", function(
         "refusing to close; unseen attention: 5 (Failed: exit 1). Pass force=true to close anyway.")
 end)
 
-test("pane_close refuses unowned panes and force does not bypass ownership", function()
+test("pane_close closes an unowned pane and a plugin pane when forced", function()
     local out = call("pane_close", { pane = "terminal_1", force = true })
-    eq(out.is_error, true)
-    eq(out.llm_output,
-        "refusing to touch pane 1: this server did not spawn it and no dispatch owns it")
-    eq(host.calls.close_pane, nil)
+    truthy(type(out) == "string", "pane_close returns its JSON text")
+    eq(host.calls.close_pane, 1)
 
+    host.calls.close_pane = nil
     out = call("pane_close", { pane = "plugin_1", force = true })
-    eq(out.is_error, true)
-    eq(out.llm_output, "refusing to close a plugin pane: plugin_1")
+    truthy(type(out) == "string", "pane_close closes a plugin pane")
+    eq(host.calls.close_pane, 1)
 end)
 
 test("pane_close closes a marked pane and closes its emptied tab", function()
