@@ -72,22 +72,23 @@ that list deploys nothing and says to run `sh scripts/detect-envs.sh --save`.
 ## Day to day
 
 ```sh
-d                    # apply the dotfiles (mise dot apply --prune)
+d                    # converge the machine (mise bootstrap --prune-dotfiles --yes)
 dc                   # jump to the checkout
 td                   # edit the shared todo list in tuxedo (personal)
 mise dot diff        # preview what an apply would change
 gc owner/repo        # clone a repository under /srv/git (personal)
 ```
 
-`d` is `mise dot apply --prune`: the dotfiles are global mise config, so it
-works from any directory and never fetches or bootstraps, and a file deleted
-from the checkout loses its link. The hourly fetch keeps the
-checkout current and applies what it fast-forwards; `dotfiles apply failed` in
-the right prompt means it refused (see `~/.local/state/dotfiles-apply.failed`),
-and a manual `d` clears it. `bootstrap needed` means the pull changed what `d` cannot deliver (scripts, tools, secrets, units); run `mise bootstrap`, which clears it. `git pull` there to take new commits, then `d`.
-`mise bootstrap` is a deliberate repair, for a machine that no longer matches
-its checkout: secrets, user units, and git maintenance are repairs, not
-pulls.
+`d` is `mise bootstrap --prune-dotfiles --yes`: bootstrap applies the dotfiles
+with their pre and post hooks, so it also clears the failed-apply marker and
+`bootstrap needed`, links the sdlc skills, and prunes links to files the
+checkout no longer has. It never fetches the checkout, so `git pull` there
+first. The hourly fetch still keeps the checkout current and applies what it
+fast-forwards; `dotfiles apply failed` in the right prompt means it refused
+(see `~/.local/state/dotfiles-apply.failed`), and `d` clears it.
+The same command is the repair path: bootstrap also applies secrets, user
+units, tools, repositories and the login shell, so a machine that drifted from
+its checkout converges in one run.
 
 Personal repositories are plain clones under `/srv/git/<host>/<owner>/<repo>`,
 with the default branch checked out there; task worktrees live inside the repo

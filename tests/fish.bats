@@ -386,12 +386,12 @@ push_change() { # push_change <path> <content>: a new commit on the fixture's or
     git -C "$other" push -q origin main
 }
 
-# The dotfiles are global config, so applying them needs no checkout and no
-# bootstrap; the hourly fetch fast-forwards a clean checkout.
-@test "d applies the dotfiles" {
+# d is the full convergence: bootstrap applies the dotfiles with their hooks.
+# The hourly fetch still fast-forwards a clean checkout and applies unattended.
+@test "d converges the machine through bootstrap" {
     use_home personal-home
     run --separate-stderr exp_ d
-    assert_output 'mise dot apply --prune'
+    assert_output 'mise bootstrap --prune-dotfiles --yes'
 }
 
 # fish resolves the link on disk; a ".." through it would be taken lexically.
