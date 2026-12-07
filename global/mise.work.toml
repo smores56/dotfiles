@@ -19,8 +19,8 @@ login_shell = "/bin/zsh"
 # to evaluate, so it is by hand: brew install --cask nikitabobko/tap/aerospace
 [bootstrap.packages]
 "brew-cask:docker-desktop" = { version = "latest", appdir = "~/Applications" }
-"brew-cask:caffeine" = { version = "latest", appdir = "~/Applications" }
-"brew-cask:gitify" = { version = "latest", appdir = "~/Applications" }
+"brew-cask:firefox@developer-edition" = { version = "latest", appdir = "~/Applications" }
+"brew-cask:caffeine" ={ version = "latest", appdir = "~/Applications" }
 "brew-cask:steam" = { version = "latest", appdir = "~/Applications" }
 "brew-cask:nvidia-geforce-now" = { version = "latest", appdir = "~/Applications" }
 
