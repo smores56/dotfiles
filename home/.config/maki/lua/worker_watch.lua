@@ -9,10 +9,12 @@
 -- limited to panes in the orchestrator's tab and to the sessions whose
 -- <state>/agents/workers records say the orchestrator dispatched them.
 -- A last-status map on disk makes one transition notify once, including across
--- a /reload, which recreates the async task. Lanes are one-shot: a resting lane
--- that stays resting past GRACE_TICKS is finished, so the watch closes it and
--- tells the orchestrator how to resume it. The grace exists because a lane can
--- go idle between turns and be messaged again; five ticks is the compromise.
+-- a /reload, which recreates the async task. Lanes are one-shot: an unreported
+-- lane that stays resting past GRACE_TICKS is finished, so the watch closes it
+-- and tells the orchestrator how to resume it. The grace exists because a lane
+-- can go idle between turns and be messaged again; five ticks is the compromise.
+-- A lane that has reported is left open: the report is written by another
+-- process and may land after the watch first sees the lane rest.
 
 local M = {}
 
@@ -344,10 +346,13 @@ end
 -- The lanes this tick finishes, plus the notice for a resting lane it may not
 -- close. A resting lane past the grace is finished only when its pane sits in
 -- the orchestrator's tab; another tab, a parked brief, a paused factory, or an
--- unknown orchestrator pane leaves it open. The marker check never consumes a
--- marker, and a lane that already has one is settled without a second close.
--- {opts.log} is called when the orchestrator's own pane is missing, and the
--- caller dedupes that line; this function never guesses a tab.
+-- unknown orchestrator pane leaves it open. A lane with a report marker is
+-- left open too, because the report may land after this tick first looked and
+-- its presence, not an earlier absence, is what proves the lane finished. The
+-- marker check never consumes a marker, and a lane that already has one is
+-- settled without a second close. {opts.log} is called when the orchestrator's
+-- own pane is missing, and the caller dedupes that line; this function never
+-- guesses a tab.
 function M.finishes(current, next_prev, opts)
   local out, notices = {}, {}
   if opts.paused then return out, notices end
@@ -364,21 +369,27 @@ function M.finishes(current, next_prev, opts)
     local state = next_prev[id]
     if state and M.rest(row.status) and state.idle_ticks >= GRACE_TICKS
       and not state.settled then
-      state.settled = true
-      if marked_at(opts.marked, id) then
-        -- Already closed on purpose; nothing to say and nothing to do.
-      elseif (opts.parked and opts.parked(id)) or row.tab == nil or row.tab ~= tab then
-        notices[#notices + 1] = {
-          kind = "idle",
-          id = id,
-          pane = row.pane,
-          status = row.status,
-          worker = row.worker,
-          slug = (row.worker and row.worker.slug) or state.slug,
-          idle_seconds = math.max(0, now - state.active_at),
-        }
-      else
-        out[#out + 1] = { id = id, row = row, state = state }
+      -- Read the report at the decision, not only at the first look: the lane
+      -- writes its report from another process, so a marker that appeared
+      -- during the grace must veto the close here.
+      local reported = opts.reported ~= nil and report_at(opts.reported, id) or nil
+      if reported == nil then
+        state.settled = true
+        if marked_at(opts.marked, id) then
+          -- Already closed on purpose; nothing to say and nothing to do.
+        elseif (opts.parked and opts.parked(id)) or row.tab == nil or row.tab ~= tab then
+          notices[#notices + 1] = {
+            kind = "idle",
+            id = id,
+            pane = row.pane,
+            status = row.status,
+            worker = row.worker,
+            slug = (row.worker and row.worker.slug) or state.slug,
+            idle_seconds = math.max(0, now - state.active_at),
+          }
+        else
+          out[#out + 1] = { id = id, row = row, state = state }
+        end
       end
     end
   end
@@ -426,6 +437,7 @@ function M.tick(opts)
     panes = scoped,
     pane = opts.pane,
     now = opts.now,
+    reported = opts.reported,
     marked = opts.marked,
     parked = opts.parked,
     log = opts.log,

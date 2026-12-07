@@ -460,11 +460,11 @@ test("a lane idle past the grace is closed once and messaged once", function()
     truthy(prev["w"].settled, "the episode is settled")
 end)
 
-test("the finish message says when the lane reported", function()
+test("a lane that has reported is left open, not closed", function()
     local workers = { ["80"] = { id = "w", name = "status pane", slug = "status-pane-render" } }
     local panes = { pane(45, "Working", "", 7), pane(80, "Idle", "", 7) }
-    local messages = {}
-    watch.tick({
+    local events = {}
+    local _, prev = watch.tick({
         prev = seeded("w", "Idle", "status-pane-render"),
         workers = workers,
         panes = panes,
@@ -473,13 +473,48 @@ test("the finish message says when the lane reported", function()
         session = "D8",
         now = 200,
         reported = function() return 150 end,
-        mark = function() return "/s/closed" end,
-        enqueue = function(msg) messages[#messages + 1] = msg; return true end,
-        close = function() end,
-        notify = function() return true end,
+        mark = function() events[#events + 1] = "mark"; return "/s/closed" end,
+        enqueue = function() events[#events + 1] = "message"; return true end,
+        close = function() events[#events + 1] = "close" end,
+        notify = function() events[#events + 1] = "notify"; return true end,
     })
-    eq(#messages, 1)
-    truthy(messages[1].text:find("finished and reported", 1, true), "says it reported")
+    eq(#events, 0, "a reported lane is the orchestrator's to close")
+    eq(prev["w"].settled, false, "the lane stays open for the next tick")
+end)
+
+test("a report that lands after the watch first looks is left open", function()
+    local workers = { ["80"] = { id = "w", name = "status pane", slug = "status-pane-late" } }
+    local panes = { pane(45, "Working", "", 7), pane(80, "Idle", "", 7) }
+    local events = {}
+    -- The watch sees no report on the idle transition, then the lane's report
+    -- arrives during the grace; the close must read it at the decision.
+    local calls = 0
+    local function reported()
+        calls = calls + 1
+        if calls == 1 then return nil end
+        return 150
+    end
+    local prev = { w = { status = "Working", active_at = 0, slug = "status-pane-late", pane = "80" } }
+    for tick = 1, 5 do
+        local _, next = watch.tick({
+            prev = prev,
+            workers = workers,
+            panes = panes,
+            pane = "45",
+            dispatched = { w = "status-pane-late" },
+            session = "D8",
+            now = 100 + tick,
+            reported = reported,
+            mark = function() events[#events + 1] = "mark"; return "/s/closed" end,
+            enqueue = function() events[#events + 1] = "message"; return true end,
+            close = function() events[#events + 1] = "close" end,
+            notify = function() return true end,
+        })
+        prev = next
+    end
+    truthy(calls >= 2, "the report was read again at the close decision")
+    eq(#events, 0, "the late report keeps the pane open")
+    eq(prev["w"].settled, false)
 end)
 
 test("two idle ticks do nothing", function()
