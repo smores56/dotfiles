@@ -65,6 +65,11 @@ elif op == "new_tab":
         state["next_pane"] += 1
     out = str(tab_id)
 elif op == "new_pane":
+    # A renderer the chord launched can fail to report two ways: its pane is
+    # never listed, or it is listed already dead. FAKE_STATUS_MODE stages each
+    # without changing the other panes.
+    mode = os.environ.get("FAKE_STATUS_MODE", "")
+    is_status = req.get("name") == "📊 agents-status"
     tab_id = req["tab"]
     for pane in state["panes"]:
         if pane.get("tab_id") == tab_id:
@@ -74,14 +79,16 @@ elif op == "new_pane":
     while pane_id in used:
         pane_id += 1
     state["next_pane"] = pane_id + 1
-    state["panes"].append({
-        "id": pane_id, "is_plugin": False, "tab_id": tab_id,
-        "exited": False, "is_held": False, "is_focused": True,
-        "is_suppressed": False, "title": req.get("name") or "🪄 orchestrator",
-        "terminal_command": req["command"],
-        "pane_x": 0, "pane_y": 1, "pane_rows": 40, "pane_columns": 100,
-    })
-    out = pid(state["panes"][-1])
+    if not (is_status and mode == "vanish"):
+        state["panes"].append({
+            "id": pane_id, "is_plugin": False, "tab_id": tab_id,
+            "exited": is_status and mode == "exit",
+            "is_held": False, "is_focused": True,
+            "is_suppressed": False, "title": req.get("name") or "🪄 orchestrator",
+            "terminal_command": req["command"],
+            "pane_x": 0, "pane_y": 1, "pane_rows": 40, "pane_columns": 100,
+        })
+    out = "terminal_" + str(pane_id)
 elif op == "rename_pane":
     want = req["pane"]
     for pane in state["panes"]:
@@ -421,6 +428,59 @@ PY
 import json, sys
 state = json.load(open(sys.argv[1]))
 assert not [p for p in state["panes"] if p.get("title") == "agents-status"], state["panes"]
+PY
+    assert_success
+}
+
+@test "a renderer that is spawned but never listed warns once and stacks without it" {
+    export FAKE_STATUS_MODE=vanish
+    seed_tab 3 agents 1
+    pane 30 3 "$HOME/.local/bin/agents-orchestrator" 1 0 0 1 39
+    pane 25 3 /usr/local/bin/maki 0 0 0 20 20
+    run_helper
+    assert_success
+    warnings=$(printf '%s\n' "$output" | grep -cF 'did not come up in the agents tab')
+    [ "$warnings" -eq 1 ]
+    # The launch is attempted once and not retried in the same run.
+    attempts=$(grep -cF 'new_pane session=testhost tab=3 name=📊 agents-status' "$FAKE_LOG")
+    [ "$attempts" -eq 1 ]
+    run cat "$FAKE_LOG"
+    assert_line 'stack_panes session=testhost panes=terminal_30 terminal_25'
+    assert_line 'focus_pane session=testhost pane=terminal_30'
+    run python3 - "$FAKE_STATE" <<'PY'
+import json, sys
+state = json.load(open(sys.argv[1]))
+assert [p for p in state["panes"] if p.get("id") == 31] == [], state["panes"]
+assert state["stacks"]["3"] == ["terminal_30", "terminal_25"], state["stacks"]
+orch = next(p for p in state["panes"] if p["id"] == 30)
+assert orch["is_focused"] and not orch["is_suppressed"], orch
+PY
+    assert_success
+}
+
+@test "a renderer that exits immediately warns once, is left in place and skipped" {
+    export FAKE_STATUS_MODE=exit
+    seed_tab 3 agents 1
+    pane 30 3 "$HOME/.local/bin/agents-orchestrator" 1 0 0 1 39
+    pane 25 3 /usr/local/bin/maki 0 0 0 20 20
+    run_helper
+    assert_success
+    warnings=$(printf '%s\n' "$output" | grep -cF 'did not come up in the agents tab')
+    [ "$warnings" -eq 1 ]
+    attempts=$(grep -cF 'new_pane session=testhost tab=3 name=📊 agents-status' "$FAKE_LOG")
+    [ "$attempts" -eq 1 ]
+    run cat "$FAKE_LOG"
+    assert_line 'stack_panes session=testhost panes=terminal_30 terminal_25'
+    assert_line 'focus_pane session=testhost pane=terminal_30'
+    refute_line --partial 'rename_pane'
+    run python3 - "$FAKE_STATE" <<'PY'
+import json, sys
+state = json.load(open(sys.argv[1]))
+dead = next(p for p in state["panes"] if p["id"] == 31)
+assert dead["exited"] and dead["title"] == "📊 agents-status", dead
+assert state["stacks"]["3"] == ["terminal_30", "terminal_25"], state["stacks"]
+orch = next(p for p in state["panes"] if p["id"] == 30)
+assert orch["is_focused"] and not orch["is_suppressed"], orch
 PY
     assert_success
 }

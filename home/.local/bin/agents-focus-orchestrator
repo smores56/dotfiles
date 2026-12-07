@@ -343,8 +343,13 @@ def main():
                               "name": STATUS_TITLE, "tab": tab_id})
                 panes, status = wait_status(session, tab_id)
                 if status is None:
-                    raise FocusError("%s did not come up in the %s tab"
-                                     % (STATUS_NAME, TAB))
+                    # A renderer that starts but never reports its pane — it
+                    # exited at once or the terminal rejected it — leaves its
+                    # pane in place so the error it printed stays readable.
+                    sys.stderr.write(
+                        "agents-focus-orchestrator: %s did not come up in the "
+                        "%s tab; stacking without a status pane\n"
+                        % (STATUS_NAME, TAB))
         if status is not None and status.get("title") != STATUS_TITLE:
             # A pane opened before the glyph existed is adopted, not duplicated,
             # and renamed so the stack reads the same on every machine.
