@@ -637,7 +637,9 @@ end
 
 -- The report marker is one epoch second written by sessions.lua at delivery.
 function M.reported(root, id)
-  return tonumber(maki.fs.read(root .. "/workers/" .. id .. "/reported"))
+  local text = maki.fs.read(root .. "/workers/" .. id .. "/reported")
+  if type(text) ~= "string" then return nil end
+  return tonumber(text)
 end
 
 -- A live lane's close marker is only a reason to stay quiet; the vanished path

@@ -1031,5 +1031,16 @@ test("orchestrator_tab uses the pane resolved from the presence record", functio
     eq(watch.orchestrator_tab(panes, resolved), 7)
 end)
 
+test("a report marker decodes even though fs.read returns an error slot", function()
+    local saved = maki
+    maki = { fs = { read = function() return "1796620000", nil end } }
+    eq(watch.reported("/state/agents", "w"), 1796620000)
+    maki = { fs = { read = function() return nil, "not found" end } }
+    eq(watch.reported("/state/agents", "w"), nil)
+    maki = { fs = { read = function() return "", nil end } }
+    eq(watch.reported("/state/agents", "w"), nil)
+    maki = saved
+end)
+
 print(string.format("%d passed, %d failed", passed, failed))
 os.exit(failed == 0 and 0 or 1)
