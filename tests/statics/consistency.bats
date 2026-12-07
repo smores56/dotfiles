@@ -56,12 +56,12 @@ load ../helpers
 }
 
 @test "the personal SDLC registry is hardcoded" {
-    run grep -q 'SDLC_REPO=smores56/sdlc' "$dotfiles_root/home/.config/shell/env.sh"
+    run grep -q 'SDLC_REPO=smores56/ai-sdlc-state' "$dotfiles_root/home/.config/shell/env.sh"
     assert_success
 }
 
 @test "the work SDLC registry is hardcoded" {
-    run grep -q 'SDLC_REPO=smohr-blitzy/sdlc' "$dotfiles_root/work/.config/shell/env.d/30-work.sh"
+    run grep -q 'SDLC_REPO=smohr-blitzy/ai-sdlc-state' "$dotfiles_root/work/.config/shell/env.d/30-work.sh"
     assert_success
 }
 

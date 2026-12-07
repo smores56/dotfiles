@@ -15,8 +15,3 @@ if ! gate_stamp_match; then
     sh "$root/tests/tags.sh" --changed --base origin/main --run
     gate_stamp_write || :
 fi
-# Decision evidence is checked against the checkouts, so a machine without them
-# pushes the hermetic gate only, exactly as before. Never in CI: it has no repos.
-[ -d /srv/git ] || exit 0
-cd "$root"
-exec mise run check:drift

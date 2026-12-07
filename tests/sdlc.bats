@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# The dotfiles side of sdlc: the CLI and its own tests live in smores56/sdlc,
+# The dotfiles side of sdlc: the CLI and its own tests live in smores56/ai-sdlc,
 # so this suite proves the launcher resolves the checkout.
 load helpers
 
@@ -11,7 +11,7 @@ load helpers
 }
 
 @test "the launcher runs the checkout's CLI" {
-    checkout=$BATS_TEST_TMPDIR/sdlc
+    checkout=$BATS_TEST_TMPDIR/ai-sdlc
     mkdir -p "$checkout"
     printf '%s\n' 'import sys' 'print("ok", *sys.argv[1:])' >"$checkout/sdlc_issues.py"
     run env SDLC_CHECKOUT="$checkout" "$dotfiles_root/sdlc/sdlc" list

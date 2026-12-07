@@ -124,9 +124,9 @@ setup_file() {
     # the other tests apply from, and nothing writes to it.
     mkdir -p "$BATS_FILE_TMPDIR/checkouts"
     checkouts=$(cd -P "$BATS_FILE_TMPDIR/checkouts" && pwd -P)
-    # The sdlc CLI and skills live in smores56/sdlc; this is the checkout the
+    # The sdlc CLI and skills live in smores56/ai-sdlc; this is the checkout the
     # launcher and the skills linker point at in the fixtures.
-    sdlc_checkout=$BATS_FILE_TMPDIR/sdlc
+    sdlc_checkout=$BATS_FILE_TMPDIR/ai-sdlc
     mkdir -p "$sdlc_checkout/skills/sdlc"
     printf '%s\n' '---' 'name: sdlc' '---' >"$sdlc_checkout/skills/sdlc/SKILL.md"
     printf '%s\n' 'import sys' 'print("ok")' >"$sdlc_checkout/sdlc_issues.py"

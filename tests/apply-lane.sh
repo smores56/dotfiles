@@ -28,9 +28,9 @@ export MISE_YES MISE_TRUSTED_CONFIG_PATHS
 
 fail() { printf 'apply-lane: %s\n' "$*" >&2; exit 1; }
 
-# The sdlc CLI and skills live in smores56/sdlc, not this checkout. Give the
-# bootstrap a fixture checkout so the post-dotfiles linker has a target.
-sdlc_checkout=$HOME/ci-sdlc
+# The sdlc CLI and skills live in smores56/ai-sdlc, not this checkout. Give
+# the bootstrap a fixture checkout so the post-dotfiles linker has a target.
+sdlc_checkout=$HOME/ci-ai-sdlc
 mkdir -p "$sdlc_checkout/skills/sdlc"
 printf '%s\n' '---' 'name: sdlc' '---' >"$sdlc_checkout/skills/sdlc/SKILL.md"
 printf '%s\n' 'import sys' 'print("ok")' >"$sdlc_checkout/sdlc_issues.py"

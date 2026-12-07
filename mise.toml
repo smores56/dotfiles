@@ -44,12 +44,6 @@ TMPDIR=/var/tmp bats --jobs "$(nproc)" -r tests/ &&
 . ./scripts/check-gate.sh &&
 { gate_stamp_write || :; }'''
 
-# Decision evidence lives in the checkouts, so this gate cannot be hermetic and
-# stays out of `check`: CI mounts no siblings. It runs pre-push and by hand.
-[tasks."check:drift"]
-description = "Check decision evidence against the checkouts under /srv/git"
-run = 'checkout=${SDLC_CHECKOUT:-/srv/git/github.com/smores56/sdlc}; python3 "$checkout/sdlc_issues.py" drift --dir "$checkout/registry" --repos-root /srv/git'
-
 # mise appends the arguments to the script as words, so the selection has to run
 # in a shell whose positional parameters are the appended ones.
 [tasks.test]

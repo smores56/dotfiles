@@ -29,7 +29,7 @@ exclude = ["__pycache__", ".config/sops/**"]
 "~/Library/LaunchAgents/dev.sammohr.git-fetch.plist" = { variants = [{ os = "macos" }] }
 
 # The SDLC launcher and the agent skills. The CLI and skills live in
-# smores56/sdlc; this group links the launcher and the bootstrap hook links the
+# smores56/ai-sdlc; this group links the launcher and the bootstrap hook links the
 # skills to the checkout. A group of its own because a source outside home/
 # would link through a `..`.
 [dotfile_groups.sdlc]

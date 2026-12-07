@@ -1,6 +1,7 @@
-export SDLC_REPO=smohr-blitzy/sdlc
-# Work clones are flat in ~/Blitzy (repos_depth = 1).
-export SDLC_CHECKOUT="$HOME/Blitzy/sdlc"
+export SDLC_REPO=smohr-blitzy/ai-sdlc-state
+# Work clones are flat in ~/Blitzy (repos_depth = 1), the tool checkout
+# included; the ledger is a bare state repo, not a clone.
+export SDLC_CHECKOUT="$HOME/Blitzy/ai-sdlc"
 
 # The employer's ~/.zshrc and the fish bridge expect brew on PATH even in
 # non-login shells. It goes after the system paths, so a brew tool never
