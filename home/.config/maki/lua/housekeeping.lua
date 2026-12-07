@@ -34,7 +34,7 @@ local function env_number(name)
 end
 
 local function slug_of(dispatched, entry)
-  local slug = dispatched
+  local slug = type(dispatched) == "table" and dispatched.slug or dispatched
   if type(slug) ~= "string" or slug == "" then slug = entry and entry.slug end
   if type(slug) ~= "string" or slug == "" then slug = entry and entry.id end
   return slug
@@ -42,8 +42,13 @@ end
 
 -- Live dispatch-recorded workers from the watch map. The watch prunes a pane
 -- that left the pane table, and it carries the idle transition (`active_at`);
--- an id without a dispatch record is never a lane.
-function M.live(watch, dispatched, session)
+-- an id without a dispatch record is never a lane. A record the watch has not
+-- adopted yet is still a lane: worker_watch fills its row a tick later, so the
+-- dispatch record supplies the pane and the lane reads as working. The record
+-- alone proves nothing - agents-collect never retires a parked lane's mapping -
+-- so that fallback requires the pane in `panes`, the live listing from this
+-- render. A missing listing seeds nobody rather than guessing.
+function M.live(watch, dispatched, session, panes)
   local out = {}
   for id, raw in pairs(watch or {}) do
     local entry = type(raw) == "table" and raw or { status = raw }
@@ -56,6 +61,23 @@ function M.live(watch, dispatched, session)
         active_at = tonumber(entry.active_at) or 0,
         pane = pane,
       }
+    end
+  end
+  for id, record in pairs(dispatched or {}) do
+    if id ~= session and not (watch and watch[id]) then
+      local dispatched_record = type(record) == "table" and record or {}
+      local pane = dispatched_record.pane ~= nil
+        and tostring(dispatched_record.pane) or nil
+      local number = pane and pane:gsub("^terminal_", "") or nil
+      if pane and pane ~= "" and panes and number and panes[number] then
+        out[#out + 1] = {
+          id = id,
+          slug = slug_of(dispatched_record, nil) or id,
+          status = "Working",
+          active_at = 0,
+          pane = pane,
+        }
+      end
     end
   end
   table.sort(out, function(a, b)
@@ -248,8 +270,38 @@ local function read_dir(dir)
   return entries or {}
 end
 
+local function pane_numbers(panes)
+  local out = {}
+  for _, pane in ipairs(panes or {}) do
+    if type(pane) == "table" and pane.id ~= nil and not pane.is_plugin then
+      out[tostring(pane.id):gsub("^terminal_", "")] = true
+    end
+  end
+  return out
+end
+
+-- The host's live panes, read once for this render. A failed listing is nil,
+-- which makes M.live seed no unadopted record instead of trusting a file.
+local function list_panes(host)
+  if type(host) ~= "string" or host == "" then return nil end
+  local id = maki.fn.jobstart(
+    { "zellij", "--session", host, "action", "list-panes", "-j" },
+    { scope = "plugin" }
+  )
+  if not id then return nil end
+  local result = maki.fn.jobwait(id, JOB_TIMEOUT_MS)
+  if not result or result.exit_code ~= 0 then return nil end
+  local raw = result.stdout
+  if type(raw) == "table" then raw = table.concat(raw, "\n") end
+  if type(raw) ~= "string" or raw == "" then return nil end
+  local ok, panes = pcall(maki.json.decode, raw)
+  if not ok or type(panes) ~= "table" then return nil end
+  return pane_numbers(panes)
+end
+
 -- The dispatcher's <state>/agents/workers/<id>.json, keyed by session id. A
--- record's run slug, then its pane name, then the id itself names the lane.
+-- record's run slug, then its pane name, then the id itself names the lane; its
+-- pane lets the digest count a lane the watch has not adopted yet.
 local function read_dispatched(root)
   local out = {}
   for _, entry in ipairs(read_dir(root .. "/workers")) do
@@ -260,7 +312,10 @@ local function read_dispatched(root)
       if id and record then
         local slug = record.run
         if type(slug) ~= "string" or slug == "" then slug = record.name end
-        out[id] = (type(slug) == "string" and slug ~= "") and slug or id
+        out[id] = {
+          slug = (type(slug) == "string" and slug ~= "") and slug or id,
+          pane = record.pane ~= nil and tostring(record.pane) or nil,
+        }
       end
     end
   end
@@ -303,9 +358,9 @@ function M.paused(root, read)
   return read(root .. "/paused.json") ~= nil
 end
 
-local function snapshot(root, session)
+local function snapshot(root, session, panes)
   local dispatched = read_dispatched(root)
-  local workers = M.live(read_watch(root, session), dispatched, session)
+  local workers = M.live(read_watch(root, session), dispatched, session, panes)
   return { workers = workers, reported = read_reported(root, workers) }
 end
 
@@ -392,6 +447,7 @@ function M.setup(opts)
   local state = opts.state or maki.uv.os_getenv("XDG_STATE_HOME")
     or (maki.uv.os_homedir() .. "/.local/state")
   local root = state .. "/agents"
+  local host = opts.host or maki.uv.os_getenv("ZELLIJ_SESSION_NAME")
 
   local state_repo = maki.uv.os_getenv("AI_SDLC_STATE")
 
@@ -408,7 +464,7 @@ function M.setup(opts)
     if polling then return end
     if M.paused(root) then return end
     polling = true
-    local ok, snap = pcall(snapshot, root, session)
+    local ok, snap = pcall(snapshot, root, session, list_panes(host))
     if not ok then
       polling = false
       maki.log.warn("housekeeping: snapshot: " .. tostring(snap))

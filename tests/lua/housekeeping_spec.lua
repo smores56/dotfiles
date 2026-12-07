@@ -63,6 +63,63 @@ test("lanes count live dispatch-recorded workers only", function()
     contains(digest, "queue: 0 proposed")
 end)
 
+-- worker_watch writes its row a tick after the dispatch record, so the lane
+-- must count from the record in between. The record has no idle transition, so
+-- it can never be resting: a reported lane here is still live and unreported.
+test("a dispatched lane counts before the watch adopts its pane", function()
+    local live = house.live({
+        -- A watch row the dispatcher never recorded is still not a lane.
+        orphan = { status = "Working", active_at = 0, pane = "99", slug = "orphan" },
+    }, {
+        fresh = { slug = "fresh", tab = 2, pane = "terminal_281" },
+    }, "D8", { ["281"] = true })
+    eq(#live, 1, "only the dispatched lane")
+    eq(live[1].id, "fresh")
+    eq(live[1].slug, "fresh")
+    eq(live[1].status, "Working")
+    eq(live[1].active_at, 0)
+    eq(live[1].pane, "terminal_281")
+
+    local digest = house.digest({
+        workers = live,
+        reported = { fresh = 999 },
+        cap = 5,
+        registry_output = "",
+    })
+    contains(digest, "1/5 lanes: fresh")
+    contains(digest, "free 4 of 5 lanes: dispatch ready work in parallel")
+    contains(digest, "finished but open: none")
+    eq(#house.finished(live, { fresh = 999 }), 0, "a pre-watch lane is never finished")
+end)
+
+-- agents-collect never retires a parked lane's mapping, so the workers
+-- directory can outnumber the watch by two orders of magnitude. Only a record
+-- whose pane is in this render's live listing may seed a lane.
+test("a parked dispatch record with no watch row never counts", function()
+    local dispatched = {
+        fresh = { slug = "fresh", pane = "terminal_281" },
+    }
+    for i = 1, 131 do
+        dispatched["parked-" .. i] = {
+            slug = "parked-" .. i,
+            pane = "terminal_" .. tostring(1000 + i),
+        }
+    end
+    -- 132 dispatch records and one watch row: still one lane.
+    local live = house.live({
+        human = { status = "Idle", active_at = 100, pane = "5", slug = "human" },
+    }, dispatched, "D8", { ["281"] = true })
+    eq(#live, 1, "only the record whose pane is live")
+    eq(live[1].slug, "fresh")
+    eq(#house.finished(live, {}), 0, "a parked lane is neither live nor finished")
+    eq(#house.live({}, dispatched, "D8", nil), 0, "an unread listing seeds no record")
+
+    local digest = house.digest({ workers = live, reported = {}, cap = 5, registry_output = "" })
+    contains(digest, "1/5 lanes: fresh")
+    contains(digest, "free 4 of 5 lanes: dispatch ready work in parallel")
+    eq(digest:find("parked-", 1, true), nil, "no phantom name")
+end)
+
 -- A full board with nothing to act on cannot change what the orchestrator does,
 -- so the digest is suppressed instead of paying the human a status ping.
 test("a full board with nothing finished stays silent", function()
