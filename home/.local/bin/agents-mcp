@@ -3,7 +3,7 @@
 
 Zero dependencies. Speaks MCP over stdio (newline-delimited JSON-RPC) and
 drives `zellij --session <name> action ...` over the server's Unix socket.
-Bound to the host session unless AGENTS_SESSION or --session says otherwise;
+Bound to the main session unless AGENTS_SESSION or --session says otherwise;
 every call targets it explicitly. A missing socket is an error, never a silent CLI call.
 
 Read tools are always available. Write tools (spawn, focus, close, rename,

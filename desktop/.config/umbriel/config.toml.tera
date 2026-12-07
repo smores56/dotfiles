@@ -52,16 +52,15 @@ center_underfull_strip = false
 
 # Waterfox names the Bitwarden extension popup as a dialog of the page it was
 # opened from, so Umbriel attaches it to that window and ignores placement.
-# Detach it and float it where Bitwarden's own window options ask: 480x630,
-# 15 px in from the parent's right edge, 90 px below its top. Wayland clients
-# cannot place themselves, so the numbers live here.
+# Detach it and float it at Bitwarden's own 480x630, centered on the output.
+# Wayland clients cannot place themselves, so the numbers live here.
 [[window_rule]]
 match.app_id = "^waterfox$"
 match.title = "^Extension: [(]Bitwarden Password Manager[)]"
 attach_to_parent = false
 default_floating = true
 default_floating_size_px = { width = 480, height = 630 }
-default_position = { x = 15, y = 90, anchor = "top_right" }
+default_position = { x = 0, y = 0, anchor = "center" }
 
 [appearance]
 prefer_no_csd = true
@@ -140,7 +139,7 @@ lid_open = "umbriel msg output-enable eDP-1"
 "Mod+Alt+S" = "spawn pkill orca || exec orca"
 
 # Applications. Same letters as macOS; Act is Mod.
-"Mod+T" = { action = "spawn zellij-terminal {{ vars.hostname }}", repeat = false }
+"Mod+T" = { action = "spawn zellij-terminal main", repeat = false }
 # Return to the orchestrator: the same helper the macOS and zellij chords run
 # creates or raises the session, opens the agents tab and stacks its sessions.
 "Mod+A" = { action = "spawn agents-focus-orchestrator", repeat = false }

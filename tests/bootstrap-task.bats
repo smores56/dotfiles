@@ -482,7 +482,7 @@ setup_file() {
         assert_success
         run test -f "$h/.local/share/applications/dev.zellij.Zellij.desktop"
         assert_success
-        # Rendered, not a raw template: the hostname reached both launchers.
+        # Rendered, not a raw template: both launchers name the session.
         run grep -q '^Exec=zellij-terminal ' \
             "$h/.local/share/applications/dev.zellij.Zellij.desktop"
         assert_success
@@ -868,7 +868,7 @@ EOF
     mkdir -p "$h"
     run run_mise "$h" desktop,work dot apply
     assert_failure
-    assert_output --partial 'home, sdlc, desktop, work'
+    assert_output --partial 'need [home, desktop, work]'
     run test -e "$h/.config/helix/config.toml"
     assert_failure
 }
@@ -882,7 +882,7 @@ EOF
     cd "$dotfiles_root/scripts"
     run run_mise "$h" identity bootstrap --only dotfiles
     assert_failure
-    assert_output --partial 'need [home, sdlc, identity]'
+    assert_output --partial 'need [home, identity]'
 }
 
 # --- the bootstrap task ------------------------------------------------------
@@ -1451,7 +1451,7 @@ push_dotfiles_files() {
 # would kill live sessions and secrets need a key.
 @test "the fetch script does not flag a pull that apply delivers whole" {
     apply_fixture bootstrap-quiet
-    push_dotfiles_files home/.config/foo README.md tests/x.bats global/conf.d/dotfiles.toml mise.toml sdlc/sdlc desktop/.config/y
+    push_dotfiles_files home/.config/foo README.md tests/x.bats global/conf.d/dotfiles.toml mise.toml home/.local/bin/sdlc desktop/.config/y
     run fetch_all
     assert_success
     run test -e "$(bootstrap_marker)"

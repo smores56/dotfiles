@@ -62,7 +62,7 @@ zellij-remote	identity/.local/bin/zellij-remote
 zellij-terminal	home/.local/bin/zellij-terminal desktop/.local/share/applications/dev.zellij.Zellij.desktop.tera tests/zellij-terminal.bats
 wallpapers	desktop/.local/bin/wallpapers tests/wallpapers.bats
 desktop-theme	desktop/.config/gtk-4.0/* desktop/.config/gtk-3.0/* desktop/.config/kdeglobals* desktop/.config/thunderbird/* desktop/.config/glance/* desktop/.config/containers/systemd/* desktop/.local/share/color-schemes/* desktop/.local/share/kio/servicemenus/* scripts/install-desktop-theme.sh
-sdlc	sdlc/*
+sdlc	home/.local/bin/sdlc
 link-sdlc-skills	scripts/link-sdlc-skills.sh tests/link-sdlc-skills.bats
 bootstrap-task	mise.toml mise.lock mise.*.toml mise.*.lock global/* desktop/* identity/* work/* scripts/bootstrap-task.sh scripts/install-*.sh home/.local/bin/* home/.config/systemd/user/* home/Library/LaunchAgents/*
 agents-mcp	home/.local/bin/agents-mcp desktop/.config/systemd/user/agents-mcp.service tests/agents-mcp/* tests/agents-mcp/fake_zellij/* tests/agents-mcp.bats
@@ -94,3 +94,4 @@ maki-tinyfish	home/.config/maki/lua/tinyfish.lua home/.config/maki/init.lua test
 zellij-default-cwd	home/.config/zellij/* tests/zellij-default-cwd.bats
 grid-lane	work/.local/bin/grid-lane work/.local/bin/grid_lane_state.py work/.config/claude-grid/* tests/grid-lane.bats
 grid-lanes	work/.local/bin/grid-lanes work/.local/bin/grid-lane work/.local/bin/grid_lane_state.py work/.config/claude-grid/* tests/grid-lanes.bats
+aerospace-layout	work/.local/bin/aerospace-layout tests/aerospace-layout.bats

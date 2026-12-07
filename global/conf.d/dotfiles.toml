@@ -5,7 +5,7 @@
 # does not match them); with none selected mise would apply every group. No
 # source here is a path: relative ones start at the group's root.
 
-# Every machine, with sdlc.
+# Every machine.
 [dotfile_groups.home]
 root = "home"
 exclude = ["__pycache__", ".config/sops/**"]
@@ -27,17 +27,6 @@ exclude = ["__pycache__", ".config/sops/**"]
 "~/.config/systemd/user/git-fetch.service" = { variants = [{ os = "linux" }] }
 "~/.config/systemd/user/git-fetch.timer" = { variants = [{ os = "linux" }] }
 "~/Library/LaunchAgents/dev.sammohr.git-fetch.plist" = { variants = [{ os = "macos" }] }
-
-# The SDLC launcher and the agent skills. The CLI and skills live in
-# smores56/ai-sdlc; this group links the launcher and the bootstrap hook links the
-# skills to the checkout. A group of its own because a source outside home/
-# would link through a `..`.
-[dotfile_groups.sdlc]
-root = "sdlc"
-exclude = ["/*"]
-
-[dotfile_groups.sdlc.entries]
-"~/.local/bin/sdlc" = { source = "sdlc" }
 
 # Personal machines. Its git identity and the smortress SSH routes.
 [dotfile_groups.identity]
@@ -79,7 +68,6 @@ exclude = ["/*"]
 # The smortress sudo tap's agent socket is a Linux desktop concern.
 "~/.config/shell/env.d/10-ssh-agent.sh" = { variants = [{ os = "linux" }] }
 "~/.config/mimeapps.list" = { mode = "copy", variants = [{ os = "linux" }] }
-# Both launchers name the machine's session, so they render the hostname.
 "~/.config/umbriel/config.toml" = { mode = "template", variants = [{ os = "linux" }] }
 "~/.local/share/applications/dev.zellij.Zellij.desktop" = { mode = "template", variants = [{ os = "linux" }] }
 # The mailto handler; a copy, unlike the zellij entry, because matcha's own

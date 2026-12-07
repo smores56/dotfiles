@@ -48,16 +48,16 @@ load ../helpers
 
 @test "every terminal launcher opens the machine's session natively" {
     entry=$dotfiles_root/desktop/.local/share/applications/dev.zellij.Zellij.desktop.tera
-    for line in 'Exec=zellij-terminal {{ vars.hostname }}' 'TryExec=zellij' \
+    for line in 'Exec=zellij-terminal main' 'TryExec=zellij' \
         'StartupWMClass=dev.zellij.Zellij' \
         'MimeType=application/x-terminal-emulator;x-scheme-handler/terminal;'; do
         run grep -qxF "$line" "$entry" || break
     done
     assert_success
-    run grep -qF '"Mod+T" = { action = "spawn zellij-terminal {{ vars.hostname }}", repeat = false }' \
+    run grep -qF '"Mod+T" = { action = "spawn zellij-terminal main", repeat = false }' \
         "$dotfiles_root/desktop/.config/umbriel/config.toml.tera"
     assert_success
-    launcher="cmd-ctrl-t = 'exec-and-forget \"\$HOME/.local/bin/zellij-terminal\" {{ vars.hostname }}'"
+    launcher="cmd-ctrl-t = 'exec-and-forget \"\$HOME/.local/bin/zellij-terminal\" main'"
     run grep -qF "$launcher" "$dotfiles_root/work/.config/aerospace/aerospace.toml.tera"
     assert_success
     # The desktop app owns one window per session and the panels; the launcher
@@ -128,5 +128,32 @@ load ../helpers
         'MimeType=x-scheme-handler/mailto;'; do
         run grep -qxF "$line" "$entry" || break
     done
+    assert_success
+}
+
+@test "the Bitwarden popup opens centered and floating" {
+    command -v python3 >/dev/null || skip "python3 missing"
+    run python3 - "$dotfiles_root/desktop/.config/umbriel/config.toml.tera" \
+        "$dotfiles_root/work/.config/aerospace/aerospace.toml.tera" <<'PY'
+import re, sys, tomllib
+
+umbriel = tomllib.load(open(sys.argv[1], "rb"))
+rule = next(r for r in umbriel["window_rule"] if "Bitwarden" in r["match"].get("title", ""))
+assert rule["default_floating"] is True
+assert rule["default_position"] == {"x": 0, "y": 0, "anchor": "center"}, rule
+
+# AeroSpace runs only the first matching callback, so the float rule has to
+# precede the one that sends every Chrome window to primary.
+rules = tomllib.load(open(sys.argv[2], "rb"))["on-window-detected"]
+chrome = [r for r in rules if r["if"].get("app-id") == "com.google.Chrome"]
+popup = chrome[0]
+assert popup["run"] == "layout floating", popup
+title = re.compile(popup["if"]["window-title-regex-substring"])
+assert title.search("Bitwarden - Sam")
+assert title.search("Bitwarden")
+assert not title.search("Bitwarden Web vault - Google Chrome - Sam")
+assert not title.search("Sign in to GitHub · GitHub - Google Chrome - Sam")
+assert chrome[1]["run"] == "move-node-to-workspace primary"
+PY
     assert_success
 }

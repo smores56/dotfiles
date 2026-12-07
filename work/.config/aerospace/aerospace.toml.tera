@@ -11,6 +11,13 @@ persistent-workspaces = ["primary", "secondary"]
 primary = ["^dell u3425we", "^27e6qca", "^built-in"]
 secondary = ["^built-in", "^27e6qca"]
 
+# Chrome titles the Bitwarden pop-out "Bitwarden - <profile>"; page windows end
+# in "- Google Chrome - <profile>". Only the first matching callback runs.
+[[on-window-detected]]
+if.app-id = "com.google.Chrome"
+if.window-title-regex-substring = "^Bitwarden( - [^-]+)?$"
+run = "layout floating"
+
 [[on-window-detected]]
 if.app-id = "com.google.Chrome"
 run = "move-node-to-workspace primary"
@@ -38,7 +45,7 @@ outer.bottom = [{ monitor.built-in = 6 }, 12]
 
 [mode.main.binding]
 # Apps: Act is cmd-ctrl because ctrl-letter belongs to readline and the apps.
-cmd-ctrl-t = 'exec-and-forget "$HOME/.local/bin/zellij-terminal" {{ vars.hostname }}'
+cmd-ctrl-t = 'exec-and-forget "$HOME/.local/bin/zellij-terminal" main'
 cmd-ctrl-i = 'exec-and-forget "$HOME/.local/bin/zellij-inbox"'
 # Same helper as Umbriel's Mod+A and the in-session Ctrl Alt a.
 cmd-ctrl-a = 'exec-and-forget "$HOME/.local/bin/agents-focus-orchestrator"'
@@ -49,8 +56,8 @@ cmd-ctrl-comma = "exec-and-forget /usr/bin/open -b com.apple.systempreferences"
 
 # Session. Cmd+Q is the close chord; Cmd+W still closes natively.
 cmd-q = "close --quit-if-last-window"
-# Lock the screen; fall back to display sleep if System Events is slow.
-cmd-ctrl-l = """exec-and-forget /usr/bin/osascript -e 'with timeout of 5 seconds' -e 'tell application "System Events" to key code 12 using {control down, command down}' -e 'end timeout' || /usr/bin/pmset displaysleepnow"""
+# Lock is macOS's own Cmd+Ctrl+Q, so L restores the standing window layout.
+cmd-ctrl-l = 'exec-and-forget "$HOME/.local/bin/aerospace-layout"'
 
 # Layout: same letters as Umbriel (D tiled, W stacked, V floating, F maximize).
 cmd-ctrl-d = "layout tiles horizontal vertical"

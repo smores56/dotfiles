@@ -8,36 +8,20 @@ MCP server that already inserts this directory on `sys.path`.
 import json
 import os
 import secrets
-import socket
 import subprocess
-import sys
 import time
 from pathlib import Path
 
 ZELLIJ_BIN = os.environ.get("ZELLIJ_BIN") or "zellij"
 
 
-def host_session():
-    """The machine's one Zellij session, named by its hostname.
-
-    macOS exposes the stable `LocalHostName` through `scutil`; the kernel name
-    tracks DHCP and would bind a wrapper to a different session.
-    """
-    if sys.platform == "darwin":
-        for argv in (["scutil", "--get", "LocalHostName"], ["/usr/sbin/scutil", "--get", "LocalHostName"]):
-            try:
-                result = subprocess.run(argv, capture_output=True, text=True)
-            except OSError:
-                continue
-            name = result.stdout.strip()
-            if result.returncode == 0 and name:
-                return name
-    return socket.gethostname().split(".")[0]
+# Every machine runs one session under the same name.
+HOST_SESSION = "main"
 
 
 def session(override=None):
-    """The session an action targets: the flag, then AGENTS_SESSION, then the host."""
-    return override or os.environ.get("AGENTS_SESSION") or host_session()
+    """The session an action targets: the flag, then AGENTS_SESSION, then main."""
+    return override or os.environ.get("AGENTS_SESSION") or HOST_SESSION
 
 
 def state_root():

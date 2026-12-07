@@ -14,7 +14,7 @@ Reads one JSON object:
 
 and prints `{"ok":true,"result":{...}}` or `{"ok":false,"error":"..."}`,
 exiting 0 or 2. `session` defaults to AGENTS_SESSION, ZELLIJ_SESSION_NAME, then
-the host name; `root` (doc ops only) defaults to AGENTS_DOC_ROOT, then /srv/git.
+main; `root` (doc ops only) defaults to AGENTS_DOC_ROOT, then /srv/git.
 
 Ops and their arguments:
 

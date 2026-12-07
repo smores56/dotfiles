@@ -73,7 +73,7 @@ one.
 | email | `Mod+E` | `cmd-ctrl-e` |
 | launcher | `Mod+Space` | `Cmd+Space` (native) |
 | settings | `Mod+Comma` | `cmd-ctrl-comma` |
-| lock | `Mod+L` | `cmd-ctrl-l` |
+| lock | `Mod+L` | `Cmd+Ctrl+Q` (native) |
 | session menu | `Mod+Escape` | — |
 
 `Mod+B` opens Waterfox from Flatpak; the image's fallback session opens the
@@ -81,7 +81,7 @@ browser it installs.
 
 ## Terminal window
 
-`Mod+T` and the app-menu Zellij entry run `zellij-terminal <hostname>`: it
+`Mod+T` and the app-menu Zellij entry run `zellij-terminal main`: it
 attaches the machine's one session, whose window the desktop app reuses, or
 creates it when it is absent. `Mod+I` runs `zellij-inbox`: it toggles the inbox
 panel over that session and maximizes it when the toggle opened it.
@@ -95,6 +95,12 @@ A remote `zellij-remote` window is a separate session and is left alone. The
 app-menu entry keeps the `-e` command contract, and
 `terminal_requests "existing_session"` lands such a command as a tab in the
 focused session.
+
+## macOS-only
+
+`cmd-ctrl-l` runs `aerospace-layout`, which rebuilds the standing layout from
+each app's first window: Zellij left of Chrome on `primary`, and Mail over
+Calendar left of Slack on `secondary`. Other windows stay, to the right.
 
 ## Linux-only
 

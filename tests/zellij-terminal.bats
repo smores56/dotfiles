@@ -55,3 +55,21 @@ EOF
     run cat "$CALLS"
     assert_line --index 1 'terminal box -e echo hi'
 }
+
+@test "a session starts in the home directory whatever the caller's cwd" {
+    # The CLI hands its own cwd to a new session, which bypasses default_cwd;
+    # a GUI launcher such as AeroSpace runs the helper from /.
+    export FAKE_SESSIONS=''
+    export HOME=$BATS_TEST_TMPDIR/home
+    mkdir -p "$HOME"
+    cat >"$fake/zellij" <<'SH'
+#!/bin/sh
+case " $* " in *" terminal "*) pwd >>"$CALLS" ;; esac
+exit 0
+SH
+    cd /
+    run "$helper" box
+    assert_success
+    run cat "$CALLS"
+    assert_output "$HOME"
+}

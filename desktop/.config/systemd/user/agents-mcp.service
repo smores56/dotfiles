@@ -10,7 +10,7 @@ After=default.target
 [Service]
 Type=simple
 Environment=PATH=%h/.local/bin:%h/.local/share/mise/shims:/usr/local/bin:/usr/bin:/bin
-ExecStart=/bin/sh -c 'exec %h/.local/bin/agents-mcp --http --port 8765 --session "$(hostname -s)" --root /srv/git'
+ExecStart=/bin/sh -c 'exec %h/.local/bin/agents-mcp --http --port 8765 --root /srv/git'
 UMask=0077
 NoNewPrivileges=yes
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6

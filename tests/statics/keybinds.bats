@@ -78,13 +78,24 @@ setup() {
 }
 
 @test "both platforms bind the same action letters" {
-    for pair in T:t I:i A:a B:b O:o E:e D:d W:w V:v F:f L:l Comma:comma; do
+    for pair in T:t I:i A:a B:b O:o E:e D:d W:w V:v F:f Comma:comma; do
         nkey=${pair%%:*}
         akey=${pair##*:}
         run -1 grep -qF "\"Mod+$nkey\"" "$umbriel" || break
         run -1 grep -qE "^[[:space:]]*cmd-ctrl-$akey[[:space:]]*=" "$aero" || break
     done
     assert_success
+}
+
+# macOS locks on its native Cmd+Ctrl+Q, which AeroSpace must leave alone, so
+# Cmd+Ctrl+L is free for the layout that Umbriel has no counterpart for.
+@test "lock is Mod+L on Linux and native on macOS, where L is the layout" {
+    run grep -qF '"Mod+L" = "spawn noctalia msg session lock"' "$umbriel"
+    assert_success
+    run grep -qxF "cmd-ctrl-l = 'exec-and-forget \"\$HOME/.local/bin/aerospace-layout\"'" "$aero"
+    assert_success
+    run grep -qE '^[[:space:]]*cmd-ctrl-q[[:space:]]*=' "$aero"
+    assert_failure
 }
 
 @test "the Linux utility layer is complete" {

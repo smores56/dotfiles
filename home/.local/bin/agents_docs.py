@@ -60,12 +60,12 @@ class DocError(Exception):
 
 
 def resolve_session(value=None):
-    """The session a request targets: the request, AGENTS_SESSION, zellij, host."""
+    """The session a request targets: the request, AGENTS_SESSION, zellij, main."""
     return (
         value
         or os.environ.get("AGENTS_SESSION")
         or os.environ.get("ZELLIJ_SESSION_NAME")
-        or agents_zellij.host_session()
+        or agents_zellij.HOST_SESSION
     )
 
 

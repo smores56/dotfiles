@@ -38,7 +38,7 @@ line=zellij
 for arg in "$@"; do line="$line $arg"; done
 printf '%s\n' "$line" >> "$LOG"
 case " $* " in
-    *" list-sessions "*) printf '%s\n' "${FAKE_SESSIONS:-$(hostname -s)}" ;;
+    *" list-sessions "*) printf '%s\n' "${FAKE_SESSIONS:-main}" ;;
     *" list-tabs "*) cat "$TABS" ;;
     *" list-panes "*) cat "$PANES" ;;
     *" go-to-tab-by-id "*)
@@ -198,7 +198,7 @@ PY
         --goal "check why the build is slow" --accept "a short answer"
     assert_success
     id=$(printf '%s\n' "$output" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
-    assert_log "zellij --session $(hostname -s) action new-pane --stacked --near-current-pane --name check-why-the-build --cwd $repo -- agents-worker $id"
+    assert_log "zellij --session main action new-pane --stacked --near-current-pane --name check-why-the-build --cwd $repo -- agents-worker $id"
     assert_log "action focus-pane-id terminal_5"
     refute_log "action focus-pane-id terminal_6"
     assert_log "action rename-pane -p terminal_9"
@@ -217,7 +217,7 @@ PY
     printf '[{"tab_id": 1, "name": "agents", "active": false}, {"tab_id": 2, "name": "mail", "active": true}]\n' > "$TABS"
     mkdir -p "$XDG_STATE_HOME/maki" "$XDG_STATE_HOME/agents/sessions"
     printf 'orch\n' > "$XDG_STATE_HOME/maki/orchestrator.id"
-    printf '{"pane": "terminal_5", "zellij_session": "%s"}\n' "$(hostname -s)" \
+    printf '{"pane": "terminal_5", "zellij_session": "%s"}\n' "main" \
         > "$XDG_STATE_HOME/agents/sessions/orch.json"
     run env PATH="$fake:$PATH" "$dispatch" --repo "$repo" \
         --goal "check why the build is slow" --accept "a short answer"
@@ -296,7 +296,7 @@ PY
     assert_log "git -C $repo worktree add $repo/.worktrees/fix-the-flaky-test -b smores/fix-the-flaky-test HEAD"
     assert_log "agents-run start --run fix-the-flaky-test --task "
     assert_log "--repo $repo --worktree $repo/.worktrees/fix-the-flaky-test --gate mise run check --goal fix the flaky test --interactive"
-    assert_log "zellij --session $(hostname -s) action new-pane --stacked --near-current-pane --name fix-the-flaky-test --cwd $repo/.worktrees/fix-the-flaky-test --"
+    assert_log "zellij --session main action new-pane --stacked --near-current-pane --name fix-the-flaky-test --cwd $repo/.worktrees/fix-the-flaky-test --"
     assert_log "agents-worker "
     assert_log "fix the flaky test"
     assert_log "action focus-pane-id terminal_5"

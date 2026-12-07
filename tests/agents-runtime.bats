@@ -399,15 +399,14 @@ JSON
     assert_failure
 }
 
-@test "the MCP server follows the host session" {
-    run grep -q 'socket.gethostname()' "$dotfiles_root/home/.local/bin/agents_zellij.py"
+@test "the MCP server follows the main session" {
+    run grep -qxF 'HOST_SESSION = "main"' "$dotfiles_root/home/.local/bin/agents_zellij.py"
     assert_success
-    run grep -q 'scutil' "$dotfiles_root/home/.local/bin/agents_zellij.py"
-    assert_success
-    run grep -q -- '--session "$(hostname -s)"' \
+    # The unit takes the module's default instead of naming a session.
+    run grep -q -- '--session' \
         "$dotfiles_root/desktop/.config/systemd/user/agents-mcp.service"
-    assert_success
-    run grep -q 'session=${AGENTS_SESSION:-$(hostname -s)}' \
+    assert_failure
+    run grep -q 'session=${AGENTS_SESSION:-main}' \
         "$dotfiles_root/scripts/install-claude-mcp.sh"
     assert_success
 }

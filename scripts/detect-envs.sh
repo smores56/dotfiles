@@ -12,11 +12,9 @@ set -eu
 
 checking=
 check=
-record=
 case ${1-} in
     '') save= ;;
     --save) save=1 ;;
-    --record-host) save=; record=1 ;;
     --check)
         [ $# -eq 2 ] || { printf 'usage: %s --check <envs>\n' "$0" >&2; exit 2; }
         save=
@@ -24,13 +22,13 @@ case ${1-} in
         check=$2
         ;;
     *)
-        printf 'usage: %s [--save | --record-host | --check <envs>]\n' "$0" >&2
+        printf 'usage: %s [--save | --check <envs>]\n' "$0" >&2
         exit 2
         ;;
 esac
 
 # Each environment with a directory of its own in the checkout is a dotfile group
-# of the same name; home and sdlc are every machine's.
+# of the same name; home is every machine's.
 # The inference needs neither, so a bare run works without a HOME.
 locate() {
     case $0 in */*) here=${0%/*} ;; *) here=. ;; esac
@@ -41,7 +39,7 @@ locate() {
 
 # groups_for <comma-separated envs>: the groups, comma-separated.
 groups_for() {
-    out=home,sdlc
+    out=home
     old_ifs=$IFS
     IFS=,
     # Intentional splitting: the set is a comma-separated list.
@@ -72,99 +70,6 @@ current_groups() {
     ' "$groups_file" | sed 's/^[^[]*\[//; s/\].*$//; s/[" ]//g'
 }
 
-# The value under [vars] in config.local.toml, unquoted; empty when absent.
-current_var() {
-    [ -f "$groups_file" ] || return 0
-    awk -v key="$1" '
-        /^[[:space:]]*\[/ { inv = ($0 ~ /^[[:space:]]*\[[[:space:]]*"?vars"?[[:space:]]*\][[:space:]]*(#.*)?$/); next }
-        !inv { next }
-        $0 ~ "^[[:space:]]*" key "[[:space:]]*=" {
-            sub(/^[^=]*=[[:space:]]*/, "")
-            sub(/[[:space:]]*#.*$/, "")
-            gsub(/^"|"[[:space:]]*$/, "")
-            print; exit
-        }
-    ' "$groups_file"
-}
-
-# A session name is also a TOML string, so refuse anything that would need
-# escaping or that a session would not take.
-valid_machine_name() {
-    case $1 in
-    '' | *[!A-Za-z0-9._-]*) return 1 ;;
-    esac
-}
-
-# The stable per-machine name: macOS's kernel hostname follows DHCP/rDNS, so
-# the Bonjour LocalHostName is the one that does not change between boots.
-# scutil lives in /usr/sbin, which a minimal PATH can omit.
-machine_name() {
-    case $(uname -s) in
-    Darwin)
-        name=$(scutil --get LocalHostName 2>/dev/null) ||
-            name=$(/usr/sbin/scutil --get LocalHostName 2>/dev/null) ||
-            name=
-        [ -n "$name" ] || name=$(hostname -s 2>/dev/null) || name=$(uname -n)
-        ;;
-    *) name=$(hostname -s 2>/dev/null) || name=$(uname -n) ;;
-    esac
-    valid_machine_name "$name" || return 1
-    printf '%s\n' "$name"
-}
-
-# A `vars` declared inline (`vars = {...}`) or as a dotted key (`vars.x = ...`)
-# cannot be extended by the table rewrite; refuse instead of writing a second
-# [vars] table, which mise would reject for every command.
-has_inline_vars() {
-    [ -f "$1" ] || return 1
-    awk '
-        /^[[:space:]]*\[/ { table = 1 }
-        !table && /^[[:space:]]*"?vars"?[[:space:]]*=/ { found = 1 }
-        !table && /^[[:space:]]*"?vars"?[[:space:]]*\./ { found = 1 }
-        END { exit !found }
-    ' "$1"
-}
-
-# record_hostname <name>: write vars.hostname into the machine layer unless it
-# is already right. Returns nonzero when the file cannot take the key; the
-# caller decides whether that is fatal or just leaves the session unnamed.
-record_hostname() {
-    [ "$(current_var hostname)" = "$1" ] && return 0
-    if has_inline_vars "$groups_file"; then
-        printf 'detect-envs: %s declares vars inline or as dotted keys; use a [vars] table so the machine name can be recorded\n' \
-            "$groups_file" >&2
-        return 1
-    fi
-    line="hostname = \"$1\""
-    tmp=$(mktemp "$groups_file.XXXXXX") || return 1
-    {
-        if [ -f "$groups_file" ]; then
-            awk -v line="$line" '
-                /^[[:space:]]*\[/ {
-                    inv = ($0 ~ /^[[:space:]]*\[[[:space:]]*"?vars"?[[:space:]]*\][[:space:]]*(#.*)?$/)
-                    print
-                    if (inv && !done) { print line; done = 1 }
-                    next
-                }
-                inv && /^[[:space:]]*hostname[[:space:]]*=/ { next }
-                { print }
-                END {
-                    if (!done) {
-                        if (NR > 0) print ""
-                        print "[vars]"
-                        print line
-                    }
-                }
-            ' "$groups_file"
-        else
-            printf '[vars]\n%s\n' "$line"
-        fi
-    } >"$tmp" || { rm -f "$tmp"; tmp=; return 1; }
-    mv -f "$tmp" "$groups_file" || { rm -f "$tmp"; tmp=; return 1; }
-    tmp=
-    hostname_written=1
-}
-
 if [ -n "$checking" ]; then
     locate
     want=$(groups_for "$check")
@@ -179,24 +84,6 @@ if [ -n "$checking" ]; then
             "$(printf '%s' "$want" | sed 's/,/, /g')" "$root/scripts/detect-envs.sh" >&2
     fi
     exit 1
-fi
-
-# The pre-dotfiles hook runs this around mise dot apply, so an existing machine
-# records the hostname without a manual --save. mise re-reads the config after
-# the hook, so the same apply renders the name. A machine whose config cannot
-# take the key, or whose name is unusable, is left unnamed rather than failed.
-if [ -n "$record" ]; then
-    locate
-    mkdir -p "$config" || exit 1
-    name=$(machine_name) || name=
-    if [ -z "$name" ]; then
-        printf 'detect-envs: no usable host name; leaving vars.hostname alone\n' >&2
-        exit 0
-    fi
-    tmp=
-    trap 'rm -f "$tmp"' 0 1 2 15
-    record_hostname "$name" || printf 'detect-envs: leaving vars.hostname alone\n' >&2
-    exit 0
 fi
 
 # A configured display manager, a live display, or Flatpak marks a desktop.
@@ -269,15 +156,6 @@ mkdir -p "$config" || exit 1
 tmp=
 trap 'rm -f "$tmp"' 0 1 2 15
 changed=
-hostname_written=
-
-# Validate the name before any write, so a bad one cannot leave a half-saved
-# machine behind.
-name=$(machine_name) || name=
-if [ -z "$name" ]; then
-    printf 'detect-envs: cannot determine a usable host name\n' >&2
-    exit 1
-fi
 
 if [ -z "$saved" ]; then
     list=$(quoted "$envs")
@@ -327,11 +205,6 @@ if [ "$(current_groups)" != "$(groups_for "$saved")" ]; then
     changed=1
 fi
 
-# The zellij template names the machine's one constant session after this var,
-# so a bare `zellij` lands in the session the launcher creates. It lives in the
-# machine layer because a template cannot compute it: exec() is banned there.
-record_hostname "$name" || exit 1
-[ -z "$hostname_written" ] || changed=1
 trap - 0 1 2 15
 [ -z "$changed" ] || exit 3
 exit 0

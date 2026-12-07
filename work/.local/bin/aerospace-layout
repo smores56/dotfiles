@@ -1,0 +1,53 @@
+#!/bin/sh
+# Rebuild the standing layout: Zellij | Chrome on primary, Mail over Calendar |
+# Slack on secondary. Only each app's first tiled window is placed; the rest
+# stay, and floating ones such as the Bitwarden pop-out are skipped because
+# move rejects them.
+set -eu
+
+aerospace=${AEROSPACE_BIN:-aerospace}
+
+first_window() {
+    "$aerospace" list-windows --monitor all --app-bundle-id "$1" --format '%{window-id} %{window-layout}' |
+        awk '$2 != "floating" { print $1; exit }'
+}
+
+# arrange <workspace> <bundle>...: the windows land left to right in that order.
+arrange() {
+    workspace=$1
+    shift
+    ids=
+    for bundle; do
+        id=$(first_window "$bundle")
+        if [ -z "$id" ]; then
+            printf 'aerospace-layout: no %s window\n' "$bundle" >&2
+            continue
+        fi
+        "$aerospace" move-node-to-workspace --window-id "$id" "$workspace"
+        ids="$id $ids"
+    done
+    "$aerospace" flatten-workspace-tree --workspace "$workspace"
+    "$aerospace" layout --workspace "$workspace" --root h_tiles
+    # Last to first, each walked to the left edge, so they end in order and
+    # any stray windows sit to their right.
+    count=$("$aerospace" list-windows --workspace "$workspace" --count)
+    for id in $ids; do
+        i=0
+        while [ "$i" -lt "$count" ]; do
+            "$aerospace" move --window-id "$id" --boundaries workspace --boundaries-action stop left
+            i=$((i + 1))
+        done
+    done
+}
+
+arrange primary dev.zellij.Zellij com.google.Chrome
+"$aerospace" balance-sizes --workspace primary
+
+arrange secondary com.apple.mail com.apple.iCal com.tinyspeck.slackmacgap
+calendar=$(first_window com.apple.iCal)
+# Joining Calendar with its left neighbour stacks it under Mail; without Mail
+# there is nothing to stack under.
+if [ -n "$calendar" ] && [ -n "$(first_window com.apple.mail)" ]; then
+    "$aerospace" join-with --window-id "$calendar" left
+fi
+"$aerospace" balance-sizes --workspace secondary

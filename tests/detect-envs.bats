@@ -16,19 +16,7 @@ case ${1-} in
     *) exit 1 ;;
 esac
 EOF
-    # The machine name the zellij session is named after. macOS's kernel
-    # hostname follows DHCP/rDNS, so the script reads LocalHostName there.
-    cat >"$bin/hostname" <<'EOF'
-#!/bin/sh
-[ "${1-}" = "-s" ] || exit 2
-printf '%s\n' "${FAKE_HOSTNAME:-linuxhost}"
-EOF
-    cat >"$bin/scutil" <<'EOF'
-#!/bin/sh
-[ "${1-}" = "--get" ] && [ "${2-}" = "LocalHostName" ] || exit 2
-printf 'machost\n'
-EOF
-    chmod +x "$bin/uname" "$bin/systemctl" "$bin/hostname" "$bin/scutil"
+    chmod +x "$bin/uname" "$bin/systemctl"
 }
 
 # PATH holds only the fakes, so a host with flatpak installed cannot decide the
@@ -122,7 +110,7 @@ save_envs() {
     local home=$BATS_TEST_TMPDIR/save-home
     mkdir -p "$home/.config/mise"
     printf 'env = ["desktop", "work"]\n' >"$home/.config/mise/miserc.local.toml"
-    printf '[bootstrap]\ndotfile_groups = ["home", "sdlc", "desktop", "work"]\n\n[vars]\nhostname = "linuxhost"\n' >"$home/.config/mise/config.local.toml"
+    printf '[bootstrap]\ndotfile_groups = ["home", "desktop", "work"]\n\n[vars]\nrepos_root = "/srv/git"\n' >"$home/.config/mise/config.local.toml"
     run save_envs "$home" Linux '' FAKE_DM=1
     assert_success
     assert_output ''
@@ -176,10 +164,7 @@ FOO = "1"'
     assert_equal "$status" 3
     run cat "$home/.config/mise/config.local.toml"
     assert_output '[bootstrap]
-dotfile_groups = ["home", "sdlc", "desktop", "identity"]
-
-[vars]
-hostname = "linuxhost"'
+dotfile_groups = ["home", "desktop", "identity"]'
 }
 
 @test "--save leaves out an environment that has no group" {
@@ -189,16 +174,13 @@ hostname = "linuxhost"'
     assert_equal "$status" 3
     run cat "$home/.config/mise/config.local.toml"
     assert_output '[bootstrap]
-dotfile_groups = ["home", "sdlc", "desktop", "work"]
-
-[vars]
-hostname = "linuxhost"'
+dotfile_groups = ["home", "desktop", "work"]'
 }
 
 @test "--save keeps the other keys of config.local.toml and replaces a stale list" {
     local home=$BATS_TEST_TMPDIR/save-home
     mkdir -p "$home/.config/mise"
-    printf '[settings]\nfoo = 1\n\n[bootstrap]\ndotfile_groups = ["home", "sdlc", "work"]\nother = 2\n' \
+    printf '[settings]\nfoo = 1\n\n[bootstrap]\ndotfile_groups = ["home", "work"]\nother = 2\n' \
         >"$home/.config/mise/config.local.toml"
     run save_envs "$home" Linux identity
     assert_equal "$status" 3
@@ -207,117 +189,8 @@ hostname = "linuxhost"'
 foo = 1
 
 [bootstrap]
-dotfile_groups = ["home", "sdlc", "identity"]
-other = 2
-
-[vars]
-hostname = "linuxhost"'
-}
-
-# The machine layer carries the zellij session name, so a stale value from an
-# older machine name is replaced without touching the rest of [vars].
-@test "--save replaces a stale machine name and keeps the rest of [vars]" {
-    local home=$BATS_TEST_TMPDIR/save-home
-    mkdir -p "$home/.config/mise"
-    printf 'env = ["desktop", "identity"]\n' >"$home/.config/mise/miserc.local.toml"
-    printf '[bootstrap]\ndotfile_groups = ["home", "sdlc", "desktop", "identity"]\n\n[vars]\nhostname = "stale"\nfoo = "bar"\n' \
-        >"$home/.config/mise/config.local.toml"
-    run save_envs "$home" Linux '' FAKE_DM=1
-    assert_equal "$status" 3
-    run cat "$home/.config/mise/config.local.toml"
-    assert_output '[bootstrap]
-dotfile_groups = ["home", "sdlc", "desktop", "identity"]
-
-[vars]
-hostname = "linuxhost"
-foo = "bar"'
-}
-
-@test "--save records macOS's LocalHostName, not the DHCP hostname" {
-    local home=$BATS_TEST_TMPDIR/save-home
-    mkdir -p "$home/.config/mise"
-    printf 'env = ["desktop", "work"]\n' >"$home/.config/mise/miserc.local.toml"
-    printf '[bootstrap]\ndotfile_groups = ["home", "sdlc", "desktop", "work"]\n' \
-        >"$home/.config/mise/config.local.toml"
-    run save_envs "$home" Darwin ''
-    assert_equal "$status" 3
-    run grep -qx 'hostname = "machost"' "$home/.config/mise/config.local.toml"
-    assert_success
-}
-
-# record_host <home> [os]: what the pre-dotfiles hook runs on every apply.
-record_host() {
-    local home=$1 os=${2:-Linux} sh_bin
-    sh_bin=$(command -v sh)
-    env -i HOME="$home" PATH="$bin:/usr/bin:/bin" FAKE_OS="$os" \
-        "$sh_bin" "$dotfiles_root/scripts/detect-envs.sh" --record-host
-}
-
-@test "--record-host writes the machine name without a rerun signal" {
-    local home=$BATS_TEST_TMPDIR/save-home
-    mkdir -p "$home"
-    run record_host "$home"
-    assert_success
-    run grep -qx 'hostname = "linuxhost"' "$home/.config/mise/config.local.toml"
-    assert_success
-}
-
-@test "--record-host is a no-op once the name is right" {
-    local home=$BATS_TEST_TMPDIR/save-home
-    mkdir -p "$home/.config/mise"
-    printf '[vars]\nhostname = "linuxhost"\n' >"$home/.config/mise/config.local.toml"
-    cp "$home/.config/mise/config.local.toml" "$BATS_TEST_TMPDIR/first"
-    run record_host "$home"
-    assert_success
-    run cmp "$home/.config/mise/config.local.toml" "$BATS_TEST_TMPDIR/first"
-    assert_success
-}
-
-# The fake host name is the seam for the validation: a name with a space would
-# need escaping as a TOML string and is not a host name anyway.
-@test "--save refuses an unusable host name" {
-    local home=$BATS_TEST_TMPDIR/save-home
-    mkdir -p "$home"
-    run save_envs "$home" Linux '' FAKE_HOSTNAME='bad name'
-    assert_failure
-    assert_output --partial 'usable host name'
-}
-
-# `vars = {...}` cannot be extended by the table rewrite; a second [vars] would
-# make mise reject the global config for every command.
-@test "--save refuses vars declared inline" {
-    local home=$BATS_TEST_TMPDIR/save-home
-    mkdir -p "$home/.config/mise"
-    printf 'env = ["desktop", "identity"]\n' >"$home/.config/mise/miserc.local.toml"
-    printf 'vars = { foo = "bar" }\n\n[bootstrap]\ndotfile_groups = ["home", "sdlc", "desktop", "identity"]\n' \
-        >"$home/.config/mise/config.local.toml"
-    run save_envs "$home" Linux '' FAKE_DM=1
-    assert_failure
-    assert_output --partial 'use a [vars] table'
-}
-
-@test "--save refuses a quoted inline vars" {
-    local home=$BATS_TEST_TMPDIR/save-home
-    mkdir -p "$home/.config/mise"
-    printf 'env = ["desktop", "identity"]\n' >"$home/.config/mise/miserc.local.toml"
-    printf '"vars" = { foo = "bar" }\n\n[bootstrap]\ndotfile_groups = ["home", "sdlc", "desktop", "identity"]\n' \
-        >"$home/.config/mise/config.local.toml"
-    run save_envs "$home" Linux '' FAKE_DM=1
-    assert_failure
-    assert_output --partial 'use a [vars] table'
-}
-
-# The recurring hook must not fail the whole apply over a name it cannot write.
-@test "--record-host leaves an unrecordable file alone" {
-    local home=$BATS_TEST_TMPDIR/save-home
-    mkdir -p "$home/.config/mise"
-    printf 'vars = { foo = "bar" }\n' >"$home/.config/mise/config.local.toml"
-    cp "$home/.config/mise/config.local.toml" "$BATS_TEST_TMPDIR/first"
-    run record_host "$home"
-    assert_success
-    assert_output --partial 'leaving vars.hostname alone'
-    run cmp "$home/.config/mise/config.local.toml" "$BATS_TEST_TMPDIR/first"
-    assert_success
+dotfile_groups = ["home", "identity"]
+other = 2'
 }
 
 @test "--save is idempotent once both files match" {
@@ -342,10 +215,7 @@ record_host() {
     assert_equal "$status" 3
     run cat "$home/.config/mise/config.local.toml"
     assert_output '[bootstrap]
-dotfile_groups = ["home", "sdlc", "desktop", "work"]
-
-[vars]
-hostname = "linuxhost"'
+dotfile_groups = ["home", "desktop", "work"]'
 }
 
 # check_groups <home> <envs>: what the pre-dotfiles hook runs, fail-closed.
@@ -358,7 +228,7 @@ check_groups() {
 @test "--check passes when the list matches the environments" {
     local home=$BATS_TEST_TMPDIR/save-home
     mkdir -p "$home/.config/mise"
-    printf '[bootstrap]\ndotfile_groups = ["home", "sdlc", "desktop", "identity"]\n' >"$home/.config/mise/config.local.toml"
+    printf '[bootstrap]\ndotfile_groups = ["home", "desktop", "identity"]\n' >"$home/.config/mise/config.local.toml"
     run check_groups "$home" desktop,identity
     assert_success
 }
@@ -366,7 +236,7 @@ check_groups() {
 @test "--check ignores the order of the environments and the saved list" {
     local home=$BATS_TEST_TMPDIR/save-home
     mkdir -p "$home/.config/mise"
-    printf '[bootstrap]\ndotfile_groups = ["home", "sdlc", "desktop", "identity"]\n' >"$home/.config/mise/config.local.toml"
+    printf '[bootstrap]\ndotfile_groups = ["home", "desktop", "identity"]\n' >"$home/.config/mise/config.local.toml"
     run check_groups "$home" identity,desktop
     assert_success
 }
@@ -384,11 +254,11 @@ check_groups() {
 @test "--check fails when the list is stale" {
     local home=$BATS_TEST_TMPDIR/save-home
     mkdir -p "$home/.config/mise"
-    printf '[bootstrap]\ndotfile_groups = ["home", "sdlc", "identity"]\n' >"$home/.config/mise/config.local.toml"
+    printf '[bootstrap]\ndotfile_groups = ["home", "identity"]\n' >"$home/.config/mise/config.local.toml"
     run check_groups "$home" desktop,identity
     assert_failure
-    assert_output --partial 'home, sdlc, identity'
-    assert_output --partial 'home, sdlc, desktop, identity'
+    assert_output --partial 'selects [home, identity]'
+    assert_output --partial 'need [home, desktop, identity]'
 }
 
 # A machine with no environments still deploys the groups every machine has, and
@@ -398,7 +268,7 @@ check_groups() {
     mkdir -p "$home/.config/mise"
     run check_groups "$home" ''
     assert_failure
-    printf '[bootstrap]\ndotfile_groups = ["home", "sdlc"]\n' >"$home/.config/mise/config.local.toml"
+    printf '[bootstrap]\ndotfile_groups = ["home"]\n' >"$home/.config/mise/config.local.toml"
     run check_groups "$home" ''
     assert_success
 }
