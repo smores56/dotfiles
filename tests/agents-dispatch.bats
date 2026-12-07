@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 # agents-dispatch opens one stacked pane per worker in the caller's active tab
-# through zellij itself, pins the launcher as its resurrect command, and records
-# the run the inbox collector takes over when the pane exits.
+# through zellij itself and records the run the inbox collector takes over when
+# the pane exits.
 load helpers
 
 assert_log() { run grep -qF -- "$1" "$LOG"; assert_success; }
@@ -125,6 +125,19 @@ PY
     assert_success
 }
 
+@test "a paused factory refuses before creating a worktree or pane" {
+    mkdir -p "$XDG_STATE_HOME/agents"
+    : > "$XDG_STATE_HOME/agents/paused.json"
+    run env PATH="$fake:$PATH" "$dispatch" --repo "$repo" \
+        --goal "fix the flaky test" --accept "the suite passes" --gate "mise run check"
+    assert_failure 2
+    assert_output --partial "$XDG_STATE_HOME/agents/paused.json"
+    assert_output --partial "factory is paused"
+    refute_log 'git -C'
+    refute_log 'agents-run start'
+    refute_log 'action new-pane'
+}
+
 @test "an investigation opens a stacked pane with the brief and no run" {
     run env PATH="$fake:$PATH" "$dispatch" --repo "$repo" \
         --goal "check why the build is slow" --accept "a short answer"
@@ -164,7 +177,6 @@ PY
     assert_success
     assert_log "Progress: send_message session orch123 at each milestone"
     assert_log "env MAKI_ORCHESTRATOR_SESSION=orch123 agents-worker"
-    assert_log "action set-resurrect-command --pane-id terminal_9 --cwd $repo -- env MAKI_ORCHESTRATOR_SESSION=orch123 agents-worker"
 }
 
 @test "the brief stops before unapproved scope" {
@@ -184,7 +196,7 @@ PY
     refute_log "env MAKI_ORCHESTRATOR_SESSION="
 }
 
-@test "a feature gets a worktree, a run, and a pinned resurrect command" {
+@test "a feature gets a worktree and a run" {
     run env PATH="$fake:$PATH" "$dispatch" --repo "$repo" \
         --goal "fix the flaky test" --accept "the suite passes" --gate "mise run check"
     assert_success
@@ -198,7 +210,6 @@ PY
     assert_log "zellij --session $(hostname -s) action new-pane --stacked --near-current-pane --name fix-the-flaky-test --cwd $repo/.worktrees/fix-the-flaky-test --"
     assert_log "agents-worker "
     assert_log "fix the flaky test"
-    assert_log "action set-resurrect-command --pane-id terminal_9 --cwd $repo/.worktrees/fix-the-flaky-test -- agents-worker"
     assert_log "action focus-pane-id terminal_5"
     run python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["run"]=="fix-the-flaky-test" and d["task"]=="fix-the-flaky-test" and d["tab"]==1 and d["pane"]=="terminal_9"' \
         "$XDG_STATE_HOME/agents/workers/$id.json"
@@ -225,7 +236,6 @@ PY
         --goal "fix the flaky test" --accept "the suite passes" --gate "mise run check"
     assert_failure 2
     refute_log 'close-pane'
-    refute_log 'set-resurrect-command'
     assert_log "git -C $repo worktree remove --force $repo/.worktrees/fix-the-flaky-test"
     assert_log "git -C $repo branch -D smores/fix-the-flaky-test"
     run bash -c 'ls "$1"/agents/workers/*.json' _ "$XDG_STATE_HOME"

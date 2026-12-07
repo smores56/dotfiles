@@ -45,6 +45,20 @@ load ../helpers
     assert_output "orchestrator"
 }
 
+# Pause and resume write one shared marker, so a worker holding them could stop
+# the whole factory; only the orchestrator's branch may register the pair.
+@test "factory tools are required only on the orchestrator branch" {
+    local init="$dotfiles_root/home/.config/maki/init.lua"
+    run grep -c 'pcall(require, "factory")' "$init"
+    assert_output "1"
+    run awk '
+        /^if orchestrator_session then$/ { branch = 1 }
+        /^else$/ { branch = 0 }
+        /pcall\(require, "factory"\)/ { print branch ? "orchestrator" : "outside" }
+    ' "$init"
+    assert_output "orchestrator"
+}
+
 @test "the bash deny list covers absolute and home paths" {
     local perms="$dotfiles_root/home/.config/maki/permissions.toml"
     # The /** form is a path scope; bash commands need the string prefixes.

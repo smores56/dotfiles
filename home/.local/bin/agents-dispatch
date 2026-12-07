@@ -4,9 +4,8 @@
 One helper, one path: with a gate the worker gets a worktree and an
 `agents-run` task it must satisfy; without one it is a read-only investigation
 in the repository itself. Either way the pane joins the caller's tab as a
-stacked pane named after the slug, the pane runs `agents-worker <id>`, which is
-also its resurrect command, and a mapping file records the run the inbox
-collector picks up when the pane exits.
+stacked pane named after the slug, the pane runs `agents-worker <id>`, and a
+mapping file records the run the inbox collector picks up when the pane exits.
 """
 
 import argparse
@@ -26,6 +25,7 @@ import agents_zellij
 
 ZELLIJ = agents_zellij.ZELLIJ_BIN
 STATE = agents_zellij.agents_state() / "workers"
+PAUSED = agents_zellij.agents_state() / "paused.json"
 SID_MAP = agents_zellij.agents_state() / "sid-map.json"
 SID_LOCK = agents_zellij.agents_state() / "sid-map.lock"
 # How long a new pane may take to show up in the pane table.
@@ -276,6 +276,8 @@ def main():
     repo = Path(args.repo).resolve()
     if not repo.is_dir():
         return fail("%s is not a directory" % repo)
+    if PAUSED.exists():
+        return fail("the factory is paused: %s exists; resume with factory_resume" % PAUSED)
 
     session = agents_zellij.session(args.session)
     slug = args.slug or slugify(args.goal)
@@ -374,14 +376,6 @@ def main():
         close_pane(session, pane)
         rollback(repo, worktree, branch, mapping)
         return fail("could not record %s in the sid map: %s" % (worker, exc))
-
-    # The launcher, not the exec contract: a finished task's exec refuses to run
-    # again, while the launcher resumes the id that already exists.
-    pinned = call([ZELLIJ, "--session", session, "action", "set-resurrect-command",
-                   "--pane-id", pane, "--cwd", cwd, "--"] + worker_cmd)
-    if pinned.returncode != 0:
-        sys.stderr.write("agents-dispatch: warning: could not pin the resurrect command: %s\n"
-                         % pinned.stderr.strip())
 
     print(json.dumps({"id": worker, "slug": name, "tab": tab, "pane": pane, "worktree": cwd}))
     return 0

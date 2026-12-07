@@ -27,9 +27,9 @@ tab=$dotfiles_root/home/.local/bin/agents-tab
 }
 
 @test "dispatch panes keep their explicit cwd" {
-    # new-pane and set-resurrect-command both name the worktree or repo.
+    # new-pane names the worktree or repo.
     run grep -cF -- '"--cwd", cwd' "$dispatch"
-    assert_output 2
+    assert_output 1
 }
 
 @test "the rpc layer always serializes a cwd" {

@@ -266,6 +266,13 @@ local function read_reported(root, workers)
   return out
 end
 
+-- Existence of the pause marker is the whole authority: a paused factory
+-- delivers no digest, so the board is not read and the registry is not listed.
+function M.paused(root, read)
+  read = read or maki.fs.read
+  return read(root .. "/paused.json") ~= nil
+end
+
 local function snapshot(root, session)
   local dispatched = read_dispatched(root)
   local workers = M.live(read_watch(root, session), dispatched, session)
@@ -356,6 +363,7 @@ function M.setup(opts)
 
   local function poll()
     if polling then return end
+    if M.paused(root) then return end
     polling = true
     local ok, snap = pcall(snapshot, root, session)
     if not ok then

@@ -136,6 +136,16 @@ test("a failed registry call renders unavailable instead of guessing", function(
     contains(ok, "queue: 1 todo+approved")
 end)
 
+test("the pause marker suppresses the digest by existence", function()
+    local files = {}
+    local function read(path) return files[path] end
+    eq(house.paused("/state/agents", read), false)
+    files["/state/agents/paused.json"] = ""
+    eq(house.paused("/state/agents", read), true)
+    files["/state/agents/paused.json"] = nil
+    eq(house.paused("/state/agents", read), false)
+end)
+
 -- A delivery is one successful notify. These helpers model the setup loop:
 -- due applies the interval and the cap, then record advances the count.
 local function speak(delivery, digest, last_at, now)

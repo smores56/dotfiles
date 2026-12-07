@@ -211,6 +211,15 @@ if orchestrator_session then
       maki.log.warn("housekeeping: setup: " .. tostring(herr))
     end
   end
+  -- Pause and resume are the orchestrator's alone: the marker stops new lanes
+  -- and the digest, and the human drives both by talking to this session.
+  local fok, factory = pcall(require, "factory")
+  if not fok then
+    maki.log.warn("factory: load: " .. tostring(factory))
+  else
+    local fok2, ferr = pcall(factory.setup, {})
+    if not fok2 then maki.log.warn("factory: setup: " .. tostring(ferr)) end
+  end
   -- Account status is read-only and belongs to the orchestrator alone: the
   -- same gate as the rest of this block keeps every worker from seeing it.
   maki.api.register_tool({

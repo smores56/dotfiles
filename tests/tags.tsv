@@ -72,6 +72,7 @@ maki-reload	home/.config/maki/lua/reload.lua home/.config/maki/init.lua tests/lu
 agents-reload	home/.local/bin/agents-reload tests/agents-reload.bats
 maki-session-title	home/.config/maki/lua/session_title.lua home/.config/maki/init.lua tests/lua/session_title_spec.lua tests/maki-session-title.bats
 maki-housekeeping	home/.config/maki/lua/housekeeping.lua home/.config/maki/init.lua tests/lua/housekeeping_spec.lua tests/maki-housekeeping.bats
+maki-factory	home/.config/maki/lua/factory.lua home/.config/maki/init.lua tests/lua/factory_spec.lua tests/maki-factory.bats
 agents-runtime	home/.local/bin/agents-orchestrator home/.local/bin/agents-tab home/.local/bin/agents-session home/.local/bin/agents-mcp scripts/install-claude-mcp.sh desktop/.config/systemd/user/agents-mcp.service desktop/.config/umbriel/config.toml.tera work/.config/aerospace/aerospace.toml.tera scripts/bootstrap-task.sh tests/agents-runtime.bats home/.config/maki/lua/* home/.config/maki/init.lua identity/.config/maki/lua/* work/.config/maki/lua/*
 agents-run	home/.local/bin/agents-run tests/agents-run.bats
 agents-dispatch	home/.local/bin/agents-dispatch tests/agents-dispatch.bats
