@@ -3,9 +3,9 @@
 
 One chord, one helper, so the Linux bind, the macOS bind and the in-session
 bind cannot drift. It ensures the machine session exists, shows the agents tab,
-focuses the one orchestrator (never a second), and stacks the tab's other maki
-sessions under it. A run in the settled state only reads: no session, pane or
-stack is touched.
+focuses the one orchestrator (never a second), keeps one status pane beside it,
+and stacks the tab as orchestrator, status, then the other maki sessions. A run
+in the settled state only reads: no session, pane or stack is touched.
 
 Pane work goes through the pinned `agents-zellij-rpc` surface, which already
 carries the stack operation; `zellij-terminal` is the one CLI call, and only
@@ -30,10 +30,10 @@ import agents_zellij
 TAB = "agents"
 ORCHESTRATOR = Path.home() / ".local" / "bin" / "agents-orchestrator"
 ORCHESTRATOR_NAME = ORCHESTRATOR.name
+STATUS_NAME = "agents-status"
 # A fresh session's window and its first tab are not instant.
 SESSION_WAIT = 10.0
 POLL = 0.1
-GEOMETRY = ("pane_x", "pane_y", "pane_rows", "pane_columns")
 
 
 class FocusError(Exception):
@@ -100,36 +100,58 @@ def listing(session, op, **request):
 
 
 def clients_connected(session):
-    """Whether the session has a client; pane actions need one to land."""
+    """Whether the session has a client; only a new tab needs one."""
     text = rpc(session, {"op": "list_clients"})
     return len([line for line in text.splitlines() if line.strip()]) > 1
 
 
+def wait_session(session):
+    """Poll until the session socket answers; return its tabs."""
+    deadline = time.monotonic() + SESSION_WAIT
+    while True:
+        try:
+            return listing(session, "list_tabs")
+        except FocusError:
+            pass
+        if time.monotonic() >= deadline:
+            raise FocusError("no session answered for %s" % session)
+        time.sleep(POLL)
+
+
+def wait_client(session):
+    """Wait for the window's client, which a new tab needs to keep its pane.
+
+    The server applies a new tab against an empty layout and closes it when no
+    client is attached, so the one place that opens a tab waits for the client.
+    Pane actions (`new_pane`, `stack_panes`, `focus_pane`) land without one.
+    """
+    deadline = time.monotonic() + SESSION_WAIT
+    while True:
+        try:
+            if clients_connected(session):
+                return
+        except FocusError:
+            pass
+        if time.monotonic() >= deadline:
+            raise FocusError("no client attached to %s" % session)
+        time.sleep(POLL)
+
+
 def ensure_session(session):
-    """Create or raise the desktop window before any pane request can land.
+    """Create or raise the desktop window, then wait for its session socket.
 
     The desktop terminal is a long-lived client, so it is detached rather than
     awaited: `zellij-terminal` hands the window to the desktop app and may stay
-    attached for as long as that window lives. The session socket answers
-    `list_tabs` before the client has attached, and a new tab opened in that
-    window-less gap starts no pane, so the wait includes the client.
+    attached for as long as that window lives. The socket answers `list_tabs`
+    before the client attaches, and pane actions need no client, so only the
+    cold path, which opens a tab, waits for one.
     """
     subprocess.Popen(
         [tool("zellij-terminal"), session],
         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL, start_new_session=True,
     )
-    deadline = time.monotonic() + SESSION_WAIT
-    while True:
-        try:
-            tabs = listing(session, "list_tabs")
-            if clients_connected(session):
-                return tabs
-        except FocusError:
-            tabs = None
-        if time.monotonic() >= deadline:
-            raise FocusError("no client attached to %s" % session)
-        time.sleep(POLL)
+    return wait_session(session)
 
 
 def find_tab(tabs, name):
@@ -183,13 +205,67 @@ def find_orchestrator(panes):
     return None
 
 
-def same_geometry(left, right):
-    return all(left.get(field) == right.get(field) for field in GEOMETRY)
+def status_binary():
+    """The status renderer on PATH, or None when it is not installed.
+
+    Only PATH is consulted: the goal is to keep the chord working when the
+    renderer is absent, and a sibling fallback would mask that case.
+    """
+    return shutil.which(STATUS_NAME)
 
 
-def stacked(pane, top):
-    """A pane sitting under `top` in the same stack: hidden at the same rect."""
-    return pane.get("is_suppressed") is True and same_geometry(pane, top)
+def find_status(panes, tab_id):
+    """The live pane titled `agents-status` in `tab_id`, or None."""
+    for pane in live_panes(panes):
+        if pane.get("tab_id") == tab_id and pane.get("title") == STATUS_NAME:
+            return pane
+    return None
+
+
+def wait_status(session, tab_id):
+    """Poll the pane table until the launched status pane reports."""
+    deadline = time.monotonic() + SESSION_WAIT
+    while True:
+        panes = listing(session, "list_panes", show_all=True)
+        status = find_status(panes, tab_id)
+        if status is not None or time.monotonic() >= deadline:
+            return panes, status
+        time.sleep(POLL)
+
+
+def row_order(panes, tab_id):
+    """The tab's live rows, top first, by the geometry zellij reports."""
+    rows = [pane for pane in live_panes(panes)
+            if pane.get("tab_id") == tab_id
+            and pane.get("is_floating") is not True]
+    return sorted(rows, key=lambda pane: (
+        pane.get("pane_y") or 0,
+        pane.get("pane_x") or 0,
+        pane.get("id") or 0,
+    ))
+
+
+def stacked_under(pane, top):
+    """A row below `top` in the same stack: same columns, lower on screen."""
+    return (pane.get("pane_x") == top.get("pane_x")
+            and pane.get("pane_columns") == top.get("pane_columns")
+            and (pane.get("pane_y") or 0) > (top.get("pane_y") or 0))
+
+
+def in_order(panes, tab_id, orchestrator, status):
+    """Whether the tab is exactly [orchestrator, status, ...others]."""
+    rows = row_order(panes, tab_id)
+    if not rows or agents_zellij.pane_id(rows[0]) != agents_zellij.pane_id(orchestrator):
+        return False
+    expected = [agents_zellij.pane_id(orchestrator)]
+    if status is not None:
+        expected.append(agents_zellij.pane_id(status))
+    if len(rows) < len(expected):
+        return False
+    if [agents_zellij.pane_id(pane) for pane in rows[:len(expected)]] != expected:
+        return False
+    bottom = rows[len(expected) - 1]
+    return all(stacked_under(pane, bottom) for pane in rows[len(expected):])
 
 
 def wait_orchestrator(session):
@@ -218,6 +294,9 @@ def main():
         tab = find_tab(tabs, TAB)
 
         if orchestrator is None and tab is None:
+            # A tab needs a client to keep its pane; the session may answer
+            # before the raised window has attached one.
+            wait_client(session)
             rpc(session, {"op": "new_tab", "name": TAB,
                           "command": str(ORCHESTRATOR)})
             panes, orchestrator = wait_orchestrator(session)
@@ -242,23 +321,50 @@ def main():
             rpc(session, {"op": "go_to_tab", "tab": tab["tab_id"]})
 
         tab_id = orchestrator.get("tab_id")
-        same_tab = [pane for pane in live_panes(panes) if pane.get("tab_id") == tab_id]
-        others = [pane for pane in same_tab
-                  if agents_zellij.pane_id(pane) != agents_zellij.pane_id(orchestrator)]
+        orch_id = agents_zellij.pane_id(orchestrator)
+        # Re-read after the tab is active; a status pane may already be there.
+        panes = listing(session, "list_panes", show_all=True)
+        status = find_status(panes, tab_id)
+        if status is None:
+            renderer = status_binary()
+            if renderer is None:
+                sys.stderr.write(
+                    "agents-focus-orchestrator: %s is not on PATH; "
+                    "stacking without a status pane\n" % STATUS_NAME)
+            else:
+                rpc(session, {"op": "new_pane", "command": renderer,
+                              "name": STATUS_NAME, "tab": tab_id})
+                panes, status = wait_status(session, tab_id)
+                if status is None:
+                    raise FocusError("%s did not come up in the %s tab"
+                                     % (STATUS_NAME, TAB))
+
+        # Creating the status pane moves focus, so use its fresh row.
+        orchestrator = agents_zellij.find_pane(panes, orch_id) or orchestrator
+        same_tab = [pane for pane in live_panes(panes)
+                    if pane.get("tab_id") == tab_id]
+        skip = {orch_id}
+        if status is not None:
+            skip.add(agents_zellij.pane_id(status))
+        others = [pane for pane in same_tab if agents_zellij.pane_id(pane) not in skip]
         settled = (orchestrator.get("is_focused")
                    and orchestrator.get("is_suppressed") is not True
-                   and all(stacked(pane, orchestrator) for pane in others))
+                   and in_order(panes, tab_id, orchestrator, status))
         if settled:
             return 0
 
         # zellij lists a stack's panes in the order given, top row first, and
-        # focuses the last id. The orchestrator goes first so its row is the
-        # top of the list; the explicit focus then makes it the expanded,
-        # visible pane instead of the last session the stack focused.
-        if others:
-            rpc(session, {"op": "stack_panes",
-                          "panes": [agents_zellij.pane_id(orchestrator)]
-                          + [agents_zellij.pane_id(pane) for pane in others]})
+        # focuses the last id. The orchestrator goes first and the status pane
+        # second so the two rows sit at the top; the explicit focus then makes
+        # the orchestrator the expanded, visible pane instead of the last
+        # session the stack focused. Without a renderer the stack still forms,
+        # just with the orchestrator and the tab's other sessions.
+        order = [agents_zellij.pane_id(orchestrator)]
+        if status is not None:
+            order.append(agents_zellij.pane_id(status))
+        order += [agents_zellij.pane_id(pane) for pane in others]
+        if len(order) > 1:
+            rpc(session, {"op": "stack_panes", "panes": order})
             rpc(session, {"op": "focus_pane",
                           "pane": agents_zellij.pane_id(orchestrator)})
         elif not orchestrator.get("is_focused"):

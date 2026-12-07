@@ -69,15 +69,19 @@ elif op == "new_pane":
     for pane in state["panes"]:
         if pane.get("tab_id") == tab_id:
             pane["is_focused"] = False
+    pane_id = state["next_pane"]
+    used = {pane["id"] for pane in state["panes"]}
+    while pane_id in used:
+        pane_id += 1
+    state["next_pane"] = pane_id + 1
     state["panes"].append({
-        "id": state["next_pane"], "is_plugin": False, "tab_id": tab_id,
+        "id": pane_id, "is_plugin": False, "tab_id": tab_id,
         "exited": False, "is_held": False, "is_focused": True,
-        "is_suppressed": False, "title": "🪄 orchestrator",
+        "is_suppressed": False, "title": req.get("name") or "🪄 orchestrator",
         "terminal_command": req["command"],
         "pane_x": 0, "pane_y": 1, "pane_rows": 40, "pane_columns": 100,
     })
     out = pid(state["panes"][-1])
-    state["next_pane"] += 1
 elif op == "go_to_tab":
     for tab in state["tabs"]:
         tab["active"] = tab["tab_id"] == req["tab"]
@@ -87,20 +91,29 @@ elif op == "focus_pane":
     for pane in state["panes"]:
         if pane.get("tab_id") == tab_id and not pane.get("is_plugin"):
             pane["is_focused"] = pid(pane) == req["pane"]
-            pane["is_suppressed"] = pid(pane) != req["pane"]
+            pane["is_suppressed"] = False
     out = ""
 elif op == "stack_panes":
     ids = req["panes"]
     tab_id = tab_of(ids[0])
     # zellij keeps the given order as the stack list, top row first, and
-    # focuses the last id.
+    # focuses the last id. The first row is the expanded one once the chord
+    # focuses the orchestrator again.
     state.setdefault("stacks", {})[str(tab_id)] = ids
+    total = 40
+    count = len(ids)
     for pane in state["panes"]:
-        if pane.get("tab_id") == tab_id and not pane.get("is_plugin"):
-            pane["pane_x"], pane["pane_y"] = 0, 1
-            pane["pane_rows"], pane["pane_columns"] = 40, 100
-            pane["is_suppressed"] = pid(pane) != ids[-1]
-            pane["is_focused"] = pid(pane) == ids[-1]
+        if pane.get("tab_id") != tab_id or pane.get("is_plugin"):
+            continue
+        name = pid(pane)
+        if name not in ids:
+            continue
+        index = ids.index(name)
+        pane["pane_x"], pane["pane_columns"] = 0, 100
+        pane["pane_y"] = 1 + index
+        pane["pane_rows"] = total - (count - 1) if index == 0 else 1
+        pane["is_suppressed"] = False
+        pane["is_focused"] = index == count - 1
     out = ""
 else:
     print(json.dumps({"ok": False, "error": "unknown op " + str(op)}))
@@ -124,7 +137,7 @@ SH
     chmod +x "$fake/zellij-terminal"
 }
 
-# pane <id> <tab> <command> [focused] [suppressed] [x] [y]: one terminal row.
+# pane <id> <tab> <command> [focused] [suppressed] [x] [y] [rows] [cols]: one row.
 pane() {
     python3 - "$FAKE_STATE" "$@" <<'PY'
 import json, sys
@@ -134,13 +147,32 @@ focused = extra[0] == "1" if len(extra) > 0 else False
 suppressed = extra[1] == "1" if len(extra) > 1 else False
 x = int(extra[2]) if len(extra) > 2 else 0
 y = int(extra[3]) if len(extra) > 3 else 1
+rows = int(extra[4]) if len(extra) > 4 else 20
+cols = int(extra[5]) if len(extra) > 5 else 100
 state = json.load(open(path))
 state["panes"].append({
     "id": int(pane_id), "is_plugin": False, "tab_id": int(tab),
     "exited": False, "is_held": False, "is_focused": focused,
     "is_suppressed": suppressed, "title": "pane",
     "terminal_command": command,
-    "pane_x": x, "pane_y": y, "pane_rows": 20, "pane_columns": 100,
+    "pane_x": x, "pane_y": y, "pane_rows": rows, "pane_columns": cols,
+})
+json.dump(state, open(path, "w"))
+PY
+}
+
+# seed_status <id> <tab> <y> <rows>: a live status pane already in the tab.
+seed_status() {
+    python3 - "$FAKE_STATE" "$@" <<'PY'
+import json, sys
+path, pane_id, tab, y, rows = sys.argv[1:6]
+state = json.load(open(path))
+state["panes"].append({
+    "id": int(pane_id), "is_plugin": False, "tab_id": int(tab),
+    "exited": False, "is_held": False, "is_focused": False,
+    "is_suppressed": False, "title": "agents-status",
+    "terminal_command": "agents-status",
+    "pane_x": 0, "pane_y": int(y), "pane_rows": int(rows), "pane_columns": 100,
 })
 json.dump(state, open(path, "w"))
 PY
@@ -191,6 +223,11 @@ setup() {
     : >"$FAKE_LOG"
     printf '{"tabs":[],"panes":[],"clients":0,"next_tab":3,"next_pane":30}\n' >"$FAKE_STATE"
     fake_rpc
+    cat >"$fake/agents-status" <<'SH'
+#!/bin/sh
+exit 0
+SH
+    chmod +x "$fake/agents-status"
 }
 
 run_helper() {
@@ -202,7 +239,7 @@ run_helper() {
     assert_success
 }
 
-@test "a cold desktop chord creates the session, the agents tab and the orchestrator" {
+@test "a cold desktop chord creates the session, tab, orchestrator and status pane" {
     run_helper
     assert_success
     # zellij-terminal is detached, so give its fake a moment to log the call.
@@ -213,17 +250,22 @@ run_helper() {
     run cat "$FAKE_LOG"
     assert_line 'zellij-terminal testhost'
     assert_line "new_tab session=testhost name=agents command=$HOME/.local/bin/agents-orchestrator"
-    refute_line --partial 'new_pane'
+    assert_line "new_pane session=testhost tab=3 name=agents-status command=$fake/agents-status"
+    assert_line 'stack_panes session=testhost panes=terminal_30 terminal_31'
+    assert_line 'focus_pane session=testhost pane=terminal_30'
     run python3 - "$FAKE_STATE" <<'PY'
 import json, sys
 state = json.load(open(sys.argv[1]))
 tabs = state["tabs"]
 panes = state["panes"]
 assert len(tabs) == 1 and tabs[0]["name"] == "agents" and tabs[0]["active"], tabs
-assert len(panes) == 1, panes
-pane = panes[0]
-assert pane["terminal_command"].endswith("/agents-orchestrator"), pane
-assert pane["is_focused"] and not pane["is_suppressed"], pane
+assert len(panes) == 2, panes
+orch = next(p for p in panes if (p.get("terminal_command") or "").endswith("/agents-orchestrator"))
+status = next(p for p in panes if p["title"] == "agents-status")
+assert orch["is_focused"] and not orch["is_suppressed"], orch
+assert not status["is_focused"], status
+assert state["stacks"]["3"] == ["terminal_30", "terminal_31"], state["stacks"]
+assert orch["pane_y"] < status["pane_y"], (orch, status)
 PY
     assert_success
 }
@@ -236,27 +278,28 @@ PY
     assert_success
     run cat "$FAKE_LOG"
     assert_line "new_pane session=testhost tab=3 command=$HOME/.local/bin/agents-orchestrator"
+    assert_line "new_pane session=testhost tab=3 name=agents-status command=$fake/agents-status"
     refute_line --partial 'new_tab'
     # zellij lists a stack top row first and focuses the last id. The new
-    # orchestrator is pane 30 (next_pane), so it goes first for the top row and
-    # the explicit focus keeps it expanded and visible.
-    assert_line 'stack_panes session=testhost panes=terminal_30 terminal_25'
+    # orchestrator is pane 30 and the status pane 31, so they go first and
+    # second; the explicit focus keeps the orchestrator expanded and visible.
+    assert_line 'stack_panes session=testhost panes=terminal_30 terminal_31 terminal_25'
     assert_line 'focus_pane session=testhost pane=terminal_30'
     run python3 - "$FAKE_STATE" <<'PY'
 import json, sys
 state = json.load(open(sys.argv[1]))
 orch = next(p for p in state["panes"]
             if (p.get("terminal_command") or "").endswith("/agents-orchestrator"))
+status = next(p for p in state["panes"] if p["title"] == "agents-status")
 worker = next(p for p in state["panes"] if p["id"] == 25)
-assert state["stacks"]["3"][0] == "terminal_30", state["stacks"]
+assert state["stacks"]["3"] == ["terminal_30", "terminal_31", "terminal_25"], state["stacks"]
 assert orch["is_focused"] and not orch["is_suppressed"], orch
-assert worker["is_suppressed"], worker
-assert all(orch[f] == worker[f] for f in ("pane_x", "pane_y", "pane_rows", "pane_columns")), (orch, worker)
+assert orch["pane_y"] < status["pane_y"] < worker["pane_y"], (orch, status, worker)
 PY
     assert_success
 }
 
-@test "the stack takes the tab's live sessions, not plugins or other tabs" {
+@test "the stack takes the tab's live sessions in orchestrator, status then others order" {
     seed_tab 3 agents 1
     seed_tab 4 workers 0
     seed_plugin 0 3
@@ -267,13 +310,13 @@ PY
     run_helper
     assert_success
     run cat "$FAKE_LOG"
-    assert_line 'stack_panes session=testhost panes=terminal_30 terminal_25 terminal_41'
+    assert_line 'stack_panes session=testhost panes=terminal_30 terminal_31 terminal_25 terminal_41'
     refute_line --partial 'terminal_50'
     refute_line --partial 'plugin_0'
     run python3 - "$FAKE_STATE" <<'PY'
 import json, sys
 state = json.load(open(sys.argv[1]))
-assert state["stacks"]["3"] == ["terminal_30", "terminal_25", "terminal_41"], state["stacks"]
+assert state["stacks"]["3"] == ["terminal_30", "terminal_31", "terminal_25", "terminal_41"], state["stacks"]
 PY
     assert_success
 }
@@ -284,18 +327,36 @@ PY
     run_helper
     assert_success
     run cat "$FAKE_LOG"
-    refute_line --partial 'new_pane'
+    refute_line "new_pane session=testhost tab=3 command=$HOME/.local/bin/agents-orchestrator"
     refute_line --partial 'new_tab'
 }
 
-@test "a second run in the settled state only reads" {
+@test "a missing status pane is created once and not duplicated on a second run" {
     seed_tab 3 agents 1
     pane 30 3 "$HOME/.local/bin/agents-orchestrator" 1 0
     pane 25 3 /usr/local/bin/maki 0 0 0 21
-    seed_stack 3 terminal_30 terminal_25
     run_helper
     assert_success
     : >"$FAKE_LOG"
+    run_helper
+    assert_success
+    run cat "$FAKE_LOG"
+    refute_line --partial 'new_pane'
+    run python3 - "$FAKE_STATE" <<'PY'
+import json, sys
+state = json.load(open(sys.argv[1]))
+statuses = [p for p in state["panes"] if p.get("title") == "agents-status"]
+assert len(statuses) == 1, statuses
+PY
+    assert_success
+}
+
+@test "settled returns 0 with no RPC when the order is already right" {
+    seed_tab 3 agents 1
+    pane 30 3 "$HOME/.local/bin/agents-orchestrator" 1 0 0 1 39
+    seed_status 31 3 2 1
+    pane 25 3 /usr/local/bin/maki 0 0 0 3 1
+    seed_stack 3 terminal_30 terminal_31 terminal_25
     export ZELLIJ_SESSION_NAME=testhost ZELLIJ_PANE_ID=25
     run_helper
     assert_success
@@ -308,6 +369,44 @@ PY
     refute_line --partial 'stack_panes'
     assert_line 'list_tabs session=testhost'
     assert_line 'list_panes session=testhost'
+}
+
+@test "a stack without a status pane is repaired" {
+    seed_tab 3 agents 1
+    pane 30 3 "$HOME/.local/bin/agents-orchestrator" 1 0 0 1 39
+    pane 25 3 /usr/local/bin/maki 0 0 0 2 1
+    seed_stack 3 terminal_30 terminal_25
+    run_helper
+    assert_success
+    run cat "$FAKE_LOG"
+    assert_line "new_pane session=testhost tab=3 name=agents-status command=$fake/agents-status"
+    assert_line 'stack_panes session=testhost panes=terminal_30 terminal_31 terminal_25'
+    assert_line 'focus_pane session=testhost pane=terminal_30'
+    run python3 - "$FAKE_STATE" <<'PY'
+import json, sys
+state = json.load(open(sys.argv[1]))
+assert state["stacks"]["3"] == ["terminal_30", "terminal_31", "terminal_25"], state["stacks"]
+PY
+    assert_success
+}
+
+@test "a missing agents-status binary warns and still orders without it" {
+    rm "$fake/agents-status"
+    seed_tab 3 agents 1
+    pane 30 3 "$HOME/.local/bin/agents-orchestrator" 1 0 0 1 39
+    pane 25 3 /usr/local/bin/maki 0 0 50 1 20 50
+    run_helper
+    assert_success
+    assert_output --partial 'agents-status is not on PATH'
+    run cat "$FAKE_LOG"
+    refute_line 'name=agents-status'
+    assert_line 'stack_panes session=testhost panes=terminal_30 terminal_25'
+    run python3 - "$FAKE_STATE" <<'PY'
+import json, sys
+state = json.load(open(sys.argv[1]))
+assert not [p for p in state["panes"] if p.get("title") == "agents-status"], state["panes"]
+PY
+    assert_success
 }
 
 @test "inside a pane the current session is targeted without raising a window" {
