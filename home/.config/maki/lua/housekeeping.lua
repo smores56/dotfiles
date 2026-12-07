@@ -4,9 +4,12 @@
 -- that reported and stayed open, and the feature queue. It never closes a
 -- pane or dispatches: a change is only an observation.
 --
--- The ledger scan shells out, so it runs as a job with a timeout and the
--- digest is emitted from its exit callback. A failed call says
--- `ledger: unavailable` rather than guessing a queue depth.
+-- The queue has two sources: the state tree's `proposed` features and the
+-- registry's open `status:approved` issues. Approved work need not appear in
+-- the tree, so both counts are needed before the digest may say nothing is
+-- waiting. The ledger and registry scans shell out, so they run as jobs with a
+-- timeout and the digest is emitted from the last exit callback. A failed call
+-- names its source as unavailable rather than guessing a queue depth.
 --
 -- Every tick also publishes <root>/status.json for the status pane: the same
 -- lanes, resting lanes, queue count, and rendered lines, written atomically and
@@ -24,6 +27,7 @@ local worker_watch = require("worker_watch")
 
 local DEFAULT_INTERVAL = 60
 local DEFAULT_CAP = 5
+local DEFAULT_REGISTRY = "smores56/ai-sdlc-state"
 local STALL_SECONDS = 15 * 60
 local NOTICE_SECONDS = 30 * 60
 local JOB_TIMEOUT_MS = 5000
@@ -181,6 +185,16 @@ function M.queue(output)
   return count
 end
 
+-- The registry scan asks gh for `--jq length`, so success is one bare number.
+-- Prose, an empty answer, or a nil callback is a failed scan, never a zero: a
+-- failed registry read must not turn into "nothing queued".
+function M.registry(output)
+  if output == nil then return nil end
+  local count = tostring(output):match("^%s*(%d+)%s*$")
+  if not count then return nil end
+  return tonumber(count)
+end
+
 -- The board's rows, one string each. M.board joins them for tests; the status
 -- document wants the same strings as an array, so both read this.
 local function render_lines(opts)
@@ -214,10 +228,29 @@ local function render_lines(opts)
     .. (#finished > 0 and table.concat(finished, ", ") or "none")
 
   local queue_line
-  if opts.queue_ok == false then
+  if opts.queue_ok == false and opts.approved_ok == nil then
+    -- A caller that does not track the registry has only the ledger, so a
+    -- failed scan is the whole queue fault.
     queue_line = "ledger: unavailable"
   else
-    queue_line = string.format("queue: %d proposed", tonumber(opts.queue) or 0)
+    local parts = {}
+    if opts.queue_ok then
+      parts[#parts + 1] = string.format(
+        "%d proposed",
+        tonumber(opts.queue) or 0
+      )
+    else
+      parts[#parts + 1] = "ledger: unavailable"
+    end
+    if opts.approved_ok == true then
+      parts[#parts + 1] = string.format(
+        "%d approved registry",
+        tonumber(opts.approved) or 0
+      )
+    elseif opts.approved_ok == false then
+      parts[#parts + 1] = "registry: unavailable"
+    end
+    queue_line = "queue: " .. table.concat(parts, ", ")
   end
 
   local lines = { lane_line }
@@ -248,11 +281,17 @@ local function board(opts)
   local queue_ok = opts.queue_ok
   if queue_ok == nil then queue_ok = opts.queue_output ~= nil end
   local queue = M.queue(opts.queue_output)
+  local approved_ok = opts.approved_ok
+  local approved = tonumber(opts.approved)
+  if approved_ok == nil and approved ~= nil then approved_ok = true end
+  if approved_ok == true and approved == nil then approved_ok = false end
   local lines = render_lines({
     lanes = lanes,
     finished = finished,
     queue_ok = queue_ok,
     queue = queue,
+    approved_ok = approved_ok,
+    approved = approved,
   })
   return {
     lanes = lanes,
@@ -260,6 +299,8 @@ local function board(opts)
     finished = finished,
     queue = queue,
     queue_ok = queue_ok,
+    approved = approved,
+    approved_ok = approved_ok,
     lines = lines,
   }
 end
@@ -270,12 +311,35 @@ function M.board(opts)
   return table.concat(board(opts).lines, "\n")
 end
 
+-- How a stall names the work it counted. Proposed features and approved
+-- registry issues are different queues, so the notice never calls one the
+-- other.
+local function waiting_phrase(proposed, approved)
+  local parts = {}
+  proposed = tonumber(proposed) or 0
+  approved = tonumber(approved) or 0
+  if proposed > 0 then
+    parts[#parts + 1] = string.format(
+      "%d proposed feature%s", proposed, proposed == 1 and "" or "s")
+  end
+  if approved > 0 then
+    parts[#parts + 1] = string.format(
+      "%d approved registry issue%s", approved, approved == 1 and "" or "s")
+  end
+  return table.concat(parts, " and ")
+end
+
 -- The dead-man's switch. `state` is the persisted observation clock; the
 -- return value is the one notice this tick may speak (or nil) and the state to
--- save. A Working lane refreshes the clock; fifteen quiet minutes with queued
+-- save. A Working lane refreshes the clock; fifteen quiet minutes with waiting
 -- work is a stall, and any notice spaces the next stall by thirty minutes. A
 -- zero queue parks once per transition, so silence after that means parked,
--- not stalled. An unknown queue (a failed scan) speaks neither notice.
+-- not stalled. Only known work can stall; a scan that failed speaks neither the
+-- stall nor the park on its own.
+--
+-- `approved_ok` nil means the caller does not track the registry: the old
+-- proposed-only behaviour. true carries a fresh count; false is a failed scan,
+-- which falls back to the last count in `state` but can never park the digest.
 function M.observe(state, opts)
   state = state or {}
   opts = opts or {}
@@ -287,19 +351,39 @@ function M.observe(state, opts)
   if active == nil then active = working(opts.workers) end
   active = active > 0
   if active then last_working_at = now end
+
+  local proposed = tonumber(opts.queue)
+  local proposed_ok = opts.queue_ok == true and proposed ~= nil
+
+  local tracked = opts.approved_ok ~= nil
+  local approved, approved_fresh
+  if tracked then
+    approved = tonumber(opts.approved)
+    approved_fresh = opts.approved_ok == true and approved ~= nil
+    -- A failed scan keeps the last good count, so known approved work still
+    -- breaks silence; it is never fresh enough to park.
+    if not approved_fresh then approved = tonumber(state.approved) end
+  end
+
+  local known = proposed_ok or approved ~= nil
+  local total = (proposed_ok and proposed or 0) + (approved or 0)
+  local nothing = proposed_ok and total == 0
+    and (not tracked or approved_fresh == true)
+
   local next_state = {
     last_working_at = last_working_at,
     last_notice_at = last_notice_at,
     parked = was_parked,
   }
-  local queue = tonumber(opts.queue)
-  if opts.queue_ok and queue == 0 then
+  if tracked then next_state.approved = approved end
+
+  if nothing then
     next_state.parked = true
     if not was_parked then
       next_state.last_notice_at = now
       return "parked: nothing queued", next_state
     end
-  elseif opts.queue_ok and queue and queue > 0 then
+  elseif known and total > 0 then
     next_state.parked = false
     -- Work that just left the park starts a fresh idle clock; the old work was
     -- never waiting, so it must not count against the new queue's fifteen.
@@ -313,10 +397,9 @@ function M.observe(state, opts)
       and (last_notice_at == nil or now - last_notice_at >= NOTICE_SECONDS) then
       next_state.last_notice_at = now
       return string.format(
-        "stalled: no lane has been Working for %d minutes while %d queued feature%s wait",
+        "stalled: no lane has been Working for %d minutes while %s wait",
         math.floor(STALL_SECONDS / 60),
-        queue,
-        queue == 1 and "" or "s"
+        waiting_phrase(proposed_ok and proposed or 0, approved or 0)
       ), next_state
     end
   end
@@ -347,9 +430,9 @@ local function lane_rows(workers)
 end
 
 -- The document is built from the tick's one computation. Only what the tick
--- knows is set: the queue is the proposed count it already scanned, so todo
--- and approved are omitted rather than invented, and a failed scan omits the
--- queue entirely.
+-- knows is set: the state tree scan supplies `proposed` and the registry scan
+-- supplies `approved`; a failed scan omits its own count rather than inventing
+-- a zero.
 local function status_doc(opts, b)
   local doc = {
     updated = tonumber(opts.now) or os.time(),
@@ -359,7 +442,10 @@ local function status_doc(opts, b)
     resting = b.finished,
     lines = b.lines,
   }
-  if b.queue_ok then doc.queue = { proposed = b.queue } end
+  local queue = {}
+  if b.queue_ok then queue.proposed = b.queue end
+  if b.approved_ok == true then queue.approved = b.approved end
+  if next(queue) ~= nil then doc.queue = queue end
   return doc
 end
 
@@ -400,6 +486,8 @@ function M.publish(opts)
     working = b.working,
     queue = b.queue,
     queue_ok = b.queue_ok,
+    approved = b.approved,
+    approved_ok = b.approved_ok,
     now = opts.now,
   })
   return notice, doc, state
@@ -513,7 +601,9 @@ end
 
 -- The observation clock and the last-spoken time survive /reload and restarts:
 -- a reload must not reset the fifteen-minute stall clock or the thirty-minute
--- notice spacing. A corrupt or partial file starts an empty clock.
+-- notice spacing. The approved count is the last successful registry scan, so
+-- a failed scan still knows whether approved work was waiting. A corrupt or
+-- partial file starts an empty clock.
 local function load_state(root)
   local decoded = read_json(root .. "/housekeeping.json")
   if type(decoded) ~= "table" then return { parked = false } end
@@ -521,6 +611,7 @@ local function load_state(root)
     last_working_at = tonumber(decoded.last_working_at) or nil,
     last_notice_at = tonumber(decoded.last_notice_at) or nil,
     parked = decoded.parked == true,
+    approved = tonumber(decoded.approved) or nil,
   }
 end
 
@@ -588,6 +679,55 @@ local function queue_list(state, on_done)
   end, JOB_TIMEOUT_MS)
 end
 
+-- The registry scan as a plugin-scoped job: gh prints the number of open
+-- `status:approved` issues, the work the state tree does not mirror. on_done
+-- always runs from a callback, never in the caller's stack: a failed start is
+-- deferred too.
+local function approved_list(repo, on_done)
+  local lines, timed_out, finished = {}, false, false
+  local function done(output, err)
+    if finished then return end
+    finished = true
+    local ok, problem = pcall(on_done, output, err)
+    if not ok then
+      maki.log.warn("housekeeping: registry callback: " .. tostring(problem))
+    end
+  end
+
+  local id, err = maki.fn.jobstart({
+    "gh", "issue", "list",
+    "--repo", repo,
+    "--label", "status:approved",
+    "--state", "open",
+    "--limit", "1000",
+    "--json", "number",
+    "--jq", "length",
+  }, {
+    scope = "plugin",
+    on_stdout = function(_, line) lines[#lines + 1] = line end,
+    on_exit = function(_, code)
+      local output, problem
+      if timed_out then
+        problem = "timeout"
+      elseif code == 0 then
+        output = table.concat(lines, "\n")
+      else
+        problem = "exit " .. tostring(code)
+      end
+      done(output, problem)
+    end,
+  })
+  if not id then
+    maki.defer_fn(function() done(nil, tostring(err or "jobstart failed")) end, 0)
+    return
+  end
+  maki.defer_fn(function()
+    if finished then return end
+    timed_out = true
+    maki.fn.jobstop(id)
+  end, JOB_TIMEOUT_MS)
+end
+
 -- {session} is the orchestrator id; {state} pins the state tree. Called only
 -- from init.lua's identity-gated block, so a worker never starts this loop.
 function M.setup(opts)
@@ -600,6 +740,8 @@ function M.setup(opts)
   local env = { host = host, pane = maki.uv.os_getenv("ZELLIJ_PANE_ID") }
 
   local state_repo = maki.uv.os_getenv("AI_SDLC_STATE")
+  local registry = maki.uv.os_getenv("SDLC_REPO")
+  if not registry or registry == "" then registry = DEFAULT_REGISTRY end
 
   local interval = env_number("MAKI_HOUSEKEEPING_INTERVAL")
   if not interval or interval <= 0 then interval = DEFAULT_INTERVAL end
@@ -621,47 +763,61 @@ function M.setup(opts)
       return
     end
     queue_list(state_repo, function(output, err)
-      polling = false
       if err then maki.log.warn("housekeeping: ledger: " .. tostring(err)) end
       -- The ledger job can outlive the tick that started it. A pause that
-      -- lands while it runs must still keep the digest silent.
-      if M.paused(root) then return end
-      local now = os.time()
-      local notice, _, next_clock = M.publish({
-        workers = snap.workers,
-        reported = snap.reported,
-        cap = cap,
-        queue_output = output,
-        queue_ok = output ~= nil,
-        root = root,
-        session = host,
-        now = now,
-        state = clock,
-      })
-      if not notice then
+      -- lands while it runs must still keep the digest silent and the registry
+      -- unscanned.
+      if M.paused(root) then
+        polling = false
+        return
+      end
+      approved_list(registry, function(approved_output, approved_err)
+        polling = false
+        if approved_err then
+          maki.log.warn("housekeeping: registry: " .. tostring(approved_err))
+        end
+        if M.paused(root) then return end
+        local now = os.time()
+        local approved = M.registry(approved_output)
+        local notice, _, next_clock = M.publish({
+          workers = snap.workers,
+          reported = snap.reported,
+          cap = cap,
+          queue_output = output,
+          queue_ok = output ~= nil,
+          approved = approved,
+          approved_ok = approved ~= nil,
+          root = root,
+          session = host,
+          now = now,
+          state = clock,
+        })
+        if not notice then
+          clock = next_clock
+          save_state(root, clock)
+          return
+        end
+        local sent, nerr = maki.session.notify("[housekeeping]\n" .. notice, {
+          session = session,
+          wake = true,
+          display = M.display(notice),
+        })
+        if not sent then
+          maki.log.warn("housekeeping: notify: " .. tostring(nerr))
+          -- Keep the old stamp and park flag so a failed notice is retried; the
+          -- working clock and the fresh approved count still advance.
+          clock = {
+            last_working_at = next_clock.last_working_at,
+            last_notice_at = clock.last_notice_at,
+            parked = clock.parked,
+            approved = next_clock.approved,
+          }
+          save_state(root, clock)
+          return
+        end
         clock = next_clock
         save_state(root, clock)
-        return
-      end
-      local sent, nerr = maki.session.notify("[housekeeping]\n" .. notice, {
-        session = session,
-        wake = true,
-        display = M.display(notice),
-      })
-      if not sent then
-        maki.log.warn("housekeeping: notify: " .. tostring(nerr))
-        -- Keep the old stamp and park flag so a failed notice is retried; the
-        -- working clock still advances with this tick's observation.
-        clock = {
-          last_working_at = next_clock.last_working_at,
-          last_notice_at = clock.last_notice_at,
-          parked = clock.parked,
-        }
-        save_state(root, clock)
-        return
-      end
-      clock = next_clock
-      save_state(root, clock)
+      end)
     end)
   end
 
