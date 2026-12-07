@@ -199,7 +199,9 @@ run_orchestrator() {
     assert_success
     run grep -q 'asks for a spike' "$prompt"
     assert_success
-    run grep -q 'SDLC item' "$prompt"
+    run grep -q 'feature in the state tree' "$prompt"
+    assert_success
+    run grep -q 'deletes the feature' "$prompt"
     assert_success
     run grep -q 'maki or zellij Rust source' "$prompt"
     assert_success

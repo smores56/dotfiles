@@ -4,9 +4,9 @@
 -- that reported and stayed open, and the approved queue. It never closes a
 -- pane or dispatches: a change is only an observation.
 --
--- The registry call shells out, so it runs as a job with a timeout and the
+-- The ledger scan shells out, so it runs as a job with a timeout and the
 -- digest is emitted from its exit callback. A failed call says
--- `registry: unavailable` rather than guessing a queue depth.
+-- `ledger: unavailable` rather than guessing a queue depth.
 --
 -- Only init.lua's orchestrator branch loads this module. Delivery is gated by
 -- the interval and a persisted per-digest count: one digest speaks at most
@@ -108,14 +108,15 @@ function M.finished(workers, reported)
   return names
 end
 
--- `sdlc list` prints one line per open feature: `#1441 [todo+approved] repo
--- title`. An item in flight is no longer `todo`, so only this exact token
--- counts. nil means the call failed; an empty listing is a zero queue.
+-- The tree is the queue: `git grep -l '^status = "proposed"'` prints one path
+-- per feature waiting for a worker. A feature in flight is `active`, so only
+-- the proposed status counts. nil means the scan failed; an empty listing is a
+-- zero queue.
 function M.queue(output)
   if output == nil then return nil end
   local count = 0
   for line in tostring(output):gmatch("[^\n]+") do
-    if line:match("^%s*#%d+%s+%[todo%+approved%]") then count = count + 1 end
+    if line:match("%S") then count = count + 1 end
   end
   return count
 end
@@ -151,10 +152,10 @@ function M.render(opts)
     .. (#finished > 0 and table.concat(finished, ", ") or "none")
 
   local queue_line
-  if opts.registry_ok == false then
-    queue_line = "registry: unavailable"
+  if opts.queue_ok == false then
+    queue_line = "ledger: unavailable"
   else
-    queue_line = string.format("queue: %d todo+approved", tonumber(opts.queue) or 0)
+    queue_line = string.format("queue: %d proposed", tonumber(opts.queue) or 0)
   end
 
   local lines = { lane_line }
@@ -174,13 +175,13 @@ function M.digest(opts)
   local lanes = M.lanes(workers, opts.cap)
   local finished = M.finished(workers, opts.reported)
   if lanes.count >= lanes.cap and #finished == 0 then return nil end
-  local registry_ok = opts.registry_ok
-  if registry_ok == nil then registry_ok = opts.registry_output ~= nil end
+  local queue_ok = opts.queue_ok
+  if queue_ok == nil then queue_ok = opts.queue_output ~= nil end
   return M.render({
     lanes = lanes,
     finished = finished,
-    registry_ok = registry_ok,
-    queue = M.queue(opts.registry_output),
+    queue_ok = queue_ok,
+    queue = M.queue(opts.queue_output),
   })
 end
 
@@ -296,7 +297,7 @@ local function read_reported(root, workers)
 end
 
 -- Existence of the pause marker is the whole authority: a paused factory
--- delivers no digest, so the board is not read and the registry is not listed.
+-- delivers no digest, so the board is not read and the ledger is not scanned.
 function M.paused(root, read)
   read = read or maki.fs.read
   return read(root .. "/paused.json") ~= nil
@@ -334,9 +335,10 @@ local function save_delivery(root, delivery)
   if not wrote then maki.log.warn("housekeeping: state: " .. tostring(werr)) end
 end
 
--- `sdlc list` as a plugin-scoped job. on_done always runs from a callback,
--- never in the caller's stack: a failed start is deferred too.
-local function registry_list(on_done)
+-- The state tree scan as a plugin-scoped job: one path per feature waiting for
+-- a worker. on_done always runs from a callback, never in the caller's stack: a
+-- failed start is deferred too.
+local function queue_list(state, on_done)
   local lines, timed_out, finished = {}, false, false
   local function done(output, err)
     if finished then return end
@@ -345,18 +347,28 @@ local function registry_list(on_done)
     if not ok then maki.log.warn("housekeeping: callback: " .. tostring(problem)) end
   end
 
-  local id, err = maki.fn.jobstart({ "sdlc", "list" }, {
+  if not state then
+    maki.defer_fn(function() done(nil, "AI_SDLC_STATE is unset") end, 0)
+    return
+  end
+
+  local id, err = maki.fn.jobstart({
+    "git", "grep", "-l", '^status = "proposed"', "--", "features/*/feature.md",
+  }, {
+    cwd = state,
     scope = "plugin",
     on_stdout = function(_, line) lines[#lines + 1] = line end,
     on_exit = function(_, code)
-      local output = nil
-      local problem
+      local output, problem
       if timed_out then
         problem = "timeout"
-      elseif code ~= 0 then
-        problem = "exit " .. tostring(code)
-      else
+      elseif code == 0 then
         output = table.concat(lines, "\n")
+      elseif code == 1 then
+        -- git grep exits 1 for no match, which is an empty queue, not a fault.
+        output = ""
+      else
+        problem = "exit " .. tostring(code)
       end
       done(output, problem)
     end,
@@ -381,6 +393,8 @@ function M.setup(opts)
     or (maki.uv.os_homedir() .. "/.local/state")
   local root = state .. "/agents"
 
+  local state_repo = maki.uv.os_getenv("AI_SDLC_STATE")
+
   local interval = env_number("MAKI_HOUSEKEEPING_INTERVAL")
   if not interval or interval <= 0 then interval = DEFAULT_INTERVAL end
   local cap = env_number("MAKI_LANE_CAP")
@@ -400,18 +414,18 @@ function M.setup(opts)
       maki.log.warn("housekeeping: snapshot: " .. tostring(snap))
       return
     end
-    registry_list(function(output, err)
+    queue_list(state_repo, function(output, err)
       polling = false
-      if err then maki.log.warn("housekeeping: registry: " .. tostring(err)) end
-      -- The registry job can outlive the tick that started it. A pause that
+      if err then maki.log.warn("housekeeping: ledger: " .. tostring(err)) end
+      -- The ledger job can outlive the tick that started it. A pause that
       -- lands while it runs must still keep the digest silent.
       if M.paused(root) then return end
       local digest = M.digest({
         workers = snap.workers,
         reported = snap.reported,
         cap = cap,
-        registry_output = output,
-        registry_ok = output ~= nil,
+        queue_output = output,
+        queue_ok = output ~= nil,
       })
       if not digest then return end
       -- A change resets the count even if the interval still suppresses the
@@ -449,7 +463,7 @@ function M.setup(opts)
   })
 
   maki.async.spawn(function()
-    -- Let the TUI start before the first registry call, and never let one bad
+    -- Let the TUI start before the first ledger call, and never let one bad
     -- poll end the loop.
     maki.async.sleep(interval * 1000)
     while true do

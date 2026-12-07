@@ -1,6 +1,6 @@
 -- The housekeeping digest is pure: live dispatch records become lane counts,
 -- a report newer than the idle transition becomes a pane to close, and the
--- registry listing becomes the queue depth. Delivery gating is pure too.
+-- state tree scan becomes the queue depth. Delivery gating is pure too.
 package.path = (os.getenv("DOTFILES_ROOT") or ".") .. "/home/.config/maki/lua/?.lua;"
     .. package.path
 local house = require("housekeeping")
@@ -55,12 +55,12 @@ test("lanes count live dispatch-recorded workers only", function()
         workers = live,
         reported = {},
         cap = 5,
-        registry_output = "",
+        queue_output = "",
     })
     contains(digest, "3/5 lanes: alpha, beta, gamma")
     contains(digest, "free 2 of 5 lanes: dispatch ready work in parallel")
     contains(digest, "finished but open: none")
-    contains(digest, "queue: 0 todo+approved")
+    contains(digest, "queue: 0 proposed")
 end)
 
 -- A full board with nothing to act on cannot change what the orchestrator does,
@@ -75,14 +75,14 @@ test("a full board with nothing finished stays silent", function()
         workers = full,
         reported = {},
         cap = 3,
-        registry_output = "",
+        queue_output = "",
     }), nil, "full board speaks")
 
     local digest = house.digest({
         workers = full,
         reported = { c = 200 },
         cap = 3,
-        registry_output = "",
+        queue_output = "",
     })
     contains(digest, "3/3 lanes")
     contains(digest, "finished but open: gamma")
@@ -106,13 +106,10 @@ test("a report newer than the idle transition is a pane to close", function()
     eq(table.concat(names, ","), "alpha")
 end)
 
-test("the sdlc list output counts todo+approved items only", function()
+test("the state scan counts proposed features only", function()
     local output = table.concat({
-        "#1441 [todo+approved] dotfiles Housekeeping",
-        "#1440 [todo+approved] dotfiles One map",
-        "#1432 [todo] dotfiles Trim the gate",
-        "#1438 [in_progress+approved] dotfiles Titles",
-        "#1000 [done+approved] dotfiles Landed",
+        "features/housekeeping/feature.md",
+        "features/one-map/feature.md",
         "",
     }, "\n")
     eq(house.queue(output), 2)
@@ -120,26 +117,26 @@ test("the sdlc list output counts todo+approved items only", function()
     eq(house.queue(nil), nil)
 end)
 
-test("a failed registry call renders unavailable instead of guessing", function()
+test("a failed ledger scan renders unavailable instead of guessing", function()
     local digest = house.digest({
         workers = {},
         reported = {},
         cap = 5,
-        registry_output = nil,
-        registry_ok = false,
+        queue_output = nil,
+        queue_ok = false,
     })
     contains(digest, "0/5 lanes")
     contains(digest, "free 5 of 5 lanes: dispatch ready work in parallel")
-    contains(digest, "registry: unavailable")
+    contains(digest, "ledger: unavailable")
     eq(digest:find("queue:", 1, true), nil, "no guessed queue line")
 
     local ok = house.digest({
         workers = {},
         reported = {},
         cap = 5,
-        registry_output = "#1 [todo+approved] dotfiles One",
+        queue_output = "#1 [todo+approved] dotfiles One",
     })
-    contains(ok, "queue: 1 todo+approved")
+    contains(ok, "queue: 1 proposed")
 end)
 
 test("the pause marker suppresses the digest by existence", function()
@@ -152,14 +149,17 @@ test("the pause marker suppresses the digest by existence", function()
     eq(house.paused("/state/agents", read), false)
 end)
 
--- The registry job can finish after the tick that started it, so a pause that
+-- The ledger job can finish after the tick that started it, so a pause that
 -- lands mid-job has to be seen again in the callback.
-test("a pause between the tick and the registry callback suppresses the digest", function()
+test("a pause between the tick and the ledger callback suppresses the digest", function()
     local files = {}
     local notifies, autocmd, job = {}, nil, nil
     maki = {
         uv = {
-            os_getenv = function() return nil end,
+            os_getenv = function(name)
+                if name == "AI_SDLC_STATE" then return "/state/tree" end
+                return nil
+            end,
             os_homedir = function() return "/home/u" end,
         },
         fs = {
@@ -189,15 +189,16 @@ test("a pause between the tick and the registry callback suppresses the digest",
     }
     eq(house.setup({ session = "D8", state = "/state" }), true)
 
-    -- Paused at the tick: no registry job is started.
+    -- Paused at the tick: no ledger job is started.
     files["/state/agents/paused.json"] = "{}"
     autocmd({ data = { session_id = "D8" } })
-    eq(job, nil, "a paused tick starts no registry job")
+    eq(job, nil, "a paused tick starts no ledger job")
 
     -- Resume, start the job, then pause while it runs.
     files["/state/agents/paused.json"] = nil
     autocmd({ data = { session_id = "D8" } })
-    truthy(job, "the registry job")
+    truthy(job, "the ledger job")
+    eq(job.cwd, "/state/tree", "the scan runs in the state tree")
     files["/state/agents/paused.json"] = "{}"
     job.on_exit(1, 0)
     eq(#notifies, 0, "the callback must re-check the marker")
@@ -221,7 +222,7 @@ local function speak(delivery, digest, last_at, now)
 end
 
 test("a steady digest is delivered exactly three times then silent", function()
-    local digest = "1/5 lanes: alpha\nfinished but open: none\nqueue: 0 todo+approved"
+    local digest = "1/5 lanes: alpha\nfinished but open: none\nqueue: 0 proposed"
     local delivery, last, sent = { digest = nil, count = 0 }, nil, 0
     for tick = 0, 5 do
         local now = tick * 300
@@ -238,7 +239,7 @@ test("a steady digest is delivered exactly three times then silent", function()
 end)
 
 test("a steady digest re-arms after ten quiet intervals", function()
-    local digest = "1/5 lanes: alpha\nfinished but open: none\nqueue: 0 todo+approved"
+    local digest = "1/5 lanes: alpha\nfinished but open: none\nqueue: 0 proposed"
     local delivery, last, sent = { digest = nil, count = 0 }, nil, 0
     local ticks = {}
     for tick = 0, 14 do
@@ -256,8 +257,8 @@ test("a steady digest re-arms after ten quiet intervals", function()
 end)
 
 test("a changed digest resets the count to zero", function()
-    local before = "1/5 lanes: alpha\nfinished but open: none\nqueue: 0 todo+approved"
-    local after = "2/5 lanes: alpha, beta\nfinished but open: alpha\nqueue: 0 todo+approved"
+    local before = "1/5 lanes: alpha\nfinished but open: none\nqueue: 0 proposed"
+    local after = "2/5 lanes: alpha, beta\nfinished but open: alpha\nqueue: 0 proposed"
     local delivery = { digest = nil, count = 0 }
     for _ = 1, 3 do delivery = house.record(delivery, before) end
     eq(delivery.digest, before)
@@ -272,8 +273,8 @@ test("a changed digest resets the count to zero", function()
 end)
 
 test("a digest that returns after changing is capped per occurrence", function()
-    local first = "0/5 lanes\nfinished but open: none\nqueue: 0 todo+approved"
-    local second = "1/5 lanes: alpha\nfinished but open: none\nqueue: 0 todo+approved"
+    local first = "0/5 lanes\nfinished but open: none\nqueue: 0 proposed"
+    local second = "1/5 lanes: alpha\nfinished but open: none\nqueue: 0 proposed"
     local delivery = { digest = nil, count = 0 }
     for _ = 1, 3 do delivery = house.record(delivery, first) end
     eq(house.allowed(delivery, first, 3), false)

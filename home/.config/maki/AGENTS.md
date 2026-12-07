@@ -1,12 +1,13 @@
 # Workflow
 - Start from the problem, not a solution; a suspected approach is context, not the goal
-- Classify every request aloud — quick fix, investigation (read-only), or feature — and act. Features run the `sdlc` skill (research → brainstorm → [grill] → plan → human approval → build → review & fix); quick fixes skip the funnel
-- Resuming: the issues-only registry (`smores56/sdlc`, `$SDLC_REPO`) is driven by `s` (`sdlc tui`), a persistent fzf dashboard needing an interactive shell; agents call the CLI (`sdlc list|show|status|next <n>`) and never resume from conversation memory
+- Classify every request aloud — quick fix, investigation (read-only), or feature — and act. A feature is a file in the state tree, and runs research → brainstorm → [grill] → plan → human approval → build → review & fix; quick fixes skip the funnel
+- Resuming: the ledger is `$AI_SDLC_STATE/features/<slug>/feature.md` with the design it targets and its tasks; agents read the tree (`flow status`, `flow check`, `flow dream`) and never resume from conversation memory. The tree is private; the work org has its own fork
 - `/srv/git` is the repository root: plain clones at `/srv/git/<host>/<owner>/<repo>`; create one with `gc <owner/repo>` (a fish function wrapping `gh repo clone`) and clone nowhere else
 - Worktrees live inside the repo at `<repo>/.worktrees/<slug>`, never beside or nested; create with `git -C <repo> worktree add .worktrees/<slug> -b <branch> origin/main` after `git fetch`, and use the path you named
 - Files for the human go in `~/Documents` (ideas, notes, drafts); every other throwaway file goes in `/tmp`; write nothing else outside the repo
 - Branch shapes: `smores/<slug>` in personal repos; `{ticket}-<slug>` for ticketed and `{type}/<slug>` for unticketed work in employer repos; never hand-build another shape
 - `git fetch` in every worktree before working
+- State may lead code: a design claim can describe what should become true, and `flow dream` reports it `claim-pending` until `[dream] grace_hours` expires. Past that it is drift, not intent
 - Run `research` before non-trivial design and `review` before merging non-trivial changes
 - Behavior-changing work in testable code starts red: `test-driven-development` (failing test → minimal fix → refactor). Config or verification-only changes skip the loop and verify with the repo's checks
 - Before a non-trivial decision stands, spawn a fresh read-only subagent to argue against it
@@ -14,8 +15,8 @@
 - After opening a PR, run the `resolve-pr` skill until it is ready to merge
 - Push immediately after committing (`git push -u origin HEAD`); no `Co-Authored-By` trailers
 - How changes land follows the repo, independent of the classify step:
-  - personal (`/srv/git/github.com/smores56/*`): no PR. Features → worktree → commit and push per change → `review` → **squash merge** to `main` (`git merge --squash`, also `git squash <branch>`; GitHub repos are set to squash-only) → push → remove the worktree and branch (`-D` after confirming the squash landed). Quick fixes commit to `main`. `Refs #<issue>` is fine; close issues with `sdlc`/`gh issue close`
-  - employer (any other `/srv/git/<host>/<org>/<repo>`): every change lands through a PR (`gh pr create`); one PR may cover several SDLC tasks; never merge to main yourself; never file work features in the personal `sdlc` registry — run sdlc phases in conversation with the human approving in chat
+  - personal (`/srv/git/github.com/smores56/*`): no PR. Features → worktree → commit and push per change → `review` → **squash merge** to `main` (`git merge --squash`, also `git squash <branch>`; GitHub repos are set to squash-only) → push → remove the worktree and branch (`-D` after confirming the squash landed). Quick fixes commit to `main`. A landed feature is deleted in the commit that lands its claims
+  - employer (any other `/srv/git/<host>/<org>/<repo>`): every change lands through a PR (`gh pr create`); one PR may cover several state tasks; never merge to main yourself; work features live in the work fork (`smohr-blitzy/ai-sdlc-state`), never in the personal tree
   - third-party checkouts: follow the repo's contribution rules
 
 # Loop
@@ -30,7 +31,7 @@
 - `mise run hooks` once per machine installs the pre-push gate
 
 # Memory
-- Durable facts, preferences, and decisions belong in the repository's own docs, issues, or commit messages
+- Durable facts, preferences, and decisions belong in the repository's own docs, the state tree's decisions, or commit messages
 - Agent session files are task state, not project memory (`~/.local/state/maki/sessions`, `maki --session <id>`); an agent's own memory store is for preferences with no home in a repository
 - Never write secrets, tokens, or transient task state into a repository
 - Never print a secret value: the transcript stores every tool result verbatim. Use `grep -l`/`grep -c`, never `grep -rn` over `~/.config/maki`, `~/.config/*secrets*`, or `~/.local/state/maki`; redact before echoing
