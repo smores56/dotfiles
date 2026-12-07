@@ -739,6 +739,55 @@ test("pane_close records a deliberate close for the watch", function()
     truthy(host.files["/state/agents/workers/worker/closed"], "the close marker")
 end)
 
+test("pane_close writes the close marker before the close RPC", function()
+    host.files["/state/agents/workers/worker.json"] = '{"pane":"terminal_2","tab":"1"}'
+    local at_close
+    local jobstart = maki.fn.jobstart
+    maki.fn.jobstart = function(argv, opts)
+        if host.request and host.request.op == "close_pane" then
+            at_close = host.files["/state/agents/workers/worker/closed"]
+        end
+        return jobstart(argv, opts)
+    end
+    local out = call("pane_close", { pane = "terminal_2" })
+    truthy(type(out) == "string", "pane_close returns its JSON text")
+    truthy(at_close, "the close marker exists when close_pane starts")
+    truthy(host.files["/state/agents/workers/worker/closed"], "the marker survives the close")
+end)
+
+test("a failed pane_close removes the close marker", function()
+    host.files["/state/agents/workers/worker.json"] = '{"pane":"terminal_2","tab":"1"}'
+    local at_close
+    local jobstart = maki.fn.jobstart
+    maki.fn.jobstart = function(argv, opts)
+        if host.request and host.request.op == "close_pane" then
+            at_close = host.files["/state/agents/workers/worker/closed"]
+        end
+        return jobstart(argv, opts)
+    end
+    host.fail.close_pane = "close failed"
+    local out = call("pane_close", { pane = "terminal_2" })
+    eq(out.is_error, true)
+    eq(out.llm_output, "close failed")
+    truthy(at_close, "the close marker exists when the failed close starts")
+    eq(host.files["/state/agents/workers/worker/closed"], nil)
+end)
+
+test("a failed close marker write still closes the pane", function()
+    host.files["/state/agents/workers/worker.json"] = '{"pane":"terminal_2","tab":"1"}'
+    local write = maki.fs.atomic_write
+    maki.fs.atomic_write = function(path, body)
+        if path:match("^/state/agents/workers/[^/]+/closed$") then
+            return nil, "disk full"
+        end
+        return write(path, body)
+    end
+    local out = call("pane_close", { pane = "terminal_2" })
+    truthy(type(out) == "string", "pane_close still succeeds")
+    eq(host.calls.close_pane, 1)
+    eq(host.files["/state/agents/workers/worker/closed"], nil)
+end)
+
 test("pane_rename is ownership-gated and calls rename_pane when marked", function()
     local out = call("pane_rename", { pane = "terminal_2", name = "worker" })
     eq(out.is_error, true)
@@ -831,6 +880,40 @@ test("tab_close closes a tab a dispatch owns", function()
     eq(host.request.tab, 1)
     eq(host.output.closed_tab, 1)
     truthy(host.files["/state/agents/workers/worker/closed"], "the close marker")
+end)
+
+test("tab_close writes the close marker before the close RPC", function()
+    host.files["/state/agents/workers/worker.json"] = '{"pane":"terminal_2","tab":"1"}'
+    local at_close
+    local jobstart = maki.fn.jobstart
+    maki.fn.jobstart = function(argv, opts)
+        if host.request and host.request.op == "close_tab" then
+            at_close = host.files["/state/agents/workers/worker/closed"]
+        end
+        return jobstart(argv, opts)
+    end
+    local out = call("tab_close", { id = 1, force = true })
+    truthy(type(out) == "string", "tab_close returns its JSON text")
+    truthy(at_close, "the close marker exists when close_tab starts")
+    truthy(host.files["/state/agents/workers/worker/closed"], "the marker survives the close")
+end)
+
+test("a failed tab_close removes the close marker", function()
+    host.files["/state/agents/workers/worker.json"] = '{"pane":"terminal_2","tab":"1"}'
+    local at_close
+    local jobstart = maki.fn.jobstart
+    maki.fn.jobstart = function(argv, opts)
+        if host.request and host.request.op == "close_tab" then
+            at_close = host.files["/state/agents/workers/worker/closed"]
+        end
+        return jobstart(argv, opts)
+    end
+    host.fail.close_tab = "close failed"
+    local out = call("tab_close", { id = 1, force = true })
+    eq(out.is_error, true)
+    eq(out.llm_output, "close failed")
+    truthy(at_close, "the close marker exists when the failed close starts")
+    eq(host.files["/state/agents/workers/worker/closed"], nil)
 end)
 
 test("a spawn marker survives a module reload", function()

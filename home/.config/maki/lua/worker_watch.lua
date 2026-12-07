@@ -102,13 +102,15 @@ function M.current(panes, workers)
 end
 
 -- The saved state predates the turn clock, so a bare status is still valid.
+-- Pane ids can be stored prefixed or bare depending on the writer's age, so
+-- normalize on read; the watch compares them against list-panes' bare ids.
 local function entry(value)
   if type(value) == "table" then
     return {
       status = value.status,
       active_at = tonumber(value.active_at) or 0,
       slug = type(value.slug) == "string" and value.slug or nil,
-      pane = value.pane ~= nil and tostring(value.pane) or nil,
+      pane = value.pane ~= nil and M.normalize(value.pane) or nil,
     }
   end
   if type(value) == "string" then return { status = value, active_at = 0 } end
@@ -188,7 +190,11 @@ function M.diff(prev, current, opts)
   for _, pane in ipairs(opts.panes or {}) do present[M.normalize(pane.id)] = true end
   for id, value in pairs(prev or {}) do
     local before = entry(value)
-    local gone = opts.panes == nil or not present[before and before.pane]
+    local pane = before and before.pane
+    -- A pane still in the listing is never gone, whatever shape its id was
+    -- stored under. The close marker is only consumed for a pane that really
+    -- left, so an open pane cannot lose the marker a later tick needs.
+    local gone = opts.panes == nil or pane == nil or not present[pane]
     if before and gone and id ~= opts.session and current[id] == nil
       and (opts.dispatched == nil or opts.dispatched[id]) then
       if not closed_at(opts.closed, id) then
@@ -300,7 +306,7 @@ end
 local function fields(value)
   if type(value) == "table" then
     return value.status, tonumber(value.active_at) or 0, value.slug,
-      value.pane ~= nil and tostring(value.pane) or nil
+      value.pane ~= nil and M.normalize(value.pane) or nil
   end
   return value, 0, nil, nil
 end

@@ -64,6 +64,13 @@ def socket_log(lines):
     return zellij_rpc._blob(5, body) + zellij_rpc._blob(2, b"")
 
 
+def socket_error(lines):
+    if isinstance(lines, str):
+        lines = [lines]
+    body = b"".join(zellij_rpc._blob(1, line) for line in lines)
+    return zellij_rpc._blob(6, body)
+
+
 def recv_exact(conn, size):
     chunks = []
     while size:
@@ -89,6 +96,8 @@ def socket_serve(server, seen, replies):
             reply = replies[variant]
             if isinstance(reply, list):
                 reply = reply.pop(0)
+            if callable(reply):
+                reply = reply()
             conn.sendall(struct.pack("<I", len(reply)) + reply)
 
 
@@ -290,9 +299,19 @@ def run():
         os.makedirs(workers_dir, exist_ok=True)
         with open(os.path.join(workers_dir, worker + ".json"), "w", encoding="utf-8") as handle:
             json.dump({"pane": "terminal_7", "tab": "2", "run": "gap"}, handle)
+        marker = os.path.join(workers_dir, worker, "closed")
+        at_close = []
+
+        def close_observing(path, reply):
+            def handle():
+                at_close.append((path, os.path.isfile(path)))
+                return reply() if callable(reply) else reply
+            return handle
+
+        replies[125] = [close_observing(marker, socket_log([]))]
         code, out = call(env, {"op": "close_pane", "session": "main", "pane": "terminal_7"})
         expect(code == 0 and out["ok"], out)
-        marker = os.path.join(workers_dir, worker, "closed")
+        expect(at_close[-1] == (marker, True), "close_pane wrote the marker before the close")
         expect(os.path.isfile(marker), "close_pane left no marker for the worker")
         expect(open(marker, encoding="utf-8").read().isdigit(), "the marker holds an epoch second")
         lua_env = dict(env)
@@ -304,6 +323,30 @@ def run():
         )
         expect(proc.returncode == 0, "worker_watch: %s%s" % (proc.stdout, proc.stderr))
         expect(not os.path.exists(marker), "the watch consumed the marker")
+
+        # A failed close must remove the marker it wrote so a still-open pane is
+        # watched again instead of silently skipped.
+        failed_worker = "4PbuyNFNYadTZLKCcG53PK"
+        failed_marker = os.path.join(workers_dir, failed_worker, "closed")
+        with open(os.path.join(workers_dir, failed_worker + ".json"), "w", encoding="utf-8") as handle:
+            json.dump({"pane": "terminal_8", "tab": "2", "run": "gap"}, handle)
+        replies[125] = [close_observing(failed_marker, socket_error(["close refused"]))]
+        code, out = call(env, {"op": "close_pane", "session": "main", "pane": "terminal_8"})
+        expect(code == 2 and not out["ok"] and "close refused" in out["error"], out)
+        expect(at_close[-1] == (failed_marker, True), "the marker existed before the failed close")
+        expect(not os.path.exists(failed_marker), "a failed close left the marker behind")
+
+        # A marker that cannot be written must not turn a successful close into
+        # an error.
+        blocked_worker = "5Hohi8ZRJRsz12DBeA5Bbh"
+        with open(os.path.join(workers_dir, blocked_worker + ".json"), "w", encoding="utf-8") as handle:
+            json.dump({"pane": "terminal_9", "tab": "2", "run": "gap"}, handle)
+        with open(os.path.join(workers_dir, blocked_worker), "w", encoding="utf-8") as handle:
+            handle.write("not a directory")
+        replies[125] = [socket_log([])]
+        code, out = call(env, {"op": "close_pane", "session": "main", "pane": "terminal_9"})
+        expect(code == 0 and out["ok"], "a failed marker write still closed the pane")
+        replies[125] = socket_log([])
 
         code, out = call(env, {"op": "rename_pane", "session": "main", "pane": "6", "name": "doc"})
         expect(code == 0 and out["ok"], out)

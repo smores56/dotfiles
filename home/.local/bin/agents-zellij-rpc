@@ -185,12 +185,14 @@ def _mark_closed(kind, number):
     """Leave the marker worker_watch consumes beside the worker's dispatch record.
 
     The Lua pane_close tool writes the same marker, but the orchestrator closes
-    through this helper directly; writing it at the close choke point is what
-    keeps those closes out of the vanished notice. A write failure must not turn
-    a successful close into an error.
+    through this helper directly; writing it before the close is what keeps a
+    tick in the close window out of the vanished notice. A write failure must
+    not turn a successful close into an error, so the caller gets either the
+    marker path it must remove on failure or None.
     """
     if kind != "terminal":
-        return
+        return None
+    marker = None
     for record in agents_zellij.agents_state().joinpath("workers").glob("*.json"):
         try:
             doc = json.loads(record.read_text(encoding="utf-8"))
@@ -202,19 +204,36 @@ def _mark_closed(kind, number):
         if pane_kind != kind or str(pane_number) != str(number):
             continue
         marker = record.with_suffix("") / "closed"
-        try:
-            marker.parent.mkdir(parents=True, exist_ok=True)
-            pending = marker.with_name(marker.name + ".tmp")
-            pending.write_text(str(int(time.time())), encoding="utf-8")
-            os.replace(pending, marker)
-        except OSError:
-            return
+        break
+    if marker is None:
+        return None
+    try:
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        pending = marker.with_name(marker.name + ".tmp")
+        pending.write_text(str(int(time.time())), encoding="utf-8")
+        os.replace(pending, marker)
+    except OSError:
+        return None
+    return marker
+
+
+def _unmark_closed(marker):
+    if marker is None:
+        return
+    try:
+        marker.unlink()
+    except OSError:
+        pass
 
 
 def op_close_pane(session, request):
     kind, number = _pane(request)
-    result = zellij_rpc.close_pane(session, number, kind)
-    _mark_closed(kind, number)
+    marker = _mark_closed(kind, number)
+    try:
+        result = zellij_rpc.close_pane(session, number, kind)
+    except Exception:
+        _unmark_closed(marker)
+        raise
     return _result(session, result)
 
 

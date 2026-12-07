@@ -473,20 +473,35 @@ local function worker_panes()
 end
 
 -- One marker per deliberately closed worker pane, so worker_watch suppresses
--- the vanished notice instead of inferring intent from timing.
+-- the vanished notice instead of inferring intent from timing. The caller
+-- writes the marker before the close RPC so a tick in that window stays quiet.
+-- Returns the paths it wrote, for the caller to remove if the close fails; a
+-- write failure is tolerated and simply leaves that pane unmarked.
 local function mark_closed(panes, tab)
   local workers = worker_panes()
+  local marked = {}
   for _, candidate in ipairs(panes or {}) do
     if not candidate.is_plugin and (tab == nil or candidate.tab_id == tab) then
       local _, number = pane_ref(pane_id(candidate))
       local id = workers[number]
       if id then
-        local ok, err = sessions.mark_closed(id)
-        if not ok and maki.log and maki.log.warn then
+        local path, err = sessions.mark_closed(id)
+        if path then
+          marked[#marked + 1] = path
+        elseif maki.log and maki.log.warn then
           maki.log.warn("agents_tools: close marker: " .. tostring(err))
         end
       end
     end
+  end
+  return marked
+end
+
+-- A close that failed leaves its panes open, so the marker must not keep them
+-- unwatched.
+local function unmark_closed(marked)
+  for _, path in ipairs(marked or {}) do
+    maki.fs.rm(path, { force = true })
   end
 end
 
@@ -643,9 +658,12 @@ local function pane_close(input)
   -- force covers unseen attention, never ownership.
   local ownership = guard_owned(pane)
   if ownership then return tool_error(ownership) end
+  local marked = mark_closed({ pane })
   local result, rpc_err = rpc({ op = "close_pane", pane = pane_id(pane) })
-  if not result then return tool_error(rpc_err) end
-  mark_closed({ pane })
+  if not result then
+    unmark_closed(marked)
+    return tool_error(rpc_err)
+  end
   local tab_id = pane.tab_id
   if tab_is_empty(panes, tab_id, pane) then
     local after, after_err = list_op("list_panes")
@@ -731,9 +749,12 @@ local function tab_close(input)
   -- force covers unseen attention, never ownership.
   local ownership = guard_owned_tab(tab_id, panes)
   if ownership then return tool_error(ownership) end
+  local marked = mark_closed(panes, tab_id)
   local result, rpc_err = rpc({ op = "close_tab", tab = tab_id })
-  if not result then return tool_error(rpc_err) end
-  mark_closed(panes, tab_id)
+  if not result then
+    unmark_closed(marked)
+    return tool_error(rpc_err)
+  end
   return emit({ session = result.session, closed_tab = tab_id })
 end
 

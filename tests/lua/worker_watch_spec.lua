@@ -128,6 +128,84 @@ test("a deliberately closed pane leaves no vanished notice", function()
     eq(prev["w"], nil)
 end)
 
+test("a stored prefixed pane that is still open keeps its close marker", function()
+    local consumed = 0
+    local n, prev = watch.tick({
+        prev = { w = { status = "Working", active_at = 0, slug = "lang-fix", pane = "terminal_88" } },
+        workers = {},
+        panes = { pane(88, "Working", "") },
+        dispatched = { w = "lang-fix" },
+        session = "D8",
+        closed = function() consumed = consumed + 1; return true end,
+        notify = function() error("an open pane must not notify") end,
+    })
+    eq(n, 0)
+    eq(consumed, 0, "an open pane never consumes the marker")
+    eq(prev["w"].pane, "88")
+end)
+
+test("a marked vanish is silent when the stored pane was prefixed", function()
+    local workers = watch.workers({
+        { id = "w", title = "worker", pane = "terminal_88" },
+    }, { pane = "38", session = "D8" })
+    local sent = {}
+    local n = watch.tick({
+        prev = { w = { status = "Working", active_at = 0, slug = "lang-fix", pane = "terminal_88" } },
+        workers = workers,
+        panes = {},
+        dispatched = { w = "lang-fix" },
+        session = "D8",
+        closed = { w = true },
+        notify = function(note) sent[#sent + 1] = note; return true end,
+    })
+    eq(n, 0)
+    eq(#sent, 0)
+end)
+
+test("the watch consumes a close marker through the writer's path and session id", function()
+    local wrote = {}
+    maki = {
+        uv = {
+            os_getenv = function(name)
+                if name == "XDG_STATE_HOME" then return "/state" end
+                return nil
+            end,
+            os_homedir = function() return "/home/s" end,
+        },
+        fs = {
+            read = function(path) return wrote[path] end,
+            rm = function(path) wrote[path] = nil; return true end,
+            dirname = function(path) return path:match("^(.*)/[^/]+$") end,
+            mkdir = function() return true end,
+            atomic_write = function(path, body) wrote[path] = body; return true end,
+        },
+        log = { warn = function() end },
+    }
+    local sessions = require("sessions")
+    local id = "F5da5eJQAx5wcRrS9eGdAY"
+    local marker = sessions.mark_closed(id)
+    eq(marker, "/state/agents/workers/" .. id .. "/closed")
+    local root = watch.root("/state")
+    local seen_id, seen_path
+    local n = watch.tick({
+        prev = { [id] = { status = "Working", active_at = 0, slug = "land-factory-core", pane = "232" } },
+        workers = {},
+        panes = {},
+        dispatched = { [id] = "land-factory-core" },
+        session = "D8",
+        closed = function(name)
+            seen_id = name
+            seen_path = sessions.closed_path(root, name)
+            return sessions.take_closed(root, name)
+        end,
+        notify = function() error("a marked vanish must be silent") end,
+    })
+    eq(n, 0)
+    eq(seen_id, id)
+    eq(seen_path, marker)
+    eq(wrote[marker], nil, "the marker was consumed through the writer's path")
+end)
+
 test("only non-plugin panes owned by a session become observations", function()
     local workers = { ["80"] = { id = "w", name = "worker" } }
     local rows = watch.current({
