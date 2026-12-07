@@ -26,6 +26,10 @@ none	home/.config/lazygit/config.yml
 none	home/.config/maki/permissions.toml
 # home/.config/maki/plugin.toml: maki plugins, parsed by syntax.bats
 none	home/.config/maki/plugin.toml
+# home/.config/user-dirs.conf: user dirs update toggle, read by the suite below
+none	home/.config/user-dirs.conf
+# home/.config/user-dirs.dirs: the dir list install-user-dirs.sh creates
+none	home/.config/user-dirs.dirs
 # home/.config/yazi/yazi.toml: yazi config, parsed by syntax.bats
 none	home/.config/yazi/yazi.toml
 # scripts/build-cbonsai.sh: build script, syntax-checked by the statics
@@ -42,6 +46,7 @@ tags	tests/tags.bats
 prune-dotfile-state	scripts/prune-dotfile-state.sh home/.config/gh/*
 detect-envs	scripts/detect-envs.sh
 install-maki	scripts/install-maki.sh
+install-user-dirs	scripts/install-user-dirs.sh
 sops-policy	scripts/sops-policy.py home/.config/sops/sops.yaml
 sops-age-key-contract	identity/.local/bin/sops-age-key home/.config/sops/* secrets/dotfiles.json
 sops-age-key	identity/.local/bin/sops-age-key home/.config/sops/*

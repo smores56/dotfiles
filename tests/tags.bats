@@ -20,6 +20,8 @@ home/.config/helix/config.toml
 home/.config/lazygit/config.yml
 home/.config/maki/permissions.toml
 home/.config/maki/plugin.toml
+home/.config/user-dirs.conf
+home/.config/user-dirs.dirs
 home/.config/yazi/yazi.toml
 scripts/build-cbonsai.sh
 scripts/build-yubikey-touch-detector.sh
