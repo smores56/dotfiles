@@ -16,6 +16,10 @@ setup() {
     export XDG_STATE_HOME=$BATS_TEST_TMPDIR/state
     export PRESENCE=$XDG_STATE_HOME/agents/sessions
     mkdir -p "$PRESENCE"
+    export WORKERS=$XDG_STATE_HOME/agents/workers
+    mkdir -p "$WORKERS"
+    export PARKED=$XDG_STATE_HOME/agents/parked
+    mkdir -p "$PARKED"
     export SESSIONS=$BATS_TEST_TMPDIR/sessions
     : > "$SESSIONS"
     export PANES=$BATS_TEST_TMPDIR/panes
@@ -77,6 +81,19 @@ path, ident, cwd = sys.argv[1:]
 json.dump([{"id": ident, "title": "old", "cwd": cwd, "updated_at": 0}], open(path, "w"))
 PY
 }
+
+# lane <id> <name>: the dispatch mapping that ties a session id to its lane slug.
+lane() {
+    python3 - "$WORKERS/$1.json" "$1" "$2" <<'PY'
+import json, sys
+path, ident, name = sys.argv[1:]
+json.dump({"run": "run1", "task": "task1", "tab": "agents", "name": name,
+           "pane": "terminal_9"}, open(path, "w"))
+PY
+}
+
+# brief <name>: a park brief, recognized by its existence at that name.
+brief() { printf '{"lane": "%s"}\n' "$1" > "$PARKED/$1.json"; }
 
 @test "the launcher is a valid python script" {
     run python3 -c 'import sys; compile(open(sys.argv[1]).read(), sys.argv[1], "exec")' "$launcher"
@@ -176,4 +193,35 @@ PY
     assert_failure 2
     run grep -qF "usage: " <<<"$stderr"
     assert_success
+}
+
+@test "reopening a live lane retires its park brief" {
+    presence D8ji69XbVZJDpber7Mt5G1 terminal_25 smorespro
+    panes 25
+    lane D8ji69XbVZJDpber7Mt5G1 housekeeping-poll
+    brief housekeeping-poll
+    run "$launcher" D8ji69XbVZJDpber7Mt5G1
+    assert_success
+    [ ! -e "$PARKED/housekeeping-poll.json" ]
+}
+
+@test "resuming a stored lane retires its park brief" {
+    stored 3nH4kP2xQ8mZ7wV1cR6yTd "$BATS_TEST_TMPDIR/repo"
+    mkdir -p "$BATS_TEST_TMPDIR/repo"
+    lane 3nH4kP2xQ8mZ7wV1cR6yTd housekeeping-poll
+    brief housekeeping-poll
+    run "$launcher" 3nH4kP2xQ8mZ7wV1cR6yTd
+    assert_success
+    assert_log 'maki -r 3nH4kP2xQ8mZ7wV1cR6yTd'
+    [ ! -e "$PARKED/housekeeping-poll.json" ]
+}
+
+@test "reopening a lane leaves another lane's park brief alone" {
+    presence D8ji69XbVZJDpber7Mt5G1 terminal_25 smorespro
+    panes 25
+    lane D8ji69XbVZJDpber7Mt5G1 housekeeping-poll
+    brief other-lane
+    run "$launcher" D8ji69XbVZJDpber7Mt5G1
+    assert_success
+    [ -e "$PARKED/other-lane.json" ]
 }

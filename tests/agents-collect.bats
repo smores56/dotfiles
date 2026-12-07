@@ -18,7 +18,8 @@ setup() {
     export XDG_STATE_HOME=$BATS_TEST_TMPDIR/state
     export WORKERS=$XDG_STATE_HOME/agents/workers
     export RUNS=$XDG_STATE_HOME/agents/runs
-    mkdir -p "$WORKERS"
+    export PARKED=$XDG_STATE_HOME/agents/parked
+    mkdir -p "$WORKERS" "$PARKED"
     # The pane table decides the sweep, and this mapping's pane is still live:
     # the exit event below is what collects it.
     export PANES=$BATS_TEST_TMPDIR/panes
@@ -59,6 +60,9 @@ PY
 
 # task_dir <run> <task>: the directory agents-run start created.
 task_dir() { mkdir -p "$RUNS/$1/tasks/$2"; }
+
+# brief <name>: a park brief, recognized by its existence at that name.
+brief() { printf '{"lane": "%s"}\n' "$1" > "$PARKED/$1.json"; }
 
 # watch [<log line>]: run the daemon until it logs <log line>, or for one full
 # retry cycle when the test expects nothing, then stop it the way the unit does.
@@ -151,6 +155,36 @@ watch() {
     task_dir run1 task1
     printf '[]\n' > "$PANES"
     : > "$EVENTS"
+    watch 'agents-run collect --task-dir'
+    assert_equal "$daemon_status" 0
+    run grep -c "^agents-run collect --task-dir $RUNS/run1/tasks/task1$" "$LOG"
+    assert_output 1
+}
+
+@test "a park brief skips only the lane it names" {
+    worker w1 run1 task1 terminal_7
+    worker w2 run2 task2 terminal_8
+    task_dir run1 task1
+    task_dir run2 task2
+    brief w1
+    # Both panes are gone, so both lanes are due; the brief alone must skip w1.
+    printf '[]\n' > "$PANES"
+    : > "$EVENTS"
+    watch 'agents-run collect --task-dir'
+    assert_equal "$daemon_status" 0
+    refute_log "agents-run collect --task-dir $RUNS/run1/tasks/task1"
+    run grep -c "^agents-run collect --task-dir $RUNS/run2/tasks/task2$" "$LOG"
+    assert_output 1
+}
+
+@test "a lane collects once its park brief is retired" {
+    worker w1 run1 task1 terminal_7
+    task_dir run1 task1
+    brief w1
+    watch
+    assert_equal "$daemon_status" 0
+    refute_log 'agents-run collect'
+    rm "$PARKED/w1.json"
     watch 'agents-run collect --task-dir'
     assert_equal "$daemon_status" 0
     run grep -c "^agents-run collect --task-dir $RUNS/run1/tasks/task1$" "$LOG"

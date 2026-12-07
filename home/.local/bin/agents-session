@@ -77,6 +77,28 @@ def brief(rest):
     return None
 
 
+def retire(session_id):
+    """Drop the park brief for a lane the human is reopening.
+
+    The brief is what keeps agents-collect from gating a parked lane, so it has
+    to go before the lane can produce a verdict again.
+    """
+    try:
+        record = json.loads(
+            (agents_zellij.agents_state() / "workers" / (session_id + ".json")).read_text())
+    except (OSError, ValueError):
+        return
+    name = record.get("name") if isinstance(record, dict) else None
+    if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", name):
+        return
+    try:
+        (agents_zellij.agents_state() / "parked" / (name + ".json")).unlink()
+    except FileNotFoundError:
+        return
+    except OSError as error:
+        sys.stderr.write("agents-session: cannot retire the brief for %s: %s\n" % (name, error))
+
+
 def run(argv):
     try:
         os.execvp(argv[0], argv)
@@ -93,6 +115,7 @@ def main(argv):
     if not re.fullmatch(r"[A-Za-z0-9._-]+", session_id) or ".." in session_id:
         sys.stderr.write("agents-session: invalid session id\n")
         return 2
+    retire(session_id)
 
     record = presence(session_id)
     if record and focus(*record):

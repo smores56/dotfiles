@@ -32,6 +32,7 @@ import agents_zellij
 AGENTS_RUN = os.environ.get("AGENTS_RUN_BIN") or "agents-run"
 WORKERS = agents_zellij.agents_state() / "workers"
 RUNS = agents_zellij.agents_state() / "runs"
+PARKED = agents_zellij.agents_state() / "parked"
 
 # The shape agents-run accepts: a component that does not match it, or one that
 # is only dots, would escape the runs directory this path is built from.
@@ -98,6 +99,12 @@ def collected(task_dir):
     return status in VERDICTS
 
 
+def parked(record):
+    """Whether a park brief says this lane was drained and must not be gated."""
+    name = record.get("name")
+    return safe_id(name) and (PARKED / (name + ".json")).exists()
+
+
 def collect(record, done):
     """Collect one task; a collect that fails without a verdict is retried.
 
@@ -107,6 +114,8 @@ def collect(record, done):
     """
     key = (record["run"], record["task"])
     task_dir = RUNS / record["run"] / "tasks" / record["task"]
+    if parked(record):
+        return False
     with worker_lock:
         if key in done or key in active:
             return False
