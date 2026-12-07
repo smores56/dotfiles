@@ -15,6 +15,12 @@ M.DRAIN_TIMEOUT_MS = 10 * 60 * 1000
 M.DRAIN_POLL_MS = 1000
 M.DRAIN_GRACE_MS = 2000
 
+-- Queued to every live lane before the drain waits, through the same inbox
+-- path send_message uses: a running lane gets a chance to stop on its own.
+M.WRAP_UP = "The factory is pausing: wrap up now. Finish only the current step,"
+  .. " commit your work, report to the orchestrator, and stop. Do not start new"
+  .. " work."
+
 -- Attention statuses that still mean a turn is running. Everything else is a
 -- safe point: idle/done, a question, or a failed turn all mean no more output
 -- is coming without the human.
@@ -409,44 +415,63 @@ local function attention_status(row)
   return type(attention) == "table" and attention.status or nil
 end
 
--- Wait until every lane that started Working leaves that state, bounded by one
--- shared deadline so a single stuck turn cannot hold the drain past ten
--- minutes. A pane that disappears counts as resting: its lane is already gone.
+-- Wait until every lane that started Working reaches a safe point, bounded by
+-- one shared deadline so a single stuck turn cannot hold the drain past ten
+-- minutes. {on_rest(lane, panes)} runs the moment that lane settles, so a fast
+-- lane is parked without waiting on a slow one; lanes still working at the
+-- deadline are handed over too, because the deadline is the cut. A pane that
+-- disappears counts as resting: its lane is already gone. A list-panes failure
+-- names the lanes still pending so the caller can report partial progress.
 function M.wait(lanes, opts)
   opts = opts or {}
+  lanes = lanes or {}
   local ops = opts.ops_resolved or M.system(opts)
   local timeout = opts.timeout_ms or M.DRAIN_TIMEOUT_MS
   local poll = opts.poll_ms or M.DRAIN_POLL_MS
+  local on_rest = opts.on_rest
   local panes = opts.panes
   if panes == nil then
     local err
     panes, err = ops.list_panes(opts.host)
-    if not panes then return nil, err end
+    if not panes then return nil, err, lanes end
   end
   local now = ops.now()
-  local pending, deadlines = {}, {}
-  for _, lane in ipairs(lanes or {}) do
+  local deadline = now + timeout
+  local pending = {}
+  for _, lane in ipairs(lanes) do
     local row = live_row(panes, lane.pane)
-    if row and not M.resting(attention_status(row)) then
-      pending[lane.id] = lane
-      deadlines[lane.id] = now + timeout
-    end
+    if row and not M.resting(attention_status(row)) then pending[lane.id] = lane end
+  end
+  for _, lane in ipairs(lanes) do
+    if not pending[lane.id] and on_rest then on_rest(lane, panes) end
   end
   while next(pending) ~= nil do
     now = ops.now()
-    local earliest
-    for _, deadline in pairs(deadlines) do
-      if not earliest or deadline < earliest then earliest = deadline end
-    end
-    if not earliest or now >= earliest then break end
-    local step = math.min(poll, earliest - now)
-    ops.sleep(step)
+    if now >= deadline then break end
+    ops.sleep(math.min(poll, deadline - now))
     local next_panes, err = ops.list_panes(opts.host)
-    if not next_panes then return nil, err end
+    if not next_panes then
+      local still = {}
+      for _, lane in ipairs(lanes) do
+        if pending[lane.id] then still[#still + 1] = lane end
+      end
+      return nil, err, still
+    end
     panes = next_panes
-    for id in pairs(pending) do
-      local row = live_row(panes, pending[id].pane)
-      if not row or M.resting(attention_status(row)) then pending[id] = nil end
+    for _, lane in ipairs(lanes) do
+      if pending[lane.id] then
+        local row = live_row(panes, lane.pane)
+        if not row or M.resting(attention_status(row)) then
+          pending[lane.id] = nil
+          if on_rest then on_rest(lane, panes) end
+        end
+      end
+    end
+  end
+  for _, lane in ipairs(lanes) do
+    if pending[lane.id] then
+      pending[lane.id] = nil
+      if on_rest then on_rest(lane, panes) end
     end
   end
   return panes
@@ -608,9 +633,22 @@ function M.park_lane(lane, ctx)
   return { parked = true, head = head, touched = touched, reaped = reaped, survivors = survivors }
 end
 
--- Drain every lane in name order. A missing pane reaps and reports without a
+-- The drain queues through inbox.enqueue, the same on-disk queue send_message
+-- writes: factory loads before inbox, so the require has to stay lazy.
+local function inbox_enqueue(message)
+  local ok, inbox = pcall(require, "inbox")
+  if not ok or type(inbox) ~= "table" or type(inbox.enqueue) ~= "function" then
+    return nil, "inbox unavailable: " .. tostring(inbox)
+  end
+  return inbox.enqueue(message)
+end
+
+-- Drain every lane in name order, parking each as it settles. A wrap-up message
+-- goes to every live lane first. A missing pane reaps and reports without a
 -- brief; an unconfirmed pane is never closed; a list-panes failure closes
--- nothing at all because the board is unknown.
+-- nothing at all because the board is unknown. One lane's failure is recorded
+-- and the rest continue; a throw or cancellation mid-drain returns the lanes
+-- parked so far alongside which are still working and which failed.
 function M.drain(opts)
   opts = opts or {}
   local root = opts.root or M.root()
@@ -619,50 +657,19 @@ function M.drain(opts)
   local host = opts.host
   if host == nil then host = maki.uv.os_getenv("ZELLIJ_SESSION_NAME") end
   local lanes = opts.lanes or M.load_lanes({ root = root, io = io })
-  local result = { ok = true, parked = {}, gone = {}, failed = {}, reaped = {}, lines = {} }
-
-  local panes, list_err = opts.panes, nil
-  if panes == nil then panes, list_err = ops.list_panes(host) end
-  if panes == nil then
-    result.ok = false
-    result.lines[#result.lines + 1] = "failed drain: list-panes failed: " .. tostring(list_err)
-    return result
-  end
-
-  local waited, wait_err = M.wait(lanes, {
-    ops_resolved = ops,
-    host = host,
-    panes = panes,
-    timeout_ms = opts.timeout_ms,
-    poll_ms = opts.poll_ms,
-  })
-  if not waited then
-    result.ok = false
-    result.lines[#result.lines + 1] = "failed drain: list-panes failed while waiting: "
-      .. tostring(wait_err)
-    return result
-  end
-  panes = waited
-
-  local parked_dir = M.parked_dir(root)
-  local made, mkdir_err = io.mkdir(parked_dir, { parents = true })
-  if not made then
-    result.ok = false
-    result.lines[#result.lines + 1] = "failed drain: could not make " .. parked_dir
-      .. ": " .. tostring(mkdir_err)
-    return result
-  end
-
-  local ctx = {
-    ops = ops,
-    io = io,
-    host = host,
-    panes = panes,
-    parked_dir = parked_dir,
-    grace_ms = opts.grace_ms,
+  local result = {
+    ok = true, parked = {}, gone = {}, failed = {}, reaped = {},
+    still_working = {}, lines = {},
   }
-  for _, lane in ipairs(lanes) do
-    local outcome = M.park_lane(lane, ctx)
+  local settled = {}
+
+  local function fail(line)
+    result.ok = false
+    result.lines[#result.lines + 1] = line
+  end
+
+  local function record(lane, outcome)
+    settled[lane.id] = true
     if outcome.parked then
       result.parked[#result.parked + 1] = { name = lane.name, id = lane.id, head = outcome.head }
       result.lines[#result.lines + 1] = string.format(
@@ -672,9 +679,8 @@ function M.drain(opts)
       result.gone[#result.gone + 1] = lane.name
       result.lines[#result.lines + 1] = "already gone " .. lane.name
     else
-      result.ok = false
+      fail("failed " .. tostring(lane.name) .. ": " .. tostring(outcome.error))
       result.failed[#result.failed + 1] = { lane = lane.name, error = outcome.error }
-      result.lines[#result.lines + 1] = "failed " .. tostring(lane.name) .. ": " .. tostring(outcome.error)
     end
     if outcome.reaped and outcome.reaped > 0 then
       result.reaped[#result.reaped + 1] = {
@@ -685,11 +691,94 @@ function M.drain(opts)
       )
     end
     if outcome.survivors and outcome.survivors > 0 then
-      result.ok = false
-      result.lines[#result.lines + 1] = string.format(
+      fail(string.format(
         "failed %s: %d processes survived SIGKILL", lane.name, outcome.survivors
-      )
+      ))
     end
+  end
+
+  local send = opts.enqueue or inbox_enqueue
+  local ctx = {
+    ops = ops,
+    io = io,
+    host = host,
+    panes = nil,
+    parked_dir = M.parked_dir(root),
+    grace_ms = opts.grace_ms,
+  }
+
+  local function run()
+    local panes, list_err = opts.panes, nil
+    if panes == nil then panes, list_err = ops.list_panes(host) end
+    if panes == nil then
+      result.error = tostring(list_err)
+      fail("failed drain: list-panes failed: " .. tostring(list_err))
+      return
+    end
+
+    for _, lane in ipairs(lanes) do
+      if live_row(panes, lane.pane) then
+        local sent, path, send_err = pcall(send, {
+          id = lane.id, text = M.WRAP_UP, from = opts.from or "factory",
+        })
+        local why
+        if not sent then why = tostring(path) end
+        if not sent or not path then
+          if not why then why = tostring(send_err) end
+          fail("failed " .. tostring(lane.name) .. ": could not queue wrap-up: " .. why)
+          result.failed[#result.failed + 1] = {
+            lane = lane.name, error = "could not queue wrap-up: " .. why,
+          }
+        end
+      end
+    end
+
+    local made, mkdir_err = io.mkdir(ctx.parked_dir, { parents = true })
+    if not made then
+      result.error = tostring(mkdir_err)
+      fail("failed drain: could not make " .. ctx.parked_dir .. ": " .. tostring(mkdir_err))
+      return
+    end
+
+    ctx.panes = panes
+    local waited, wait_err = M.wait(lanes, {
+      ops_resolved = ops,
+      host = host,
+      panes = panes,
+      timeout_ms = opts.timeout_ms,
+      poll_ms = opts.poll_ms,
+      on_rest = function(lane, current)
+        ctx.panes = current or ctx.panes
+        local ok, outcome = pcall(M.park_lane, lane, ctx)
+        if not ok then outcome = { failed = true, error = tostring(outcome) } end
+        record(lane, outcome)
+      end,
+    })
+    if not waited then
+      result.error = tostring(wait_err)
+      fail("failed drain: list-panes failed while waiting: " .. tostring(wait_err))
+    end
+  end
+
+  local ok, err = pcall(run)
+  if not ok then
+    result.error = tostring(err)
+    fail("aborted drain: " .. tostring(err))
+  end
+
+  local still = {}
+  for _, lane in ipairs(lanes) do
+    if not settled[lane.id] then still[#still + 1] = lane.name end
+  end
+  result.still_working = still
+  if result.error then
+    local parked, failed = {}, {}
+    for _, entry in ipairs(result.parked) do parked[#parked + 1] = entry.name end
+    for _, entry in ipairs(result.failed) do failed[#failed + 1] = entry.lane end
+    result.lines[#result.lines + 1] = string.format(
+      "drain progress: parked [%s]; still working [%s]; failed [%s]",
+      table.concat(parked, ", "), table.concat(still, ", "), table.concat(failed, ", ")
+    )
   end
   if #lanes == 0 then result.lines[#result.lines + 1] = "no live lanes to drain" end
   return result

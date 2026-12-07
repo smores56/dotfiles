@@ -106,6 +106,7 @@ local function fake_ops(state)
     ops.list_panes = function(host)
         state.polls = state.polls + 1
         state.host = host
+        if type(state.panes) == "function" then return state.panes(host, state) end
         return state.panes
     end
     ops.run = function(argv)
@@ -122,6 +123,14 @@ local function fake_ops(state)
         if signal == "TERM" then state.cwds[pid] = nil end
     end
     return ops
+end
+
+local function fake_enqueue(state)
+    state.messages = state.messages or {}
+    return function(message)
+        state.messages[#state.messages + 1] = message
+        return "/state/agents/queue/" .. message.id .. "/inbox/1.json"
+    end
 end
 
 local function git_run(state)
@@ -208,6 +217,7 @@ test("drain waits for TurnEnd but cuts a working lane at ten minutes", function(
         root = ROOT,
         io = fs,
         ops = fake_ops(state),
+        enqueue = fake_enqueue(state),
         host = HOST,
         lanes = { lane() },
         poll_ms = 1000,
@@ -234,6 +244,7 @@ test("drain commits uncommitted work as wip and runs no gate", function()
         root = ROOT,
         io = fs,
         ops = fake_ops(state),
+        enqueue = fake_enqueue(state),
         host = HOST,
         lanes = { lane() },
     })
@@ -264,6 +275,7 @@ test("drain refuses to close a pane its records do not own", function()
         root = ROOT,
         io = fs,
         ops = fake_ops(state),
+        enqueue = fake_enqueue(state),
         host = HOST,
         lanes = { owned },
     })
@@ -293,6 +305,7 @@ test("a gone pane is reaped without a brief and never reaps the drain", function
         root = ROOT,
         io = fs,
         ops = fake_ops(state),
+        enqueue = fake_enqueue(state),
         host = HOST,
         lanes = { lane() },
     })
@@ -307,6 +320,163 @@ test("a gone pane is reaped without a brief and never reaps the drain", function
     eq(#state.kills, 1)
     eq(state.kills[1].pid, 20)
     eq(state.kills[1].sig, "TERM")
+end)
+
+test("drain queues a wrap-up message to every live lane before waiting", function()
+    local fs = memory()
+    local alpha = lane()
+    local beta = lane()
+    beta.id = "betaid"
+    beta.name = "beta"
+    beta.pane = "terminal_4"
+    beta.presence_pane = "terminal_4"
+    beta.worktree = "/repo/.worktrees/beta"
+    local state = { panes = { pane(3, "Working"), pane(4, "Working") } }
+    state.run = git_run(state)
+    local result = factory.drain({
+        root = ROOT,
+        io = fs,
+        ops = fake_ops(state),
+        enqueue = fake_enqueue(state),
+        host = HOST,
+        lanes = { alpha, beta },
+        timeout_ms = 1000,
+    })
+    eq(result.ok, true)
+    eq(#state.messages, 2)
+    eq(state.messages[1].id, "laneid")
+    eq(state.messages[2].id, "betaid")
+    contains(state.messages[1].text, "factory is pausing")
+    contains(state.messages[1].text, "Do not start new work")
+    contains(state.messages[2].text, "Do not start new work")
+end)
+
+test("a settled lane parks before another lane reaches the shared deadline", function()
+    local fs = memory()
+    local alpha = lane()
+    local beta = lane()
+    beta.id = "betaid"
+    beta.name = "beta"
+    beta.pane = "terminal_4"
+    beta.presence_pane = "terminal_4"
+    beta.worktree = "/repo/.worktrees/beta"
+    local state = {
+        head = "headsha",
+        branch = "smores/alpha",
+        panes = function(_, st)
+            local out = {}
+            if st.now < 1000 then out[#out + 1] = pane(3, "Working")
+            else out[#out + 1] = pane(3, "Idle") end
+            if st.now < 3000 then out[#out + 1] = pane(4, "Working")
+            else out[#out + 1] = pane(4, "Idle") end
+            return out
+        end,
+    }
+    local git = git_run(state)
+    state.run = function(argv)
+        local key = table.concat(argv, " ")
+        if key:find("close-pane", 1, true) then
+            state.close_times = state.close_times or {}
+            state.close_times[key] = state.now
+        end
+        return git(argv)
+    end
+    local result = factory.drain({
+        root = ROOT,
+        io = fs,
+        ops = fake_ops(state),
+        enqueue = fake_enqueue(state),
+        host = HOST,
+        lanes = { alpha, beta },
+        timeout_ms = 3000,
+        poll_ms = 1000,
+    })
+    eq(result.ok, true)
+    eq(#result.parked, 2)
+    eq(fs.files[PARKED .. "/alpha.json"] ~= nil, true)
+    eq(fs.files[PARKED .. "/beta.json"] ~= nil, true)
+    eq(state.close_times["zellij --session host action close-pane --pane-id terminal_3"], 1000)
+    eq(state.close_times["zellij --session host action close-pane --pane-id terminal_4"], 3000)
+    eq(state.now, 3000)
+end)
+
+test("one lane's failed commit does not stop the other lanes parking", function()
+    local fs = memory()
+    local alpha = lane()
+    local beta = lane()
+    beta.id = "betaid"
+    beta.name = "beta"
+    beta.pane = "terminal_4"
+    beta.presence_pane = "terminal_4"
+    beta.worktree = "/repo/.worktrees/beta"
+    local state = {
+        panes = { pane(3, "Idle"), pane(4, "Idle") },
+        dirty = " M home/a.lua\n",
+        head = "headsha",
+        branch = "smores/alpha",
+    }
+    local git = git_run(state)
+    state.run = function(argv)
+        local key = table.concat(argv, " ")
+        if key:find("commit", 1, true) and key:find("wip(alpha)", 1, true) then
+            return { stdout = "", stderr = "commit exploded", exit_code = 1 }
+        end
+        return git(argv)
+    end
+    local result = factory.drain({
+        root = ROOT,
+        io = fs,
+        ops = fake_ops(state),
+        enqueue = fake_enqueue(state),
+        host = HOST,
+        lanes = { alpha, beta },
+    })
+    eq(result.ok, false)
+    eq(#result.failed, 1)
+    eq(result.failed[1].lane, "alpha")
+    eq(#result.parked, 1)
+    eq(result.parked[1].name, "beta")
+    eq(fs.files[PARKED .. "/alpha.json"], nil)
+    eq(fs.files[PARKED .. "/beta.json"] ~= nil, true)
+end)
+
+test("a cancelled drain reports parked and still-working lanes mid-way", function()
+    local fs = memory()
+    local alpha = lane()
+    local beta = lane()
+    beta.id = "betaid"
+    beta.name = "beta"
+    beta.pane = "terminal_4"
+    beta.presence_pane = "terminal_4"
+    beta.worktree = "/repo/.worktrees/beta"
+    local state = {
+        head = "headsha",
+        branch = "smores/alpha",
+        panes = function(_, st)
+            if st.polls > 1 then error("cancelled") end
+            return { pane(3, "Idle"), pane(4, "Working") }
+        end,
+    }
+    state.run = git_run(state)
+    local result = factory.drain({
+        root = ROOT,
+        io = fs,
+        ops = fake_ops(state),
+        enqueue = fake_enqueue(state),
+        host = HOST,
+        lanes = { alpha, beta },
+        timeout_ms = 60000,
+        poll_ms = 1000,
+    })
+    eq(result.ok, false)
+    contains(result.error, "cancelled")
+    eq(#result.parked, 1)
+    eq(result.parked[1].name, "alpha")
+    eq(#result.still_working, 1)
+    eq(result.still_working[1], "beta")
+    eq(fs.files[PARKED .. "/alpha.json"] ~= nil, true)
+    eq(fs.files[PARKED .. "/beta.json"], nil)
+    contains(table.concat(result.lines, "\n"), "still working [beta]")
 end)
 
 test("setup registers the orchestrator tool pair", function()
