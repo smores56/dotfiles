@@ -63,6 +63,61 @@ test("lanes count live dispatch-recorded workers only", function()
     contains(digest, "queue: 0 proposed")
 end)
 
+-- The digest and the status document read the same lane list. A pane the human
+-- opened in another tab is not a lane even when a stale dispatch record still
+-- carries its number, so the listing is scoped to the orchestrator's tab first.
+test("a pane outside the orchestrator tab is never a lane", function()
+    local panes = {
+        { id = "terminal_45", is_plugin = false, tab_id = 7 },
+        { id = "80", is_plugin = false, tab_id = 7 },
+        { id = "81", is_plugin = false, tab_id = 8 },
+    }
+    local scoped = house.scope(panes, 7)
+    eq(scoped["45"], true)
+    eq(scoped["80"], true)
+    eq(scoped["81"], nil, "the mail tab is out of scope")
+
+    local live = house.live({
+        a = { status = "Working", active_at = 0, pane = "80", slug = "alpha" },
+        b = { status = "Working", active_at = 0, pane = "81", slug = "mail" },
+    }, {
+        a = { slug = "alpha", pane = "terminal_80" },
+        b = { slug = "mail", pane = "terminal_81" },
+        stale = { slug = "mail-pane", pane = "terminal_81" },
+    }, "D8", scoped)
+    eq(#live, 1, "only the orchestrator tab's lane")
+    eq(live[1].slug, "alpha")
+    eq(live[1].pane, "80")
+
+    local digest = house.digest({
+        workers = live, reported = {}, cap = 5, queue_output = "",
+    })
+    contains(digest, "1/5 lanes: alpha")
+    eq(digest:find("mail-pane", 1, true), nil, "the stray pane is not named")
+    eq(digest:find("mail", 1, true), nil, "the other-tab watch row is not named")
+end)
+
+-- The orchestrator pane missing from the listing leaves no tab to scope by.
+-- No pane set is passed to M.live, so a dispatch record never seeds a lane from
+-- a guessed tab; the watch's adopted rows are the only source that can count.
+test("an unresolved orchestrator tab seeds no lane from a dispatch record", function()
+    local panes = {
+        { id = "80", is_plugin = false, tab_id = 7 },
+    }
+    eq(house.scope(panes, nil), nil, "no tab means no guess")
+    local live = house.live({}, {
+        stale = { slug = "stray", pane = "terminal_80" },
+    }, "D8", house.scope(panes, nil))
+    eq(#live, 0, "no record seeds without a tab")
+
+    local adopted = house.live({
+        w = { status = "Working", active_at = 0, pane = "80", slug = "lane" },
+    }, { w = { slug = "lane", pane = "terminal_80" } }, "D8",
+        house.scope(panes, nil))
+    eq(#adopted, 1, "the watch's adopted lane still counts")
+    eq(adopted[1].slug, "lane")
+end)
+
 -- worker_watch writes its row a tick after the dispatch record, so the lane
 -- must count from the record in between. The record has no idle transition, so
 -- it can never be resting: a reported lane here is still live and unreported.

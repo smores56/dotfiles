@@ -534,7 +534,7 @@ test("a lane waiting on the human stays open and gets a notice", function()
     eq(sent[1].kind, "attention")
 end)
 
-test("a lane in another tab is never closed", function()
+test("a pane in another tab is never adopted, reported, or closed", function()
     local workers = { ["80"] = { id = "w", name = "status pane", slug = "status-pane-data" } }
     local panes = { pane(45, "Working", "", 7), pane(80, "Idle", "", 8) }
     local events, sent = {}, {}
@@ -557,11 +557,30 @@ test("a lane in another tab is never closed", function()
         prev = next
     end
     eq(#events, 0, "another tab is untouched")
-    local idle = 0
-    for _, note in ipairs(sent) do
-        if note.kind == "idle" then idle = idle + 1 end
-    end
-    eq(idle, 1, "the lane is called out instead")
+    eq(#sent, 0, "another tab is not reported")
+    eq(prev["w"], nil, "the other tab's pane leaves no watch state")
+end)
+
+test("a watched pane that moves to another tab is forgotten without a notice", function()
+    local workers = { ["80"] = { id = "w", name = "status pane", slug = "status-pane-data" } }
+    local events, sent = {}, {}
+    local _, prev = watch.tick({
+        prev = seeded("w", "Idle", "status-pane-data"),
+        workers = workers,
+        panes = { pane(45, "Working", "", 7), pane(80, "Idle", "", 8) },
+        pane = "45",
+        dispatched = { w = "status-pane-data" },
+        session = "D8",
+        now = 200,
+        reported = function() return nil end,
+        mark = function() events[#events + 1] = "mark"; return "/s/closed" end,
+        enqueue = function() events[#events + 1] = "message"; return true end,
+        close = function() events[#events + 1] = "close" end,
+        notify = function(note) sent[#sent + 1] = note; return true end,
+    })
+    eq(#events, 0, "never closed or messaged")
+    eq(#sent, 0, "never reported")
+    eq(prev["w"], nil, "the out-of-tab state is dropped")
 end)
 
 test("a missing orchestrator presence closes nothing and logs", function()
@@ -585,7 +604,8 @@ test("a missing orchestrator presence closes nothing and logs", function()
     })
     eq(#events, 0)
     eq(#logs, 1)
-    truthy(logs[1]:find("not closing", 1, true), "says it did not guess")
+    truthy(logs[1]:find("no orchestrator tab", 1, true), "says it did not guess")
+    truthy(logs[1]:find("not watching", 1, true), "says it watched nothing")
     eq(prev["w"].settled, false, "the lane is retried once the record appears")
 end)
 

@@ -6,8 +6,8 @@
 --
 -- Zellij has no attention event, so the loop reads list-panes every second and
 -- joins the panes against the presence records under <state>/agents/sessions,
--- limited to the sessions whose <state>/agents/workers records say the
--- orchestrator dispatched them.
+-- limited to panes in the orchestrator's tab and to the sessions whose
+-- <state>/agents/workers records say the orchestrator dispatched them.
 -- A last-status map on disk makes one transition notify once, including across
 -- a /reload, which recreates the async task. Lanes are one-shot: a resting lane
 -- that stays resting past GRACE_TICKS is finished, so the watch closes it and
@@ -178,6 +178,24 @@ function M.orchestrator_tab(panes, pane)
   return nil
 end
 
+-- The listing split by the orchestrator's tab. `inside` is the only set this
+-- watch may adopt, notify on, or close; `outside` is every other live pane, the
+-- human's mail, editor, or scratch tab. A pane in `outside` is not a lane even
+-- when a stale record still names its id, so it is never reported or closed.
+function M.split(panes, tab)
+  local inside, outside = {}, {}
+  for _, row in ipairs(panes or {}) do
+    if type(row) == "table" and not row.is_plugin then
+      if row.tab_id == tab then
+        inside[#inside + 1] = row
+      else
+        outside[#outside + 1] = row
+      end
+    end
+  end
+  return inside, outside
+end
+
 -- The close marker is consumed when the vanished pane is accounted for, so a
 -- resurrected id is watched again; a plain table lets the spec stay pure.
 local function closed_at(source, id)
@@ -264,31 +282,39 @@ function M.diff(prev, current, opts)
   -- the orchestrator closed on purpose has a marker and is silent.
   local present = {}
   for _, pane in ipairs(opts.panes or {}) do present[M.normalize(pane.id)] = true end
+  local elsewhere = {}
+  for _, pane in ipairs(opts.outside or {}) do elsewhere[M.normalize(pane.id)] = true end
   for id, value in pairs(prev or {}) do
     local before = entry(value)
     local pane = before and before.pane
-    -- A pane still in the listing is never gone, whatever shape its id was
-    -- stored under. The close marker is only consumed for a pane that really
-    -- left, so an open pane cannot lose the marker a later tick needs.
-    local gone = opts.panes == nil or pane == nil or not present[pane]
-    if before and gone and id ~= opts.session and current[id] == nil
-      and (opts.dispatched == nil or opts.dispatched[id]) then
-      if closed_at(opts.closed, id) then
-        -- The marker is consumed, so the close is settled for good: the id
-        -- must not survive into the next tick or it would notify again.
-        next_prev[id] = nil
-      else
-        notes[#notes + 1] = {
-          kind = "vanished",
-          id = id,
-          status = before.status,
-          slug = before.slug,
-          pane = before.pane,
-        }
+    if before and pane and elsewhere[pane] then
+      -- The pane is live in another tab: the human's, not a lane. Forget the
+      -- state without a vanished notice; it is never closed.
+      next_prev[id] = nil
+    else
+      -- A pane still in the listing is never gone, whatever shape its id was
+      -- stored under. The close marker is only consumed for a pane that really
+      -- left, so an open pane cannot lose the marker a later tick needs.
+      local gone = opts.panes == nil or pane == nil or not present[pane]
+      if before and gone and id ~= opts.session and current[id] == nil
+        and (opts.dispatched == nil or opts.dispatched[id]) then
+        if closed_at(opts.closed, id) then
+          -- The marker is consumed, so the close is settled for good: the id
+          -- must not survive into the next tick or it would notify again.
+          next_prev[id] = nil
+        else
+          notes[#notes + 1] = {
+            kind = "vanished",
+            id = id,
+            status = before.status,
+            slug = before.slug,
+            pane = before.pane,
+          }
+        end
+      elseif before and not gone and current[id] == nil then
+        -- Keep the id for the next tick; the pane is still there.
+        next_prev[id] = before
       end
-    elseif before and not gone and current[id] == nil then
-      -- Keep the id for the next tick; the pane is still there.
-      next_prev[id] = before
     end
   end
 
@@ -372,9 +398,38 @@ end
 -- {opts.paused} turns every other note into a silent observation.
 function M.tick(opts)
   local prev = opts.prev or {}
-  local current = M.current(opts.panes, opts.workers)
-  local notes, next_prev = M.diff(prev, current, opts)
-  local finishes, notices = M.finishes(current, next_prev, opts)
+  local tab = opts.pane ~= nil and M.orchestrator_tab(opts.panes, opts.pane) or nil
+  if opts.pane ~= nil and tab == nil then
+    -- The pane is known but the listing does not place it in a tab, so there is
+    -- no honest scope to watch. Guessing would report the human's panes, so a
+    -- tick in this state adopts, notifies, and closes nothing.
+    if opts.log then
+      opts.log("worker_watch: no orchestrator tab for pane " .. tostring(opts.pane)
+        .. " in list-panes; not watching or closing lanes")
+    end
+    return 0, prev
+  end
+  local scoped, outside = opts.panes, nil
+  if tab ~= nil then scoped, outside = M.split(opts.panes, tab) end
+  local current = M.current(scoped, opts.workers)
+  local notes, next_prev = M.diff(prev, current, {
+    now = opts.now,
+    reported = opts.reported,
+    dispatched = opts.dispatched,
+    session = opts.session,
+    closed = opts.closed,
+    panes = scoped,
+    outside = outside,
+  })
+  local finishes, notices = M.finishes(current, next_prev, {
+    paused = opts.paused,
+    panes = scoped,
+    pane = opts.pane,
+    now = opts.now,
+    marked = opts.marked,
+    parked = opts.parked,
+    log = opts.log,
+  })
   for _, note in ipairs(notices) do notes[#notes + 1] = note end
   if #notices > 0 then
     table.sort(notes, function(a, b)
@@ -387,7 +442,7 @@ function M.tick(opts)
   local sent = 0
   local wake = not opts.paused
   local present = {}
-  for _, pane in ipairs(opts.panes or {}) do present[M.normalize(pane.id)] = true end
+  for _, pane in ipairs(scoped or {}) do present[M.normalize(pane.id)] = true end
   for _, note in ipairs(notes) do
     local parked = (note.kind == "silent" or note.kind == "vanished")
       and opts.briefed ~= nil and opts.briefed(note.id)

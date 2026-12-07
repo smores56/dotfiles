@@ -20,6 +20,8 @@
 
 local M = {}
 
+local worker_watch = require("worker_watch")
+
 local DEFAULT_INTERVAL = 60
 local DEFAULT_CAP = 5
 local MAX_DELIVERIES = 3
@@ -57,7 +59,13 @@ function M.live(watch, dispatched, session, panes)
   for id, raw in pairs(watch or {}) do
     local entry = type(raw) == "table" and raw or { status = raw }
     local pane = entry.pane ~= nil and tostring(entry.pane) or nil
-    if id ~= session and dispatched and dispatched[id] and pane and pane ~= "" then
+    -- A pane set scoped to the orchestrator's tab drops a watch row whose pane
+    -- is gone or lives elsewhere. nil means the tab was not resolved, and the
+    -- watch's own adoption is the only filter then.
+    local in_scope = panes == nil
+      or (pane ~= nil and panes[(pane:gsub("^terminal_", ""))] == true)
+    if id ~= session and dispatched and dispatched[id] and pane and pane ~= ""
+      and in_scope then
       out[#out + 1] = {
         id = id,
         slug = slug_of(dispatched[id], entry) or id,
@@ -88,6 +96,20 @@ function M.live(watch, dispatched, session, panes)
     if a.slug ~= b.slug then return a.slug < b.slug end
     return a.id < b.id
   end)
+  return out
+end
+
+-- The panes a lane may occupy: the non-plugin rows of the orchestrator's tab.
+-- nil when the session record and the listing did not name the orchestrator's
+-- row, so a dispatch record never seeds a lane from a guessed tab; the watch
+-- state still counts because worker_watch adopts only in-tab panes.
+function M.scope(panes, tab)
+  if tab == nil then return nil end
+  local inside = worker_watch.split(panes, tab)
+  local out = {}
+  for _, pane in ipairs(inside) do
+    out[tostring(pane.id):gsub("^terminal_", "")] = true
+  end
   return out
 end
 
@@ -385,18 +407,9 @@ local function read_dir(dir)
   return entries or {}
 end
 
-local function pane_numbers(panes)
-  local out = {}
-  for _, pane in ipairs(panes or {}) do
-    if type(pane) == "table" and pane.id ~= nil and not pane.is_plugin then
-      out[tostring(pane.id):gsub("^terminal_", "")] = true
-    end
-  end
-  return out
-end
-
--- The host's live panes, read once for this render. A failed listing is nil,
--- which makes M.live seed no unadopted record instead of trusting a file.
+-- The host's live panes, read once for this render. The raw rows keep tab_id
+-- so the caller can scope them to the orchestrator's tab; a failed listing is
+-- nil, which makes M.live seed no unadopted record instead of trusting a file.
 local function list_panes(host)
   if type(host) ~= "string" or host == "" then return nil end
   local id = maki.fn.jobstart(
@@ -411,7 +424,7 @@ local function list_panes(host)
   if type(raw) ~= "string" or raw == "" then return nil end
   local ok, panes = pcall(maki.json.decode, raw)
   if not ok or type(panes) ~= "table" then return nil end
-  return pane_numbers(panes)
+  return panes
 end
 
 -- The dispatcher's <state>/agents/workers/<id>.json, keyed by session id. A
@@ -473,9 +486,13 @@ function M.paused(root, read)
   return read(root .. "/paused.json") ~= nil
 end
 
-local function snapshot(root, session, panes)
+local function snapshot(root, session, env)
+  local host, pane = worker_watch.locate(root, session, env)
+  local panes = list_panes(host)
+  local tab = worker_watch.orchestrator_tab(panes, pane)
   local dispatched = read_dispatched(root)
-  local workers = M.live(read_watch(root, session), dispatched, session, panes)
+  local workers = M.live(read_watch(root, session), dispatched, session,
+    M.scope(panes, tab))
   return { workers = workers, reported = read_reported(root, workers) }
 end
 
@@ -568,6 +585,7 @@ function M.setup(opts)
     or (maki.uv.os_homedir() .. "/.local/state")
   local root = state .. "/agents"
   local host = opts.host or maki.uv.os_getenv("ZELLIJ_SESSION_NAME")
+  local env = { host = host, pane = maki.uv.os_getenv("ZELLIJ_PANE_ID") }
 
   local state_repo = maki.uv.os_getenv("AI_SDLC_STATE")
 
@@ -584,7 +602,7 @@ function M.setup(opts)
     if polling then return end
     if M.paused(root) then return end
     polling = true
-    local ok, snap = pcall(snapshot, root, session, list_panes(host))
+    local ok, snap = pcall(snapshot, root, session, env)
     if not ok then
       polling = false
       maki.log.warn("housekeeping: snapshot: " .. tostring(snap))

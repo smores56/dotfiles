@@ -31,7 +31,10 @@ a process boundary except files: maki 0.7.4 has no cross-process control.
   stdin). `agents-worker` stays a straight alias. Never start a second session
   for an id that already has one.
 - Dispatch: `agents-dispatch` opens each worker as a stacked pane in the
-  caller's tab, named after the slug and running `agents-worker <id>`;
+  orchestrator's tab, named after the slug and running `agents-worker <id>`;
+  the tab comes from the orchestrator's session record, so a dispatch from a
+  mail or scratch tab cannot leave an unwatched lane (no record means no tab
+  to target, and the pane follows the caller);
   `~/.local/state/agents/workers/<id>.json` records `{run, task, tab, name,
   pane}`. The `agents-orchestrator` launcher generates the one id into
   `~/.local/state/maki/orchestrator.id` and resumes it thereafter;
@@ -42,12 +45,14 @@ a process boundary except files: maki 0.7.4 has no cross-process control.
   one-shot: when a lane sits idle or done for five watch ticks, the grace that
   lets the orchestrator message a lane between turns, the watch writes
   `workers/<id>/closed`, queues one inbox message naming the lane, whether it
-  reported, and `agents-session <id>`, then closes the pane. It never closes a
-  lane in another tab, a lane with a parked brief or a `closed` marker, the
-  orchestrator's own pane, or a lane waiting on the human; a paused factory
-  closes nothing. Without the orchestrator's own pane in `list-panes` it logs
-  once and leaves every lane open. The marker is written before the pane-close
-  RPC, so the next tick consumes it and reports no vanished pane.
+  reported, and `agents-session <id>`, then closes the pane. It watches, reports
+  on, and closes only panes in the orchestrator's tab: a pane the human opened
+  elsewhere is never a lane, whatever a stale record says. It never closes a
+  lane with a parked brief or a `closed` marker, the orchestrator's own pane, or
+  a lane waiting on the human; a paused factory closes nothing. Without the
+  orchestrator's tab in `list-panes` it logs once and watches nothing. The
+  marker is written before the pane-close RPC, so the next tick consumes it and
+  reports no vanished pane.
   One lane stays one long-lived session.
 - Pause: the orchestrator's `factory_pause` tool atomically writes
   `~/.local/state/agents/paused.json`, and `factory_resume` removes it. Both are

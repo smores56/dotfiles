@@ -177,6 +177,32 @@ def active_tab(session):
     return agents_zellij.active_tab(agents_zellij.cli_tabs(session) or [])
 
 
+def orchestrator_tab(panes):
+    """The tab of the orchestrator's recorded pane, or None.
+
+    The session record names the pane and the pane listing names its tab, the
+    same derivation the watch uses. A missing id, record, or row means no tab,
+    and the caller must not guess one.
+    """
+    orchestrator = agents_zellij.orchestrator_id()
+    if not orchestrator:
+        return None
+    try:
+        record = json.loads(
+            (agents_zellij.agents_state() / "sessions" / (orchestrator + ".json"))
+            .read_text(encoding="utf-8")
+        )
+    except (OSError, ValueError):
+        return None
+    pane = record.get("pane") if isinstance(record, dict) else None
+    if not isinstance(pane, str) or not pane:
+        return None
+    row = agents_zellij.find_pane(panes or [], pane)
+    if row is None or row.get("is_plugin") or row.get("tab_id") is None:
+        return None
+    return row["tab_id"]
+
+
 def focused_pane(session):
     tab = active_tab(session)
     if tab is None:
@@ -227,16 +253,25 @@ def rollback(repo, worktree, branch, mapping):
         call(["git", "-C", str(repo), "branch", "-D", branch])
 
 
-def open_pane(session, name, cwd, argv):
-    """Open a stacked pane in the current tab running argv.
+def open_pane(session, name, cwd, argv, tab=None):
+    """Open a stacked pane in the orchestrator's tab running argv.
 
-    `new-pane` prints the pane id; the pane table answers which tab it joined,
-    and the same table says whether the pane appeared at all. The stack steals
-    the client's focus, so the pane focused before the open is restored.
+    The target tab is resolved from the orchestrator's session record, so a
+    dispatch issued from a mail or scratch tab cannot leave an unwatched pane
+    behind. No record means no tab to target: the pane follows the caller, as
+    it did before. `new-pane` prints the pane id; the pane table answers which
+    tab it joined, and the same table says whether the pane appeared at all.
+    The stack steals the client's focus, so the pane focused before the open is
+    restored.
     """
     focus = focused_pane(session)
+    if tab is not None and tab != active_tab(session):
+        # A stacked pane is placed under the client's active pane, so the target
+        # tab has to be active before the open; restore_focus returns the caller.
+        call([ZELLIJ, "--session", session, "action", "go-to-tab-by-id", str(tab)])
+    placement = ["--tab-id", str(tab)] if tab is not None else ["--near-current-pane"]
     opened = call([ZELLIJ, "--session", session, "action", "new-pane",
-                   "--stacked", "--near-current-pane", "--name", name, "--cwd", cwd, "--"] + argv)
+                   "--stacked"] + placement + ["--name", name, "--cwd", cwd, "--"] + argv)
     if opened.returncode != 0:
         return None, None, "could not open a pane in %s: %s" % (session, opened.stderr.strip())
     pane = opened.stdout.strip()
@@ -367,7 +402,7 @@ def main():
         worker_cmd = ["env", "MAKI_ORCHESTRATOR_SESSION=%s" % orchestrator] + worker_cmd
     argv = worker_cmd + [text]
 
-    tab, pane, error = open_pane(session, name, cwd, argv)
+    tab, pane, error = open_pane(session, name, cwd, argv, orchestrator_tab(panes))
     if pane is None:
         rollback(repo, worktree, branch, None)
         return fail(error)

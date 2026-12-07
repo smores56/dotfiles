@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
-# agents-dispatch opens one stacked pane per worker in the caller's active tab
+# agents-dispatch opens one stacked pane per worker in the orchestrator's tab
 # through zellij itself and records the run the inbox collector takes over when
-# the pane exits.
+# the pane exits. A dispatch from another tab must not create an unwatched lane.
 load helpers
 
 assert_log() { run grep -qF -- "$1" "$LOG"; assert_success; }
@@ -39,6 +39,22 @@ case " $* " in
     *" list-sessions "*) printf '%s\n' "${FAKE_SESSIONS:-$(hostname -s)}" ;;
     *" list-tabs "*) cat "$TABS" ;;
     *" list-panes "*) cat "$PANES" ;;
+    *" go-to-tab-by-id "*)
+        target=
+        prev=
+        for arg in "$@"; do
+            [ "$prev" = "go-to-tab-by-id" ] && target=$arg
+            prev=$arg
+        done
+        python3 - "$TABS" "$target" <<'PY'
+import json, sys
+path, target = sys.argv[1], int(sys.argv[2])
+tabs = json.load(open(path))
+for tab in tabs:
+    tab["active"] = tab["tab_id"] == target
+json.dump(tabs, open(path, "w"))
+PY
+        ;;
     *" close-pane "*)
         printf 'close-pane-pane-id=[%s]\n' "${ZELLIJ_PANE_ID:-}" >> "$LOG"
         ;;
@@ -48,16 +64,18 @@ case " $* " in
         # The created pane is 9 on the active tab; the poll reads it back.
         if [ "${FAKE_NO_PANE:-}" = "" ]; then
             name=
+            tab=1
             prev=
             for arg in "$@"; do
                 [ "$prev" = "--name" ] && name=$arg
+                [ "$prev" = "--tab-id" ] && tab=$arg
                 prev=$arg
             done
-            python3 - "$PANES" "$name" <<'PY'
+            python3 - "$PANES" "$name" "$tab" <<'PY'
 import json, sys
-path, name = sys.argv[1], sys.argv[2]
+path, name, tab = sys.argv[1], sys.argv[2], int(sys.argv[3])
 panes = json.load(open(path))
-panes.append({"id": 9, "is_plugin": False, "tab_id": 1, "exited": False,
+panes.append({"id": 9, "is_plugin": False, "tab_id": tab, "exited": False,
               "is_held": False, "is_focused": False, "title": name})
 json.dump(panes, open(path, "w"))
 PY
@@ -168,6 +186,40 @@ PY
     assert_success
     refute_log 'git -C'
     refute_log 'agents-run start'
+}
+
+@test "a dispatch from another tab targets the orchestrator tab" {
+    # The caller is looking at tab 2; the orchestrator's record names pane 5 in
+    # tab 1. The worker must join tab 1, not the caller's tab.
+    printf '[{"tab_id": 1, "name": "agents", "active": false}, {"tab_id": 2, "name": "mail", "active": true}]\n' > "$TABS"
+    mkdir -p "$XDG_STATE_HOME/maki" "$XDG_STATE_HOME/agents/sessions"
+    printf 'orch\n' > "$XDG_STATE_HOME/maki/orchestrator.id"
+    printf '{"pane": "terminal_5", "zellij_session": "%s"}\n' "$(hostname -s)" \
+        > "$XDG_STATE_HOME/agents/sessions/orch.json"
+    run env PATH="$fake:$PATH" "$dispatch" --repo "$repo" \
+        --goal "check why the build is slow" --accept "a short answer"
+    assert_success
+    id=$(printf '%s\n' "$output" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
+    assert_log "action go-to-tab-by-id 1"
+    assert_log "action new-pane --stacked --tab-id 1 --name check-why-the-build --cwd $repo --"
+    refute_log "action new-pane --stacked --near-current-pane"
+    assert_log "action focus-pane-id terminal_6"
+    run python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["tab"] == 1 and d["pane"] == "terminal_9"' \
+        "$XDG_STATE_HOME/agents/workers/$id.json"
+    assert_success
+}
+
+@test "without a recorded orchestrator pane the dispatch follows the caller" {
+    # The id exists but no session record names a pane, so there is no tab to
+    # target; the dispatcher must not guess one.
+    mkdir -p "$XDG_STATE_HOME/maki"
+    printf 'orch\n' > "$XDG_STATE_HOME/maki/orchestrator.id"
+    run env PATH="$fake:$PATH" "$dispatch" --repo "$repo" \
+        --goal "check why the build is slow" --accept "a short answer"
+    assert_success
+    assert_log "action new-pane --stacked --near-current-pane"
+    refute_log "action new-pane --stacked --tab-id"
+    refute_log "action go-to-tab-by-id"
 }
 
 @test "new-pane inherits the caller's pane id" {
