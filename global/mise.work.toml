@@ -4,6 +4,9 @@
 # Claude Code's status line. npm installs it and the nvm node runs it, so no
 # mise node shadows nvm's.
 "npm:ccstatusline" = "2.2.34"
+# Stacked PRs. A GitHub binary with no execute bit, so mise installs it and
+# work/.local/share/gh/extensions names it a gh extension.
+"github:github/gh-stack" = { version = "0.3.0", os = ["macos"] }
 
 [vars]
 zellij_terminal_font_size = 15
