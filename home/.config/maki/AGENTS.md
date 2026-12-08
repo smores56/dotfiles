@@ -1,7 +1,7 @@
 # Workflow
 - Start from the problem, not a solution; a suspected approach is context, not the goal
 - Classify every request aloud — quick fix, investigation (read-only), or feature — and act. A feature is a file in the state tree, and runs research → brainstorm → [grill] → plan → human approval → build → review & fix; quick fixes skip the funnel
-- Resuming: the ledger is `$AI_SDLC_STATE/features/<slug>/feature.md` with the design it targets and its tasks; agents read the tree (`flow status`, `flow check`, `flow dream`) and never resume from conversation memory. The tree is private; the work org has its own fork
+- Resuming: the ledger is `$AI_SDLC_STATE/features/<slug>/feature.md` with the design it targets and its tasks; agents read the tree (`sdlc status`, `sdlc check`, `sdlc dream`) and never resume from conversation memory. The tree is private; the work org has its own fork
 - `~/Repos` is the repository root: plain clones at `~/Repos/<host>/<owner>/<repo>`; create one with `gc <owner/repo>` (a fish function wrapping `gh repo clone`) and clone nowhere else
 - Worktrees live inside the repo at `<repo>/.worktrees/<slug>`, never beside or nested; create with `git -C <repo> worktree add .worktrees/<slug> -b <branch> origin/main` after `git fetch`, and use the path you named
 - Files for the human go in `~/Documents` (ideas, notes, drafts); every other throwaway file goes in `/tmp`; write nothing else outside the repo
