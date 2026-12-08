@@ -511,9 +511,18 @@ end
 
 -- Pane numbers are reused across a Zellij restart, so a live row is not enough:
 -- the lane's own presence record must name the same pane and the host session.
+-- Dispatch writes the worker record first and the presence record a few seconds
+-- later, so inside that window a live row running a turn IS the lane; dropping it
+-- would let a drain report success while never parking a lane it had just started.
 function M.owned(lane, row, host)
   if not row then return false, "pane gone" end
   if type(host) ~= "string" or host == "" then return false, "no zellij session" end
+  if lane.presence_session == nil then
+    local attention = row.attention
+    local status = type(attention) == "table" and attention.status or nil
+    if status == "Working" or status == "NewOutput" then return true end
+    return false, "no presence record and the pane is resting"
+  end
   if lane.presence_session ~= host then
     return false, "presence names session " .. tostring(lane.presence_session)
   end
@@ -553,7 +562,10 @@ function M.wait(lanes, opts)
   local pending = {}
   for _, lane in ipairs(lanes) do
     local row = live_row(panes, lane.pane)
-    if row and not M.resting(attention_status(row)) then pending[lane.id] = lane end
+    if row and M.owned(lane, row, opts.host)
+      and not M.resting(attention_status(row)) then
+      pending[lane.id] = lane
+    end
   end
   for _, lane in ipairs(lanes) do
     if not pending[lane.id] and on_rest then on_rest(lane, panes) end
@@ -574,7 +586,8 @@ function M.wait(lanes, opts)
     for _, lane in ipairs(lanes) do
       if pending[lane.id] then
         local row = live_row(panes, lane.pane)
-        if not row or M.resting(attention_status(row)) then
+        if not row or not M.owned(lane, row, opts.host)
+          or M.resting(attention_status(row)) then
           pending[lane.id] = nil
           if on_rest then on_rest(lane, panes) end
         end
@@ -991,6 +1004,9 @@ local TOOLS = {
       },
       additionalProperties = false,
     },
+    -- The drain's own ten-minute cut bounds the call; the tool deadline has to
+    -- outlive it, and 0 means "no deadline" (the agent's cut then applies).
+    timeout = 900,
     handler = pause_tool,
   },
   {

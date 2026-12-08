@@ -537,6 +537,31 @@ test("a cancelled drain reports parked and still-working lanes mid-way", functio
     contains(progress, '"failed":[]')
 end)
 
+test("wait treats a live pane the lane's records do not own as resting", function()
+    local alpha = lane()
+    local stale = lane()
+    stale.id = "staleid"
+    stale.name = "stale"
+    stale.pane = "terminal_4"
+    stale.presence_pane = "terminal_4"
+    stale.presence_session = "another-session"
+    local state = { panes = { pane(3, "Working"), pane(4, "Working") } }
+    local rested = {}
+    local panes = factory.wait({ alpha, stale }, {
+        ops_resolved = fake_ops(state),
+        host = HOST,
+        panes = state.panes,
+        timeout_ms = 1000,
+        poll_ms = 1000,
+        on_rest = function(rest) rested[rest.id] = state.now end,
+    })
+    eq(panes ~= nil, true)
+    -- The unowned pane is not this lane's to wait on; the owned one gets the
+    -- shared cut instead of settling when its neighbour does.
+    eq(rested.staleid, 0)
+    eq(rested.laneid, 1000)
+end)
+
 test("a failed progress write never aborts the drain or the park", function()
     local fs = memory()
     local write = fs.write
@@ -647,6 +672,81 @@ local function report_fs(files)
     return memory(files)
 end
 
+test("drain reports a dead record as gone and refuses a foreign pane", function()
+    local fs = report_fs({
+        [ROOT .. "/workers/alpha.json"] = '{"name":"alpha","pane":"terminal_3"}',
+        [ROOT .. "/sessions/alpha.json"] =
+            '{"zellij_session":"host","pane":"terminal_3","cwd":"/repo/.worktrees/alpha"}',
+        [ROOT .. "/workers/dead.json"] = '{"name":"dead","pane":"terminal_9"}',
+        [ROOT .. "/sessions/dead.json"] =
+            '{"zellij_session":"host","pane":"terminal_9","cwd":"/repo/.worktrees/dead"}',
+        [ROOT .. "/workers/stale.json"] = '{"name":"stale","pane":"terminal_4"}',
+        [ROOT .. "/sessions/stale.json"] =
+            '{"zellij_session":"another-session","pane":"terminal_4","cwd":"/repo/.worktrees/stale"}',
+    })
+    local seeds = {}
+    local write = fs.write
+    fs.write = function(path, text)
+        if path == DRAIN then seeds[#seeds + 1] = text end
+        return write(path, text)
+    end
+    local state = {
+        panes = { pane(3, "Working"), pane(4, "Working") },
+        head = "headsha",
+        branch = "smores/alpha",
+    }
+    state.run = git_run(state)
+    local result = factory.drain({
+        root = ROOT,
+        io = fs,
+        ops = fake_ops(state),
+        enqueue = fake_enqueue(state),
+        host = HOST,
+        timeout_ms = 1000,
+        poll_ms = 1000,
+    })
+    -- A dead record is gone; a live pane whose presence names another session
+    -- is refused loudly rather than parked or silently dropped.
+    eq(result.ok, false)
+    eq(#result.parked, 1)
+    eq(result.parked[1].name, "alpha")
+    eq(#result.failed, 1)
+    eq(result.failed[1].lane, "stale")
+    eq(#result.gone, 1)
+    eq(result.gone[1], "dead")
+    eq(#result.still_working, 0)
+    eq(fs.files[PARKED .. "/alpha.json"] ~= nil, true)
+    eq(fs.files[PARKED .. "/dead.json"], nil)
+    eq(fs.files[PARKED .. "/stale.json"], nil)
+    -- The seed is the whole board: a dead record is reported, not hidden.
+    eq(seeds[1] ~= nil, true)
+    contains(seeds[1], '{"name":"alpha","id":"alpha","state":"working"}')
+    eq(result.lines[1], "already gone dead")
+end)
+
+test("a live pane without a presence record is still the lane", function()
+    -- Dispatch writes the worker record seconds before the presence record; a
+    -- drain that starts in between must wait on the lane, not drop it.
+    local fresh = lane()
+    fresh.id = "freshid"
+    fresh.name = "fresh"
+    fresh.pane = "terminal_5"
+    fresh.presence_session = nil
+    fresh.presence_pane = nil
+    local state = { panes = { pane(5, "Working") } }
+    local rested = {}
+    local panes = factory.wait({ fresh }, {
+        ops_resolved = fake_ops(state),
+        host = HOST,
+        panes = state.panes,
+        timeout_ms = 1000,
+        poll_ms = 1000,
+        on_rest = function(rest) rested[rest.id] = state.now end,
+    })
+    eq(panes ~= nil, true)
+    eq(rested.freshid, 1000)
+end)
+
 -- The complete file the drain writes as its last act: every lane settled, the
 -- still_working list and lines filled in.
 local COMPLETE_DRAIN = table.concat({
@@ -710,6 +810,24 @@ test("drain_report returns a reason when the drain dir is missing or empty", fun
     line, reason = factory.drain_report({ root = ROOT, io = fs })
     eq(line, nil)
     contains(reason, "could not list " .. ROOT .. "/drain")
+end)
+
+test("factory_pause outlives the drain's ten-minute cut", function()
+    local registered = {}
+    maki = {
+        api = {
+            register_tool = function(tool)
+                registered[#registered + 1] = tool
+                return true
+            end,
+        },
+    }
+    eq(factory.setup(), true)
+    local pause = registered[1]
+    eq(pause.name, "factory_pause")
+    -- 0 means "no deadline" and would fall back to the agent's cut, which is
+    -- shorter than the drain; the tool deadline must outlive the ten-minute cut.
+    eq(pause.timeout >= 600, true)
 end)
 
 test("setup registers the orchestrator tool pair", function()
