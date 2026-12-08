@@ -92,6 +92,13 @@ description = "wire the desktop flatpaks; lend the host's speech-dispatcher to W
 run = '''[ "$(uname -s)" = Linux ] || exit 0
 checkout="{{ mise_config_dir | canonicalize | dirname }}"
 sh "$checkout/scripts/install-desktop-theme.sh"
+# 1Password's item actions (Quick Access copy among them) write the clipboard
+# through an X11-only backend inside the sandbox. Without the X11 socket every
+# copy fails with OpeningClipboard(ClipboardError) and nothing reaches any
+# clipboard; the Wayland socket alone is not enough.
+if flatpak info com.onepassword.OnePassword >/dev/null 2>&1; then
+    flatpak override --user --socket=x11 com.onepassword.OnePassword
+fi
 flatpak info net.waterfox.waterfox >/dev/null 2>&1 || exit 0
 lib=$(ls -1 /usr/lib64/libspeechd.so.2.* 2>/dev/null | head -1)
 if [ -z "$lib" ]; then
