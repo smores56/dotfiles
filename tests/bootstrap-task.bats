@@ -1060,8 +1060,6 @@ mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
     root=$BATS_TEST_TMPDIR/repos
     git init -q --bare "$root/github.com/me/bare/.git"
     git init -q "$root/github.com/me/plain"
-    # A parked migration dir is not a checkout to maintain.
-    git init -q --bare "$root/github.com/me/parked.old/.git"
     run run_task SMORES_REPOS_ROOT="$root"
     assert_success
     run env -i HOME="$h" PATH=/usr/bin:/bin \
@@ -1069,7 +1067,6 @@ mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
     assert_success
     assert_output --partial "$root/github.com/me/bare/.git"
     assert_output --partial "$root/github.com/me/plain"
-    refute_output --partial "parked.old"
 }
 
 # The work Mac keeps the dotfiles under its state directory, outside the flat

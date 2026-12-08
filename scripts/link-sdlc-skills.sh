@@ -1,5 +1,5 @@
 #!/bin/sh
-# Link the agent skill directories to the ai-sdlc checkout. The CLI, flow and
+# Link the agent skill directories to the ai-sdlc checkout. The CLI and the
 # skills live in smores56/ai-sdlc; the dotfiles only carry the launcher and this
 # link step.
 #

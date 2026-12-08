@@ -8,7 +8,6 @@ abbr -a g lazygit
 abbr -a l eza --icons --group-directories-first -lh
 abbr -a m mkdir -p
 abbr -a a maki
-abbr -a s 'sdlc tui'
 # `d` converges this machine: bootstrap runs the dotfile phase with its pre
 # and post hooks (env check, host record, user dirs, stale-link prune, the
 # failed-apply marker, sdlc skill links), so it also clears what the hourly
