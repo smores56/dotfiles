@@ -7,7 +7,7 @@
 - Files for the human go in `~/Documents` (ideas, notes, drafts); every other throwaway file goes in `/tmp`; write nothing else outside the repo
 - Branch shapes: `smores/<slug>` in personal repos; `{ticket}-<slug>` for ticketed and `{type}/<slug>` for unticketed work in employer repos; never hand-build another shape
 - `git fetch` in every worktree before working
-- State may lead code: a design claim can describe what should become true, and `flow dream` reports it `claim-pending` until `[dream] grace_hours` expires. Past that it is drift, not intent
+- State may lead code: a design claim can describe what should become true, and `sdlc dream` reports it `claim-pending` while a proposed or active feature targets its design. Otherwise a failing claim is drift, not intent
 - Run `research` before non-trivial design and `review` before merging non-trivial changes
 - Behavior-changing work in testable code starts red: `test-driven-development` (failing test → minimal fix → refactor). Config or verification-only changes skip the loop and verify with the repo's checks
 - Before a non-trivial decision stands, spawn a fresh read-only subagent to argue against it
