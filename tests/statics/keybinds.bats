@@ -55,9 +55,10 @@ setup() {
 @test "Umbriel Shift binds are only movement or escalation" {
     run grep -qE '^"Mod\+Shift\+' "$umbriel"
     assert_success
+    # Space is the one deliberate exception: 1Password Quick Access, not a move.
     run sh -c "grep -oE '^\"Mod\\+Shift\\+[A-Za-z0-9_]+\"' '$umbriel' \
         | sed 's/^\"//;s/\"$//' \
-        | grep -vE '^Mod\\+Shift\\+(Left|Right|Up|Down|Page_Up|Page_Down|Home|End|Minus|Equal|F|WheelDown|WheelUp|WheelLeft|WheelRight)\$'"
+        | grep -vE '^Mod\\+Shift\\+(Left|Right|Up|Down|Page_Up|Page_Down|Home|End|Minus|Equal|F|Space|WheelDown|WheelUp|WheelLeft|WheelRight)\$'"
     assert_failure
 }
 
@@ -99,7 +100,7 @@ setup() {
 }
 
 @test "the Linux utility layer is complete" {
-    for bind in 'Mod+Alt+V' 'Mod+Alt+B' 'Mod+Alt+C' 'Mod+Alt+S' 'Mod+Alt+O' \
+    for bind in 'Mod+Alt+V' 'Mod+Alt+C' 'Mod+Alt+S' 'Mod+Alt+O' \
         'Mod+Alt+P' 'Mod+Alt+Slash' 'Mod+Alt+Escape'; do
         run grep -qF "\"$bind\"" "$umbriel" || break
     done
@@ -118,7 +119,8 @@ setup() {
     assert_success
     run grep -qF '"Mod+Q" = { action = "window-close", repeat = false }' "$umbriel"
     assert_success
-    run grep -qE '^"Mod\+Shift\+(V|P|Slash|Escape|Space|R)"' "$umbriel"
+    # Space is deliberately Quick Access now; desktop-shell pins that exact bind.
+    run grep -qE '^"Mod\+Shift\+(V|P|Slash|Escape|R)"' "$umbriel"
     assert_failure
     run grep -qF '"Mod+Shift+Page_Down" = { action = "column-move-to-workspace secondary", repeat = false }' "$umbriel"
     assert_success

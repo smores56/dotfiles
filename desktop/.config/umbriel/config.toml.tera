@@ -50,16 +50,15 @@ default_extent_fraction = 0.5
 # niri leaves an underfull strip at the left edge rather than centering it.
 center_underfull_strip = false
 
-# Waterfox names the Bitwarden extension popup as a dialog of the page it was
-# opened from, so Umbriel attaches it to that window and ignores placement.
-# Detach it and float it at Bitwarden's own 480x630, centered on the output.
-# Wayland clients cannot place themselves, so the numbers live here.
+# The flatpak reports the client-set app_id com.onepassword.OnePassword
+# (observed with `umbriel windows --json` on 2026-12-07), so one rule covers the
+# app's windows: Quick Access gets 875x600 centered, and the vault window floats
+# too. Wayland clients cannot place themselves, so the numbers live here; the
+# Quick Access title is unverified until the app is first unlocked.
 [[window_rule]]
-match.app_id = "^waterfox$"
-match.title = "^Extension: [(]Bitwarden Password Manager[)]"
-attach_to_parent = false
+match.app_id = "^com\\.onepassword\\.OnePassword$"
 default_floating = true
-default_floating_size_px = { width = 480, height = 630 }
+default_floating_size_px = { width = 875, height = 600 }
 default_position = { x = 0, y = 0, anchor = "center" }
 
 [appearance]
@@ -132,8 +131,10 @@ lid_open = "umbriel msg output-enable eDP-1"
 "Mod+Comma" = "spawn noctalia msg settings-toggle"
 "Mod+Alt+C" = "spawn noctalia msg panel-toggle control-center"
 "Mod+Alt+V" = "spawn noctalia msg panel-toggle clipboard"
-# The launcher context seeds the query, so the vault items are already listed.
-"Mod+Alt+B" = { action = "spawn noctalia msg panel-open launcher /bw", repeat = false }
+# Quick Access opens on Wayland through the CLI flag; the app's own global
+# shortcut cannot reach it. This deliberately overrides the packaged
+# window-move-to-scratchpad default on this chord.
+"Mod+Shift+Space" = { action = "spawn flatpak run com.onepassword.OnePassword --quick-access", repeat = false }
 "Mod+Escape" = "spawn noctalia msg panel-toggle session"
 "Mod+L" = "spawn noctalia msg session lock"
 "Mod+Alt+S" = "spawn pkill orca || exec orca"

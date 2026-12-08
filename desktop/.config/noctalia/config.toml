@@ -13,9 +13,7 @@ avatar_path = "~/.config/noctalia/avatar.png"
 # The Tailnet plugin's management actions need Tailscale operator access;
 # smorespro's image grants it at boot, and the README has the one-off command.
 [plugins]
-# Bitwarden rides the official CLI's `bw serve`; the desktop lane's mise config
-# puts `bw` on PATH because the Flatpak app's copy is inside its sandbox.
-enabled = ["rylos/tailnet", "noctalia/bitwarden"]
+enabled = ["rylos/tailnet"]
 
 [theme]
 mode = "dark"

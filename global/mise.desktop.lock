@@ -2,23 +2,6 @@
 
 lockfile_version = 4
 
-[[tools."aqua:bitwarden/clients"]]
-version = "2026.10.1"
-backend = "aqua:bitwarden/clients"
-specifiers = ["2026.10.1"]
-
-[tools."aqua:bitwarden/clients"."platforms.linux-arm64"]
-checksum = "sha256:79ecb3293fb259660961c949d3e32fdab8682b2bcff0f6764ce38a411ca1ac5d"
-checksum_source = "mise-versions"
-url = "https://github.com/bitwarden/clients/releases/download/cli-v2026.10.1/bw-linux-arm64-2026.10.1.zip"
-url_api = "https://api.github.com/repos/bitwarden/clients/releases/assets/688476446"
-
-[tools."aqua:bitwarden/clients"."platforms.linux-x64"]
-checksum = "sha256:eb09c3715291c21cf744819b873a255c1247b1b8b45bae138621a644ec7ad8f5"
-checksum_source = "mise-versions"
-url = "https://github.com/bitwarden/clients/releases/download/cli-v2026.10.1/bw-linux-2026.10.1.zip"
-url_api = "https://api.github.com/repos/bitwarden/clients/releases/assets/688476344"
-
 [[tools."aqua:rclone/rclone"]]
 version = "1.76.0"
 backend = "aqua:rclone/rclone"

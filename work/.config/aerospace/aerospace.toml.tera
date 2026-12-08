@@ -11,14 +11,6 @@ persistent-workspaces = ["primary", "secondary"]
 primary = ["^dell u3425we", "^27e6qca", "^built-in"]
 secondary = ["^built-in", "^27e6qca"]
 
-# Firefox titles the Bitwarden pop-out "Extension: (Bitwarden Password
-# Manager) - ..."; page windows carry the bare page title. Only the first
-# matching callback runs.
-[[on-window-detected]]
-if.app-id = "org.mozilla.firefoxdeveloperedition"
-if.window-title-regex-substring = "^Extension: [(]Bitwarden Password Manager[)]"
-run = "layout floating"
-
 [[on-window-detected]]
 if.app-id = "org.mozilla.firefoxdeveloperedition"
 run = "move-node-to-workspace primary"

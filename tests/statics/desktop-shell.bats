@@ -131,28 +131,23 @@ load ../helpers
     assert_success
 }
 
-@test "the Bitwarden popup opens centered and floating" {
+@test "1Password Quick Access floats centered and opens on Mod+Shift+Space" {
     command -v python3 >/dev/null || skip "python3 missing"
-    run python3 - "$dotfiles_root/desktop/.config/umbriel/config.toml.tera" \
-        "$dotfiles_root/work/.config/aerospace/aerospace.toml.tera" <<'PY'
-import re, sys, tomllib
+    run python3 - "$dotfiles_root/desktop/.config/umbriel/config.toml.tera" <<'PY'
+import sys, tomllib
 
 umbriel = tomllib.load(open(sys.argv[1], "rb"))
-rule = next(r for r in umbriel["window_rule"] if "Bitwarden" in r["match"].get("title", ""))
-assert rule["default_floating"] is True
+rule = next(r for r in umbriel["window_rule"]
+            if r["match"].get("app_id") == r"^com\.onepassword\.OnePassword$")
+assert rule["default_floating"] is True, rule
+assert rule["default_floating_size_px"] == {"width": 875, "height": 600}, rule
 assert rule["default_position"] == {"x": 0, "y": 0, "anchor": "center"}, rule
 
-# AeroSpace runs only the first matching callback, so the float rule has to
-# precede the one that sends every browser window to primary.
-rules = tomllib.load(open(sys.argv[2], "rb"))["on-window-detected"]
-browser = [r for r in rules if r["if"].get("app-id") == "org.mozilla.firefoxdeveloperedition"]
-popup = browser[0]
-assert popup["run"] == "layout floating", popup
-title = re.compile(popup["if"]["window-title-regex-substring"])
-assert title.search("Extension: (Bitwarden Password Manager) - Bitwarden")
-assert not title.search("Bitwarden Web vault")
-assert not title.search("Sign in to GitHub · GitHub")
-assert browser[1]["run"] == "move-node-to-workspace primary"
+bind = umbriel["keybinds"]["Mod+Shift+Space"]
+assert bind == {
+    "action": "spawn flatpak run com.onepassword.OnePassword --quick-access",
+    "repeat": False,
+}, bind
 PY
     assert_success
 }

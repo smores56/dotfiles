@@ -17,8 +17,8 @@ are the source of truth; this page is the contract they must keep.
   `Cmd+Ctrl` because `Ctrl+letter` belongs to readline and the apps, `Ctrl+[`
   is Esc, and `Ctrl+Space` cycles input sources.
 - **Shift** pairs movement with focus (focus → move) and turns width into
-  height or maximize into native fullscreen. It never means anything else and
-  never hides a destructive action.
+  height or maximize into native fullscreen. The logged exceptions below are
+  the only ones, and it never hides a destructive action.
 - Plain **Cmd** stays macOS's: `Cmd+Space` (Spotlight), `Cmd+Tab` (switcher),
   `Cmd+W` (close window).
 - Linux-only **Mod+Alt** is the utility layer; Linux-only **Mod+Ctrl** is the
@@ -109,9 +109,12 @@ Calendar left of Slack on `secondary`. Other windows stay, to the right.
 
 ## Linux-only
 
-`Mod+Alt`: `V` clipboard history, `B` Bitwarden vault, `C` control center,
-`S` Orca, `O` overview, `P` power off monitors, `Slash` hotkey cheatsheet,
-`Escape` keyboard inhibit.
+`Mod+Alt`: `V` clipboard history, `C` control center, `S` Orca, `O` overview,
+`P` power off monitors, `Slash` hotkey cheatsheet, `Escape` keyboard inhibit.
+
+`Mod+Shift+Space` opens 1Password Quick Access through the app's
+`--quick-access` flag. It deliberately overrides Umbriel's packaged
+`window-move-to-scratchpad` default on this chord.
 
 `Mod+Ctrl`: `R` previous width preset, `F` expand column, `V` floating/tiling
 focus, `C` center column. Bare `Mod+R` is the next width preset, `Mod+M` maximize-to-edges, `Mod+BracketLeft/Right` consume/expel. `Ctrl+Alt+Delete` quits

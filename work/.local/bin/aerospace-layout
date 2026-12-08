@@ -2,7 +2,7 @@
 # Rebuild the standing layout: Zellij | Firefox Developer Edition on primary, Mail over Calendar |
 # Slack on secondary. An app with no window is launched first. Only each app's
 # first tiled window is placed; the rest
-# stay, and floating ones such as the Bitwarden pop-out are skipped because
+# stay, and floating ones such as browser pop-outs are skipped because
 # move rejects them.
 set -eu
 

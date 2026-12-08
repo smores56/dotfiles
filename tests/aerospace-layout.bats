@@ -24,7 +24,7 @@ if [ "$1" = list-windows ]; then
     case " ${FAKE_CLOSED:-} " in
         *" $bundle "*) [ -e "$BATS_TEST_TMPDIR/launched-$bundle" ] || exit 0 ;;
     esac
-    # Firefox lists its floating Bitwarden pop-out first; move rejects it.
+    # Firefox lists its floating pop-out first; move rejects it.
     case $bundle in
         dev.zellij.Zellij) printf '11 h_tiles\n12 h_tiles\n' ;;
         org.mozilla.firefoxdeveloperedition) printf '29 floating\n21 h_tiles\n' ;;

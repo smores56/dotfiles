@@ -95,12 +95,25 @@ assert "tailnet" in cfg["bar"]["main"]["end"]
     assert_success
 }
 
-@test "the Bitwarden plugin is enabled" {
+@test "the only enabled Noctalia plugin is the Tailnet one" {
     python3 -c 'import tomllib' >/dev/null 2>&1 || skip "python3 tomllib missing"
     run python3 -c '
 import sys, tomllib
 cfg = tomllib.load(open(sys.argv[1], "rb"))
-assert "noctalia/bitwarden" in cfg["plugins"]["enabled"]
+assert cfg["plugins"]["enabled"] == ["rylos/tailnet"], cfg["plugins"]["enabled"]
 ' "$dotfiles_root/desktop/.config/noctalia/config.toml"
+    assert_success
+}
+
+@test "the 1Password flatpak is declared" {
+    python3 -c 'import tomllib' >/dev/null 2>&1 || skip "python3 tomllib missing"
+    run python3 -c '
+import sys, tomllib
+cfg = tomllib.load(open(sys.argv[1], "rb"))
+assert cfg["bootstrap"]["packages"]["flatpak-user:com.onepassword.OnePassword"] == {
+    "version": "latest",
+    "os": ["linux"],
+}
+' "$dotfiles_root/global/mise.desktop.toml"
     assert_success
 }
