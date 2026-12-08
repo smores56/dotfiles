@@ -4,16 +4,17 @@
 -- that reported and stayed open, and the feature queue. It never closes a
 -- pane or dispatches: a change is only an observation.
 --
--- The queue reads the state tree twice: its `proposed` features and the
--- features whose headmatter records `approval`. A landed feature is deleted
--- when it lands its claims, so the record's presence is the whole approved
--- count. Both scans shell out, so they run as jobs with a timeout and the
--- digest is emitted from the last exit callback. A failed call names its
--- source as unavailable rather than guessing a queue depth.
+-- The queue reads the state tree once through M.tree: a feature's status and
+-- approval are its state.json, a task's status is its state.json, and its
+-- blocked_by is the task.md headmatter. A landed feature is deleted when it
+-- lands its claims, so the record's presence is the whole approved count. The
+-- walk is cached for TREE_TTL_SECONDS, keeps the tick's local-read budget, and
+-- never shells out; a missing root is an honest empty tree.
 --
 -- Every tick also publishes <root>/status.json for the status pane: the same
--- lanes, resting lanes, queue count, and rendered lines, written atomically and
--- best-effort. A failed write never breaks the digest.
+-- lanes, resting lanes, queue count, rendered lines, the tree block, and each
+-- lane's run fields (gate phase, commit, report stamp). It is written atomically
+-- and best-effort. A failed write never breaks the digest.
 --
 -- Only init.lua's orchestrator branch loads this module. Delivery is a
 -- dead-man's switch: a notice speaks only when no lane has been Working for
@@ -34,6 +35,32 @@ local REST = { idle = true, done = true }
 
 local function status(value)
   return tostring(value or ""):lower()
+end
+
+local function trim(value)
+  return (tostring(value or ""):gsub("^%s+", ""):gsub("%s+$", ""))
+end
+
+-- maki.fs.read raises on non-UTF-8 bytes, and a tick that raises once would
+-- leave the poll flag latched, so every read is guarded here.
+local function read_text(path)
+  local ok, raw = pcall(maki.fs.read, path)
+  if ok then return raw end
+  return nil
+end
+
+local function read_json(path)
+  local raw = read_text(path)
+  if type(raw) ~= "string" then return nil end
+  local ok, decoded = pcall(maki.json.decode, raw)
+  if not ok or type(decoded) ~= "table" then return nil end
+  return decoded
+end
+
+local function read_dir(dir)
+  local ok, entries = pcall(maki.fs.dir, dir)
+  if not ok then return {} end
+  return entries or {}
 end
 
 local function env_number(name)
@@ -69,9 +96,11 @@ function M.live(watch, dispatched, session, panes)
       or (pane ~= nil and panes[(pane:gsub("^terminal_", ""))] == true)
     if id ~= session and dispatched and dispatched[id] and pane and pane ~= ""
       and in_scope then
+      local dispatch = type(dispatched[id]) == "table" and dispatched[id] or {}
       out[#out + 1] = {
         id = id,
         slug = slug_of(dispatched[id], entry) or id,
+        task = type(dispatch.task) == "string" and dispatch.task or nil,
         status = entry.status,
         active_at = tonumber(entry.active_at) or 0,
         pane = pane,
@@ -88,6 +117,8 @@ function M.live(watch, dispatched, session, panes)
         out[#out + 1] = {
           id = id,
           slug = slug_of(dispatched_record, nil) or id,
+          task = type(dispatched_record.task) == "string"
+            and dispatched_record.task or nil,
           status = "Working",
           active_at = 0,
           pane = pane,
@@ -171,10 +202,10 @@ function M.finished(workers, reported)
   return names
 end
 
--- The tree is the queue: `git grep -l '^status = "proposed"'` prints one path
--- per feature waiting for a worker. A feature in flight is `active`, so only
--- the proposed status counts. nil means the scan failed; an empty listing is a
--- zero queue.
+-- The legacy listing parser the pure board tests still use: one path per
+-- feature waiting for a worker. Production reads the tree through M.tree; this
+-- keeps the old input shape testable. nil means the scan failed; an empty
+-- listing is a zero queue.
 function M.queue(output)
   if output == nil then return nil end
   local count = 0
@@ -272,18 +303,26 @@ end
 
 -- One pass over the tick's inputs. The digest and the status document both
 -- read this, so a tick never computes the lanes, the finished set, the queue,
--- or the rendered lines twice.
+-- or the rendered lines twice. A `tree` is the single production source; the
+-- queue_output/approved inputs remain for the pure board tests.
 local function board(opts)
   opts = opts or {}
   local lanes = M.lanes(opts.workers, opts.cap)
   local finished = M.finished(opts.workers, opts.reported)
-  local queue_ok = opts.queue_ok
-  if queue_ok == nil then queue_ok = opts.queue_output ~= nil end
-  local queue = M.queue(opts.queue_output)
-  local approved_ok = opts.approved_ok
-  local approved = tonumber(opts.approved)
-  if approved_ok == nil and approved ~= nil then approved_ok = true end
-  if approved_ok == true and approved == nil then approved_ok = false end
+  local queue_ok, queue, approved_ok, approved
+  if opts.tree then
+    local available = opts.tree.available ~= false
+    queue_ok, queue = available, tonumber(opts.tree.proposed) or 0
+    approved_ok, approved = available, tonumber(opts.tree.approved) or 0
+  else
+    queue_ok = opts.queue_ok
+    if queue_ok == nil then queue_ok = opts.queue_output ~= nil end
+    queue = M.queue(opts.queue_output)
+    approved_ok = opts.approved_ok
+    approved = tonumber(opts.approved)
+    if approved_ok == nil and approved ~= nil then approved_ok = true end
+    if approved_ok == true and approved == nil then approved_ok = false end
+  end
   local lines = render_lines({
     lanes = lanes,
     finished = finished,
@@ -410,9 +449,46 @@ local function pane_number(pane)
   return (tostring(pane):gsub("^terminal_", ""))
 end
 
+-- The run task behind a lane. agents-run already wrote the phase to
+-- <root>/runs/<run>/tasks/<task>/status and the commit to verdict.json, and
+-- sessions.lua wrote the report stamp beside the dispatch record. A field the
+-- run has not produced yet stays absent instead of rendering as unknown.
+local function lane_run(root, worker, reported)
+  local fields = {}
+  if type(root) == "string" and root ~= "" then
+    local run, task = worker.slug, worker.task
+    if type(run) == "string" and run ~= "" then
+      local task_dir
+      if type(task) == "string" and task ~= "" then
+        task_dir = root .. "/runs/" .. run .. "/tasks/" .. task
+      else
+        local found = read_dir(root .. "/runs/" .. run .. "/tasks")
+        if #found == 1 and type(found[1][1]) == "string" then
+          task_dir = root .. "/runs/" .. run .. "/tasks/" .. found[1][1]
+        end
+      end
+      if task_dir then
+        local phase = maki.fs.read(task_dir .. "/status")
+        if type(phase) == "string" and trim(phase) ~= "" then
+          fields.gate = trim(phase)
+        end
+        local verdict = read_json(task_dir .. "/verdict.json")
+        local diff = type(verdict) == "table" and verdict.diff or nil
+        if type(diff) == "table" and type(diff.head) == "string" and diff.head ~= "" then
+          fields.commit = diff.head
+        end
+      end
+    end
+  end
+  local at = tonumber((reported or {})[worker.id])
+  if at ~= nil then fields.reported = at end
+  return fields
+end
+
 -- The lanes array the status pane reads: the same workers the digest counted,
--- in their sorted order. A worker with no status or pane omits that key.
-local function lane_rows(workers)
+-- in their sorted order. A worker with no status or pane omits that key, and a
+-- run that has not produced a gate, commit, or report omits that field.
+local function lane_rows(workers, root, reported)
   local rows = {}
   for _, worker in ipairs(workers or {}) do
     local row = { name = worker.slug or worker.id }
@@ -422,24 +498,29 @@ local function lane_rows(workers)
     if worker.pane ~= nil and tostring(worker.pane) ~= "" then
       row.pane = pane_number(worker.pane)
     end
+    for key, value in pairs(lane_run(root, worker, reported)) do
+      row[key] = value
+    end
     rows[#rows + 1] = row
   end
   return rows
 end
 
--- The document is built from the tick's one computation. Only what the tick
--- knows is set: the proposed scan supplies `proposed` and the approval scan
--- supplies `approved`; a failed scan omits its own count rather than inventing
--- a zero.
+-- The document is built from the tick's one computation. The tree supplies
+-- `proposed` and `approved`; an explicit board input can still supply them for
+-- the pure tests. A failed scan omits its own count rather than inventing a
+-- zero. The `tree` block is the features, task counts, and blocked tasks the
+-- pane renders.
 local function status_doc(opts, b)
   local doc = {
     updated = tonumber(opts.now) or os.time(),
     session = opts.session,
     cap = b.lanes.cap,
-    lanes = lane_rows(opts.workers),
+    lanes = lane_rows(opts.workers, opts.root, opts.reported),
     resting = b.finished,
     lines = b.lines,
   }
+  if opts.tree then doc.tree = opts.tree end
   local queue = {}
   if b.queue_ok then queue.proposed = b.queue end
   if b.approved_ok == true then queue.approved = b.approved end
@@ -495,18 +576,160 @@ function M.display(notice)
   return "housekeeping: " .. tostring(notice or ""):match("^[^\n]*")
 end
 
-local function read_json(path)
-  local raw = maki.fs.read(path)
-  if type(raw) ~= "string" then return nil end
-  local ok, decoded = pcall(maki.json.decode, raw)
-  if not ok or type(decoded) ~= "table" then return nil end
-  return decoded
+-- The state tree reader. One direct walk replaces the two git greps: a
+-- feature's status and approval are its state.json, a task's status is its
+-- state.json, and its blocked_by is the task.md headmatter. The walk is small -
+-- one state file per feature plus two files per task - but the tick runs often,
+-- so a caller-supplied cache keeps it to one walk per TREE_TTL_SECONDS. A warm
+-- tick is a single table return, which is what keeps a 2 s pane redraw and the
+-- poller inside their budget.
+local TREE_TTL_SECONDS = 5
+local TERMINAL_TASK = { done = true, abandoned = true }
+
+-- The tree only reads a full `{ at, sha }` stamp; a legacy `{ at }` record
+-- approves nothing, exactly as `sdlc list --format json` reports it.
+local function approved_stamp(value)
+  if type(value) ~= "table" then return false end
+  local keys = 0
+  for key in pairs(value) do
+    if key ~= "at" and key ~= "sha" then return false end
+    keys = keys + 1
+  end
+  if keys ~= 2 then return false end
+  local sha, at = value.sha, value.at
+  if type(sha) ~= "string" or #sha ~= 64 or not sha:match("^[0-9a-f]+$") then
+    return false
+  end
+  return type(at) == "string"
+    and at:match("^%d%d%d%d%-%d%d%-%d%dT%d%d:%d%d:%d%d") ~= nil
 end
 
-local function read_dir(dir)
-  local ok, entries = pcall(maki.fs.dir, dir)
-  if not ok then return {} end
-  return entries or {}
+-- blocked_by is a list of `task:<slug>` refs in the task.md headmatter. Only the
+-- keys the tree needs are read; the prose and the rest of the headmatter stay
+-- untouched.
+local function blocked_by(raw)
+  if type(raw) ~= "string" then return {} end
+  local head = raw:match("^%s*%+%+%+%s*\n(.-)\n%+%+%+")
+  if not head then return {} end
+  local list = head:match("blocked_by%s*=%s*%[(.-)%]")
+  if not list then return {} end
+  local out = {}
+  for ref in list:gmatch('"([^"]+)"') do out[#out + 1] = ref end
+  for ref in list:gmatch("'([^']+)'") do out[#out + 1] = ref end
+  return out
+end
+
+local function tree_walk(root, io)
+  local tree = {
+    features = {},
+    proposed = 0,
+    approved = 0,
+    tasks = { open = 0, total = 0 },
+    blocked = {},
+  }
+  tree.available = false
+  if type(root) ~= "string" or root == "" then return tree end
+  io = io or { read = read_text, dir = maki.fs.dir, decode = maki.json.decode }
+  local listed, root_entries = pcall(io.dir, root)
+  if not listed then return tree end
+  tree.available = true
+
+  local function read(path)
+    local ok, raw = pcall(io.read, path)
+    if ok then return raw end
+    return nil
+  end
+
+  local function decode(path)
+    local raw = read(path)
+    if type(raw) ~= "string" then return nil end
+    local ok, value = pcall(io.decode, raw)
+    if not ok or type(value) ~= "table" then return nil end
+    return value
+  end
+
+  local tasks = {}
+  for _, entry in ipairs(io.dir(root .. "/features") or {}) do
+    local name, kind = entry[1], entry[2]
+    if kind ~= "file" and type(name) == "string" and name ~= "" then
+      local state = decode(root .. "/features/" .. name .. "/state.json")
+      local feature = { name = name }
+      local abandoned = state and state.status == "abandoned"
+      if state then
+        if type(state.status) == "string" and state.status ~= "" then
+          feature.status = state.status
+        end
+        feature.approval = approved_stamp(state.approval) and "approved" or "missing"
+      else
+        feature.approval = "missing"
+      end
+      if not abandoned then
+        tree.features[#tree.features + 1] = feature
+        if feature.status == "proposed" then tree.proposed = tree.proposed + 1 end
+        if feature.approval == "approved" then tree.approved = tree.approved + 1 end
+      end
+
+      local task_dir = root .. "/features/" .. name .. "/tasks"
+      for _, task_entry in ipairs(io.dir(task_dir) or {}) do
+        local task_name, task_kind = task_entry[1], task_entry[2]
+        if task_kind ~= "file" and type(task_name) == "string" and task_name ~= "" then
+          local state_path = task_dir .. "/" .. task_name .. "/state.json"
+          local task_state = decode(state_path)
+          local status = task_state and type(task_state.status) == "string"
+            and task_state.status or "proposed"
+          tasks[#tasks + 1] = {
+            feature = name,
+            name = task_name,
+            status = status,
+            blocked_by = blocked_by(read(task_dir .. "/" .. task_name .. "/task.md")),
+          }
+        end
+      end
+    end
+  end
+
+  table.sort(tree.features, function(a, b) return a.name < b.name end)
+  local status_of = {}
+  for _, task in ipairs(tasks) do
+    status_of["task:" .. task.name] = task.status
+  end
+  for _, task in ipairs(tasks) do
+    tree.tasks.total = tree.tasks.total + 1
+    if not TERMINAL_TASK[task.status] then
+      tree.tasks.open = tree.tasks.open + 1
+      local blocked = false
+      for _, ref in ipairs(task.blocked_by) do
+        if not TERMINAL_TASK[status_of[ref]] then blocked = true end
+      end
+      if blocked then
+        tree.blocked[#tree.blocked + 1] = {
+          feature = task.feature,
+          name = task.name,
+          blocked_by = task.blocked_by,
+        }
+      end
+    end
+  end
+  table.sort(tree.blocked, function(a, b)
+    if a.feature ~= b.feature then return a.feature < b.feature end
+    return a.name < b.name
+  end)
+  return tree
+end
+
+-- `cache` is the caller's table, so a public caller's tests and the setup's
+-- tick never share one. A missing root is the honest empty tree, not a fault.
+function M.tree(root, opts)
+  opts = opts or {}
+  local now = tonumber(opts.now) or os.time()
+  local cache = opts.cache
+  if cache and cache.value ~= nil and cache.root == root
+    and now >= (cache.at or 0) and now - cache.at < TREE_TTL_SECONDS then
+    return cache.value
+  end
+  local value = tree_walk(root, opts.io)
+  if cache then cache.root, cache.at, cache.value = root, now, value end
+  return value
 end
 
 -- The host's live panes, read once for this render. The raw rows keep tab_id
@@ -544,6 +767,7 @@ local function read_dispatched(root)
         if type(slug) ~= "string" or slug == "" then slug = record.name end
         out[id] = {
           slug = (type(slug) == "string" and slug ~= "") and slug or id,
+          task = type(record.task) == "string" and record.task or nil,
           pane = record.pane ~= nil and tostring(record.pane) or nil,
         }
       end
@@ -575,7 +799,7 @@ end
 local function read_reported(root, workers)
   local out = {}
   for _, worker in ipairs(workers) do
-    local raw = maki.fs.read(root .. "/workers/" .. worker.id .. "/reported")
+    local raw = read_text(root .. "/workers/" .. worker.id .. "/reported")
     out[worker.id] = raw ~= nil and tonumber(raw) or nil
   end
   return out
@@ -628,111 +852,8 @@ local function save_state(root, state)
   if not wrote then maki.log.warn("housekeeping: state: " .. tostring(werr)) end
 end
 
--- The state tree scan as a plugin-scoped job: one path per feature waiting for
--- a worker. on_done always runs from a callback, never in the caller's stack: a
--- failed start is deferred too.
-local function queue_list(state, on_done)
-  local lines, timed_out, finished = {}, false, false
-  local function done(output, err)
-    if finished then return end
-    finished = true
-    local ok, problem = pcall(on_done, output, err)
-    if not ok then maki.log.warn("housekeeping: callback: " .. tostring(problem)) end
-  end
-
-  if not state then
-    maki.defer_fn(function() done(nil, "AI_SDLC_STATE is unset") end, 0)
-    return
-  end
-
-  local id, err = maki.fn.jobstart({
-    "git", "grep", "-l", '^status = "proposed"', "--", "features/*/feature.md",
-  }, {
-    cwd = state,
-    scope = "plugin",
-    on_stdout = function(_, line) lines[#lines + 1] = line end,
-    on_exit = function(_, code)
-      local output, problem
-      if timed_out then
-        problem = "timeout"
-      elseif code == 0 then
-        output = table.concat(lines, "\n")
-      elseif code == 1 then
-        -- git grep exits 1 for no match, which is an empty queue, not a fault.
-        output = ""
-      else
-        problem = "exit " .. tostring(code)
-      end
-      done(output, problem)
-    end,
-  })
-  if not id then
-    maki.defer_fn(function() done(nil, tostring(err or "jobstart failed")) end, 0)
-    return
-  end
-  maki.defer_fn(function()
-    if finished then return end
-    timed_out = true
-    maki.fn.jobstop(id)
-  end, JOB_TIMEOUT_MS)
-end
-
--- The approval scan as a plugin-scoped job: git grep lists the state tree's
--- feature files whose headmatter records `approval`, and the job's exit turns
--- that list into a count. A landed feature is deleted when it lands its
--- claims, so the record's presence is the whole count. on_done always runs
--- from a callback, never in the caller's stack: a failed start is deferred
--- too.
-local function approved_count(state, on_done)
-  local lines, timed_out, finished = {}, false, false
-  local function done(output, err)
-    if finished then return end
-    finished = true
-    local ok, problem = pcall(on_done, output, err)
-    if not ok then
-      maki.log.warn("housekeeping: approvals callback: " .. tostring(problem))
-    end
-  end
-
-  if not state then
-    maki.defer_fn(function() done(nil, "AI_SDLC_STATE is unset") end, 0)
-    return
-  end
-
-  local id, err = maki.fn.jobstart({
-    "git", "grep", "-l", "-E", "^approval[[:space:]]*=", "--",
-    "features/*/feature.md",
-  }, {
-    cwd = state,
-    scope = "plugin",
-    on_stdout = function(_, line)
-      if line ~= nil and line ~= "" then lines[#lines + 1] = line end
-    end,
-    on_exit = function(_, code)
-      local output, problem
-      if timed_out then
-        problem = "timeout"
-      elseif code == 0 then
-        output = tostring(#lines)
-      elseif code == 1 then
-        -- git grep exits 1 for no match, which is zero approvals, not a fault.
-        output = "0"
-      else
-        problem = "exit " .. tostring(code)
-      end
-      done(output, problem)
-    end,
-  })
-  if not id then
-    maki.defer_fn(function() done(nil, tostring(err or "jobstart failed")) end, 0)
-    return
-  end
-  maki.defer_fn(function()
-    if finished then return end
-    timed_out = true
-    maki.fn.jobstop(id)
-  end, JOB_TIMEOUT_MS)
-end
+-- The tree is walked once per tick at most: M.tree's cache absorbs the rest.
+-- The walk is local reads, so no git, gh, or network call sits on this path.
 
 -- {session} is the orchestrator id; {state} pins the state tree. Called only
 -- from init.lua's identity-gated block, so a worker never starts this loop.
@@ -754,6 +875,9 @@ function M.setup(opts)
   cap = math.floor(cap)
 
   local polling = false
+  -- One tree cache per setup: the pane reads status.json, never this cache, so
+  -- a redraw and a tick never multiply the walk. A reload starts fresh.
+  local tree_cache = {}
   local clock = load_state(root)
 
   local function poll()
@@ -766,63 +890,50 @@ function M.setup(opts)
       maki.log.warn("housekeeping: snapshot: " .. tostring(snap))
       return
     end
-    queue_list(state_repo, function(output, err)
-      if err then maki.log.warn("housekeeping: ledger: " .. tostring(err)) end
-      -- The ledger job can outlive the tick that started it. A pause that
-      -- lands while it runs must still keep the digest silent and the
-      -- approvals unscanned.
-      if M.paused(root) then
-        polling = false
-        return
-      end
-      approved_count(state_repo, function(approved_output, approved_err)
-        polling = false
-        if approved_err then
-          maki.log.warn("housekeeping: approvals: " .. tostring(approved_err))
-        end
-        if M.paused(root) then return end
-        local now = os.time()
-        local approved = M.registry(approved_output)
-        local notice, _, next_clock = M.publish({
-          workers = snap.workers,
-          reported = snap.reported,
-          cap = cap,
-          queue_output = output,
-          queue_ok = output ~= nil,
-          approved = approved,
-          approved_ok = approved ~= nil,
-          root = root,
-          session = host,
-          now = now,
-          state = clock,
-        })
-        if not notice then
-          clock = next_clock
-          save_state(root, clock)
-          return
-        end
-        local sent, nerr = maki.session.notify("[housekeeping]\n" .. notice, {
-          session = session,
-          wake = true,
-          display = M.display(notice),
-        })
-        if not sent then
-          maki.log.warn("housekeeping: notify: " .. tostring(nerr))
-          -- Keep the old stamp and park flag so a failed notice is retried; the
-          -- working clock and the fresh approved count still advance.
-          clock = {
-            last_working_at = next_clock.last_working_at,
-            last_notice_at = clock.last_notice_at,
-            parked = clock.parked,
-            approved = next_clock.approved,
-          }
-          save_state(root, clock)
-          return
-        end
-        clock = next_clock
-        save_state(root, clock)
-      end)
-    end)
+    local tree = M.tree(state_repo, { cache = tree_cache })
+    -- The snapshot may read the pane table while a pause lands; check again
+    -- before the tree walk's result is published.
+    if M.paused(root) then
+      polling = false
+      return
+    end
+    local now = os.time()
+    local notice, _, next_clock = M.publish({
+      workers = snap.workers,
+      reported = snap.reported,
+      cap = cap,
+      tree = tree,
+      root = root,
+      session = host,
+      now = now,
+      state = clock,
+    })
+    polling = false
+    if not notice then
+      clock = next_clock
+      save_state(root, clock)
+      return
+    end
+    local sent, nerr = maki.session.notify("[housekeeping]\n" .. notice, {
+      session = session,
+      wake = true,
+      display = M.display(notice),
+    })
+    if not sent then
+      maki.log.warn("housekeeping: notify: " .. tostring(nerr))
+      -- Keep the old stamp and park flag so a failed notice is retried; the
+      -- working clock and the fresh approved count still advance.
+      clock = {
+        last_working_at = next_clock.last_working_at,
+        last_notice_at = clock.last_notice_at,
+        parked = clock.parked,
+        approved = next_clock.approved,
+      }
+      save_state(root, clock)
+      return
+    end
+    clock = next_clock
+    save_state(root, clock)
   end
 
   maki.api.create_autocmd("TurnEnd", {

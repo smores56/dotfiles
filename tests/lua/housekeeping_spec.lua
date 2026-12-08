@@ -35,6 +35,43 @@ local function worker(id, slug, status, active_at, pane)
     return { id = id, slug = slug, status = status, active_at = active_at, pane = pane or "80" }
 end
 
+-- A state tree fixture. `features[name]` stands in for its state.json, and a
+-- task's `doc` is its task.md headmatter. The reader decodes through `docs`, so
+-- no JSON parser is needed outside maki.
+local function tree_io(root, features)
+    local files, dirs, docs = {}, {}, {}
+    local feature_rows = {}
+    for name, feature in pairs(features) do
+        feature_rows[#feature_rows + 1] = { name, "directory" }
+        local token = "feature:" .. name
+        files[root .. "/features/" .. name .. "/state.json"] = token
+        docs[token] = feature
+        local task_rows = {}
+        for task_name, task in pairs(feature.tasks or {}) do
+            task_rows[#task_rows + 1] = { task_name, "directory" }
+            local task_dir = root .. "/features/" .. name .. "/tasks/" .. task_name
+            local task_token = "task:" .. name .. "/" .. task_name
+            files[task_dir .. "/state.json"] = task_token
+            docs[task_token] = task
+            if task.doc then files[task_dir .. "/task.md"] = task.doc end
+        end
+        dirs[root .. "/features/" .. name .. "/tasks"] = task_rows
+    end
+    dirs[root .. "/features"] = feature_rows
+    return {
+        read = function(path) return files[path] end,
+        dir = function(path) return dirs[path] or {} end,
+        decode = function(raw) return docs[raw] end,
+        files = files,
+        dirs = dirs,
+        docs = docs,
+    }
+end
+
+local function approved()
+    return { at = "2026-12-08T00:00:00+00:00", sha = string.rep("a", 64) }
+end
+
 test("lanes count live dispatch-recorded workers only", function()
     local live = house.live({
         a = { status = "Working", active_at = 0, pane = "80", slug = "alpha" },
@@ -403,11 +440,12 @@ test("the pause marker suppresses the digest by existence", function()
     eq(house.paused("/state/agents", read), false)
 end)
 
--- The ledger job can finish after the tick that started it, so a pause that
--- lands mid-job has to be seen again in the callback.
-test("a pause between the tick and the ledger callback suppresses the digest", function()
+-- The marker is the whole authority: a paused tick neither reads the tree nor
+-- publishes status.json, so a pause can never leave a half-updated board.
+test("a paused tick publishes nothing", function()
     local files = {}
-    local notifies, autocmd, job = {}, nil, nil
+    local writes, autocmd = {}, nil
+    local fixture = tree_io("/state/tree", { one = { status = "proposed" } })
     maki = {
         uv = {
             os_getenv = function(name)
@@ -417,59 +455,41 @@ test("a pause between the tick and the ledger callback suppresses the digest", f
             os_homedir = function() return "/home/u" end,
         },
         fs = {
-            read = function(path) return files[path] end,
-            dir = function() return {} end,
+            read = function(path) return files[path] or fixture.files[path] end,
+            dir = function(path) return fixture.dirs[path] or {} end,
             mkdir = function() return true end,
-            atomic_write = function(path, body) files[path] = body; return true end,
-        },
-        json = {
-            encode = function() return "{}" end,
-            decode = function() return {} end,
-        },
-        fn = {
-            jobstart = function(_, spec) job = spec; return 1 end,
-            jobstop = function() end,
-        },
-        defer_fn = function() end,
-        log = { warn = function() end },
-        session = {
-            notify = function(_, opts)
-                notifies[#notifies + 1] = { wake = opts.wake }
+            atomic_write = function(path, body)
+                writes[#writes + 1] = { path, body }
                 return true
             end,
         },
+        json = {
+            encode = function() return "{}" end,
+            decode = function(raw) return fixture.docs[raw] end,
+        },
+        fn = { jobstart = function() return 1 end, jobstop = function() end },
+        defer_fn = function() end,
+        log = { warn = function() end },
+        session = { notify = function() return true end },
         api = { create_autocmd = function(_, spec) autocmd = spec.callback; return true end },
         async = { spawn = function() end, sleep = function() end },
     }
     eq(house.setup({ session = "D8", state = "/state" }), true)
 
-    -- Paused at the tick: no ledger job is started.
+    local function published()
+        local count = 0
+        for _, write in ipairs(writes) do
+            if write[1]:match("status%.json$") then count = count + 1 end
+        end
+        return count
+    end
     files["/state/agents/paused.json"] = "{}"
     autocmd({ data = { session_id = "D8" } })
-    eq(job, nil, "a paused tick starts no ledger job")
+    eq(published(), 0, "a paused tick writes no status")
 
-    -- Resume, start the job, then pause while it runs.
     files["/state/agents/paused.json"] = nil
     autocmd({ data = { session_id = "D8" } })
-    truthy(job, "the ledger job")
-    local queue_job = job
-    eq(queue_job.cwd, "/state/tree", "the scan runs in the state tree")
-    files["/state/agents/paused.json"] = "{}"
-    queue_job.on_exit(1, 0)
-    eq(#notifies, 0, "the callback must re-check the marker")
-    eq(job, queue_job, "a paused callback starts no approval job")
-
-    -- Resume again: the ledger job, then the approval job, emits the digest.
-    files["/state/agents/paused.json"] = nil
-    autocmd({ data = { session_id = "D8" } })
-    local resumed_queue = job
-    resumed_queue.on_exit(1, 0)
-    local approval_job = job
-    truthy(approval_job, "the approval job")
-    eq(#notifies, 0, "the digest waits for the approval scan")
-    approval_job.on_exit(2, 1)
-    eq(#notifies, 1, "the digest returns after resume")
-    eq(notifies[1].wake, true)
+    eq(published(), 1, "a resumed tick publishes again")
 end)
 
 -- The notice is a dead-man's switch: it speaks when no lane has been Working
@@ -613,13 +633,15 @@ test("a fresh zero replaces a stale approved count", function()
     eq(state.approved, 0)
 end)
 
--- The approval count comes from the state tree, not GitHub: git grep lists the
--- feature files whose headmatter records `approval`, and the job counts them.
--- A landed feature is deleted when it lands its claims, so a feature without
--- the record is out of the command's own output. A failed scan is reported
--- unavailable rather than guessed as zero.
-test("a tick counts approved features from the state tree", function()
-    local files, jobs, encoded, doc = {}, {}, nil, nil
+-- The tick reads the tree directly. No git grep and no gh: the queue in the
+-- published document is the same feature scan the pane's tree block carries.
+test("a tick publishes the live tree's queue", function()
+    local fixture = tree_io("/state/tree", {
+        approved = { status = "proposed", approval = approved() },
+        also = { status = "proposed", approval = approved() },
+        flying = { status = "active" },
+    })
+    local files, jobs, encoded, doc = fixture.files, {}, nil, nil
     maki = {
         uv = {
             os_getenv = function(name)
@@ -630,7 +652,7 @@ test("a tick counts approved features from the state tree", function()
         },
         fs = {
             read = function(path) return files[path] end,
-            dir = function() return {} end,
+            dir = function(path) return fixture.dirs[path] or {} end,
             mkdir = function() return true end,
             atomic_write = function(path, body) files[path] = body; return true end,
         },
@@ -640,7 +662,7 @@ test("a tick counts approved features from the state tree", function()
                 if value.lines then doc = value end
                 return "{}"
             end,
-            decode = function() return {} end,
+            decode = function(raw) return fixture.docs[raw] end,
         },
         fn = {
             jobstart = function(cmd, spec)
@@ -656,33 +678,50 @@ test("a tick counts approved features from the state tree", function()
         async = { spawn = function() end, sleep = function() end },
     }
     eq(house.setup({ session = "D8", state = "/state" }), true)
-
-    -- Two approved features and one without: git grep emits only the two.
     autocmd({ data = { session_id = "D8" } })
-    jobs[1].spec.on_exit(1, 0)
-    local approval = jobs[2]
-    truthy(approval, "the approval scan")
-    eq(approval.cmd[1], "git", "the scan never calls gh")
-    eq(approval.spec.cwd, "/state/tree", "the scan runs in the state tree")
-    contains(table.concat(approval.cmd, " "), "^approval[[:space:]]*=")
-    contains(table.concat(approval.cmd, " "), "features/*/feature.md")
-    approval.spec.on_stdout(2, "features/approved/feature.md")
-    approval.spec.on_stdout(2, "features/also-approved/feature.md")
-    approval.spec.on_exit(2, 0)
-    eq(encoded.approved, 2, "two approved features count")
 
-    -- An empty tree exits 1 with no match: zero, not a failed scan.
-    autocmd({ data = { session_id = "D8" } })
-    jobs[3].spec.on_exit(3, 0)
-    jobs[4].spec.on_exit(4, 1)
-    eq(encoded.approved, 0, "an empty tree counts zero")
+    eq(doc.queue.proposed, 2, "two proposed features")
+    eq(doc.queue.approved, 2, "two valid approvals")
+    eq(doc.tree.proposed, 2)
+    eq(doc.tree.approved, 2)
+    eq(doc.tree.features[1].name, "also")
+    eq(#jobs, 0, "the queue scan starts no git or gh job")
+    contains(table.concat(doc.lines, "\n"), "queue: 2 proposed, 2 approved feature")
+end)
 
-    -- A failed scan leaves no approved count and says unavailable.
+-- A tree with no features is an honest empty queue, never a failed scan.
+test("an empty tree counts zero", function()
+    local fixture = tree_io("/state/tree", {})
+    local files, doc = fixture.files, nil
+    maki = {
+        uv = {
+            os_getenv = function(name)
+                if name == "AI_SDLC_STATE" then return "/state/tree" end
+                return nil
+            end,
+            os_homedir = function() return "/home/u" end,
+        },
+        fs = {
+            read = function(path) return files[path] end,
+            dir = function(path) return fixture.dirs[path] or {} end,
+            mkdir = function() return true end,
+            atomic_write = function() return true end,
+        },
+        json = {
+            encode = function(value) if value.lines then doc = value end; return "{}" end,
+            decode = function(raw) return fixture.docs[raw] end,
+        },
+        fn = { jobstart = function() return 1 end, jobstop = function() end },
+        defer_fn = function() end,
+        log = { warn = function() end },
+        session = { notify = function() return true end },
+        api = { create_autocmd = function(_, spec) autocmd = spec.callback; return true end },
+        async = { spawn = function() end, sleep = function() end },
+    }
+    eq(house.setup({ session = "D8", state = "/state" }), true)
     autocmd({ data = { session_id = "D8" } })
-    jobs[5].spec.on_exit(5, 0)
-    jobs[6].spec.on_exit(6, 128)
-    eq(doc.queue.approved, nil, "a failed scan publishes no count")
-    contains(table.concat(doc.lines, "\n"), "approvals: unavailable")
+    eq(doc.queue.proposed, 0)
+    eq(doc.queue.approved, 0)
 end)
 
 -- A fresh setup is a reload: load_state reads the persisted clock, so a stall
@@ -694,8 +733,8 @@ test("the working clock survives a reload", function()
         parked = false,
         approved = 11,
     }
-    local notifies, autocmd, job = {}, nil, nil
-    local encoded
+    local fixture = tree_io("/state/tree", { one = { status = "proposed" } })
+    local notifies, autocmd, encoded = {}, nil, nil
     maki = {
         uv = {
             os_getenv = function(name)
@@ -708,20 +747,20 @@ test("the working clock survives a reload", function()
         fs = {
             read = function(path)
                 if path == "/state/agents/housekeeping.json" then return "persisted" end
-                return nil
+                return fixture.files[path]
             end,
-            dir = function() return {} end,
+            dir = function(path) return fixture.dirs[path] or {} end,
             mkdir = function() return true end,
             atomic_write = function() return true end,
         },
         json = {
             encode = function(value) encoded = value; return "{}" end,
-            decode = function(raw) return raw == "persisted" and persisted or nil end,
+            decode = function(raw)
+                if raw == "persisted" then return persisted end
+                return fixture.docs[raw]
+            end,
         },
-        fn = {
-            jobstart = function(_, spec) job = spec; return 1 end,
-            jobstop = function() end,
-        },
+        fn = { jobstart = function() return 1 end, jobstop = function() end },
         defer_fn = function() end,
         log = { warn = function() end },
         session = {
@@ -735,15 +774,9 @@ test("the working clock survives a reload", function()
     }
     eq(house.setup({ session = "D8", state = "/state" }), true)
     autocmd({ data = { session_id = "D8" } })
-    truthy(job, "the ledger job")
-    local queue_job = job
-    queue_job.on_stdout(1, "features/one/feature.md")
-    queue_job.on_exit(1, 0)
-    truthy(job, "the approval job")
-    job.on_exit(1, 128)
     eq(#notifies, 1, "the persisted clock still stalls after a reload")
     contains(notifies[1].display or "", "stalled")
-    contains(notifies[1].display or "", "11 approved features")
+    contains(notifies[1].display or "", "1 proposed feature")
     eq(encoded.last_working_at, persisted.last_working_at,
         "the clock is carried forward")
     truthy(encoded.last_notice_at, "the notice is stamped")
@@ -869,6 +902,181 @@ test("the status document records the approved feature count", function()
     }))
     eq(body.queue.proposed, 1)
     eq(body.queue.approved, 11)
+end)
+
+-- The tree is read once: features and approvals come from state.json, tasks
+-- from their state.json and the task.md headmatter.
+test("the tree reader counts features and approvals from state.json", function()
+    local root = "/tree"
+    local io = tree_io(root, {
+        approved = { status = "proposed", approval = approved() },
+        waiting = { status = "proposed" },
+        flying = { status = "active", approval = approved() },
+        legacy = { status = "active", approval = { at = "2026-12-08T00:00:00+00:00" } },
+    })
+    local tree = house.tree(root, { io = io, now = 100 })
+    eq(tree.proposed, 2, "only proposed status counts")
+    eq(tree.approved, 2, "only a full {at, sha} stamp approves")
+    eq(#tree.features, 4, "every feature is listed")
+    eq(tree.features[1].name, "approved", "features sort by name")
+    eq(tree.features[1].approval, "approved")
+    eq(tree.features[3].approval, "missing", "a legacy stamp approves nothing")
+end)
+
+test("the tree reader counts open tasks and resolves blocked_by", function()
+    local root = "/tree"
+    local io = tree_io(root, {
+        one = {
+            status = "proposed",
+            tasks = {
+                done = { status = "done" },
+                ready = { status = "proposed",
+                    doc = '+++\nblocked_by = ["task:done"]\n+++\n' },
+                waiting = { status = "proposed",
+                    doc = '+++\nblocked_by = ["task:later"]\n+++\n' },
+                later = { status = "proposed" },
+                missing = { status = "proposed",
+                    doc = '+++\nblocked_by = ["task:absent"]\n+++\n' },
+                abandoned = { status = "abandoned" },
+            },
+        },
+    })
+    local tree = house.tree(root, { io = io, now = 100 })
+    eq(tree.tasks.total, 6)
+    eq(tree.tasks.open, 4, "the done and abandoned tasks are closed")
+    eq(#tree.blocked, 2, "an unmet or unknown blocker is blocked")
+    eq(tree.blocked[1].name, "missing")
+    eq(table.concat(tree.blocked[1].blocked_by, ","), "task:absent")
+    eq(tree.blocked[2].name, "waiting")
+end)
+
+-- The tick polls and the pane redraws on separate clocks. The reader walks the
+-- tree at most once per TTL; a warm call returns the same table.
+test("the tree reader caches on a TTL", function()
+    local root = "/tree"
+    local io = tree_io(root, { one = { status = "proposed" } })
+    local cache = {}
+    local first = house.tree(root, { io = io, now = 100, cache = cache })
+    eq(first.proposed, 1)
+
+    io.docs["feature:one"] = { status = "active" }
+    local warm = house.tree(root, { io = io, now = 104, cache = cache })
+    eq(warm.proposed, 1, "inside the TTL the cached tree is returned")
+
+    local cold = house.tree(root, { io = io, now = 106, cache = cache })
+    eq(cold.proposed, 0, "past the TTL the tree is re-read")
+end)
+
+-- A machine without the tree still renders an empty section rather than a
+-- fault; the status pane never has to know why the counts are empty.
+test("a missing tree root is an empty tree", function()
+    local tree = house.tree(nil, { now = 100 })
+    eq(tree.proposed, 0)
+    eq(tree.approved, 0)
+    eq(tree.tasks.open, 0)
+    eq(#tree.features, 0)
+    eq(#tree.blocked, 0)
+end)
+
+test("an unreadable tree is unavailable, not empty", function()
+    local io = {
+        read = function() return nil end,
+        dir = function() error("EACCES") end,
+        decode = function() return nil end,
+    }
+    local tree = house.tree("/tree", { io = io, now = 100 })
+    eq(tree.available, false)
+    local digest = house.board({ workers = {}, reported = {}, cap = 5, tree = tree })
+    contains(digest, "ledger: unavailable")
+end)
+
+test("a file the reader cannot open drops that feature, not the tick", function()
+    local root = "/tree"
+    local io = tree_io(root, { good = { status = "proposed" }, bad = { status = "proposed" } })
+    local read = io.read
+    io.read = function(path)
+        if path:find("bad", 1, true) then error("invalid utf-8") end
+        return read(path)
+    end
+    local tree = house.tree(root, { io = io, now = 100 })
+    eq(tree.available, true)
+    eq(tree.proposed, 1)
+    eq(#tree.features, 2, "the unreadable feature is still listed")
+end)
+
+test("abandoned features are not the queue", function()
+    local io = tree_io("/tree", {
+        live = { status = "proposed" },
+        gone = { status = "abandoned", approval = approved() },
+    })
+    local tree = house.tree("/tree", { io = io, now = 100 })
+    eq(tree.proposed, 1)
+    eq(tree.approved, 0, "an abandoned feature is not an approved one")
+    eq(#tree.features, 1)
+end)
+
+test("an approval needs a real timestamp", function()
+    local io = tree_io("/tree", {
+        bad = { status = "active", approval = { at = "soon", sha = string.rep("a", 64) } },
+    })
+    local tree = house.tree("/tree", { io = io, now = 100 })
+    eq(tree.features[1].approval, "missing")
+end)
+
+test("a dispatched record carries its task to the lane", function()
+    local live = house.live({}, {
+        a = { slug = "run", task = "t1", pane = "terminal_80" },
+    }, "D8", { ["80"] = true })
+    eq(#live, 1)
+    eq(live[1].task, "t1")
+end)
+
+-- The pane's new fields come from what agents-run already wrote: the task
+-- status, the verdict's commit, and the report timestamp. A lane without a run
+-- drops the fields it cannot know.
+test("the status document carries the tree and the run fields per lane", function()
+    local decoded = { verdict = { diff = { head = "abcdef1234567890" } } }
+    local files = {
+        ["/state/agents/runs/run-one/tasks/t1/status"] = "green\n",
+        ["/state/agents/runs/run-one/tasks/t1/verdict.json"] = "verdict",
+        ["/state/agents/runs/run-two/tasks/t2/status"] = "running\n",
+    }
+    maki = {
+        fs = {
+            mkdir = function() return true end,
+            read = function(path) return files[path] end,
+        },
+        json = { decode = function(raw) return decoded[raw] end },
+        log = { warn = function() end },
+    }
+    local body
+    house.publish(publish_opts({
+        workers = {
+            { id = "a", slug = "run-one", task = "t1", status = "Working", pane = "1" },
+            { id = "b", slug = "run-two", task = "t2", status = "Idle", pane = "2" },
+            { id = "c", slug = "run-three", task = "t3", status = "Idle", pane = "3" },
+        },
+        reported = { a = 500 },
+        tree = {
+            features = { { name = "edge", status = "proposed", approval = "approved" } },
+            proposed = 1,
+            approved = 1,
+            tasks = { open = 2, total = 3 },
+            blocked = {},
+        },
+        encode = function(d) body = d; return "{}" end,
+    }))
+    eq(body.tree.proposed, 1)
+    eq(body.tree.features[1].name, "edge")
+    eq(body.queue.proposed, 1, "the tree is the queue source")
+    eq(body.queue.approved, 1)
+    eq(body.lanes[1].gate, "green")
+    eq(body.lanes[1].commit, "abcdef1234567890")
+    eq(body.lanes[1].reported, 500)
+    eq(body.lanes[2].gate, "running")
+    eq(body.lanes[2].commit, nil, "no verdict omits the commit")
+    eq(body.lanes[3].gate, nil, "an unknown run omits the gate")
+    eq(body.lanes[3].reported, nil, "no report omits the timestamp")
 end)
 
 print(string.format("%d passed, %d failed", passed, failed))

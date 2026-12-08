@@ -39,6 +39,47 @@ EOF
     assert_output --regexp 'updated [01]s ago'
 }
 
+@test "the resting mark survives a narrow frame with lane detail" {
+    cat >"$XDG_STATE_HOME/agents/status.json" <<EOF
+{"updated": $(date +%s), "session": "host", "cap": 5,
+ "lanes": [{"name": "writer", "status": "idle", "pane": "terminal_2",
+            "gate": "green", "commit": "abcdef1234567890"}],
+ "resting": ["writer"],
+ "lines": []}
+EOF
+    COLUMNS=30 run "$status" --once
+    assert_success
+    assert_output --regexp '^writer  idle \[resting\]'
+}
+
+@test "an unreadable tree says so instead of counting zero" {
+    cat >"$XDG_STATE_HOME/agents/status.json" <<EOF
+{"updated": $(date +%s), "session": "host", "cap": 5, "lanes": [],
+ "resting": [], "lines": [], "tree": {"available": false, "proposed": 0}}
+EOF
+    run "$status" --once
+    assert_success
+    assert_output --partial "tree: unavailable"
+    refute_output --partial "0 proposed"
+}
+
+@test "the tree block lists features and counts" {
+    cat >"$XDG_STATE_HOME/agents/status.json" <<EOF
+{"updated": $(date +%s), "session": "host", "cap": 5, "lanes": [],
+ "resting": [], "lines": [],
+ "tree": {"available": true, "proposed": 2, "approved": 1,
+          "features": [{"name": "alpha", "status": "active", "approval": "approved"}],
+          "tasks": {"open": 3, "total": 5},
+          "blocked": [{"name": "wire", "blocked_by": ["task:build"]}]}}
+EOF
+    run "$status" --once
+    assert_success
+    assert_output --partial "tree: 2 proposed, 1 approved"
+    assert_output --partial "alpha  active  approved"
+    assert_output --partial "tasks: 3 open, 5 total"
+    assert_output --partial "blocked: wire <- task:build"
+}
+
 @test "the pane invokes no gh, git, or zellij" {
     snapshot "$(date +%s)"
     mkdir "$BATS_TEST_TMPDIR/bin"
@@ -93,4 +134,72 @@ EOF
     run "$status" </dev/null
     assert_success
     assert_output --partial "orchestrator  working"
+}
+
+@test "the tree section renders features, counts, and blocked tasks" {
+    cat >"$XDG_STATE_HOME/agents/status.json" <<EOF
+{"updated": $(date +%s),
+ "tree": {
+   "features": [
+     {"name": "edge-namespace", "status": "proposed", "approval": "approved"},
+     {"name": "dream-pass", "status": "active"}
+   ],
+   "proposed": 1, "approved": 1,
+   "tasks": {"open": 2, "total": 5},
+   "blocked": [{"feature": "dream-pass", "name": "dream-prune",
+                "blocked_by": ["task:dream-findings"]}]
+ }}
+EOF
+    run "$status" --once
+    assert_success
+    assert_output --partial "edge-namespace  proposed  approved"
+    assert_output --partial "dream-pass  active"
+    assert_output --partial "tree: 1 proposed, 1 approved"
+    assert_output --partial "tasks: 2 open, 5 total"
+    assert_output --partial "blocked: dream-prune <- task:dream-findings"
+}
+
+@test "a lane renders its gate, commit, and report age" {
+    cat >"$XDG_STATE_HOME/agents/status.json" <<JSON
+{"updated": $(date +%s),
+ "lanes": [{"name": "writer", "status": "Idle", "gate": "green",
+            "commit": "abcdef1234567890",
+            "reported": $(( $(date +%s) - 90 ))}]}
+JSON
+    run "$status" --once
+    assert_success
+    assert_output --partial "writer  Idle"
+    assert_output --partial "gate green"
+    assert_output --partial "abcdef1"
+    assert_output --regexp 'reported 1m[0-9][0-9]s ago'
+}
+
+@test "a lane missing a new field drops only that field" {
+    cat >"$XDG_STATE_HOME/agents/status.json" <<JSON
+{"updated": $(date +%s),
+ "lanes": [
+   {"name": "one", "status": "Idle", "gate": "running"},
+   {"name": "two", "status": "Idle"},
+   {"name": "three", "status": "Idle", "gate": 5, "commit": [], "reported": "soon"}
+ ]}
+JSON
+    run "$status" --once
+    assert_success
+    assert_output --partial "one  Idle  gate running"
+    assert_output --partial "two  Idle"
+    assert_output --partial "three  Idle"
+    refute_output --partial "three  Idle  "
+    refute_output --partial "nil"
+}
+
+@test "a partial tree drops missing fields without dropping the section" {
+    cat >"$XDG_STATE_HOME/agents/status.json" <<JSON
+{"updated": $(date +%s),
+ "tree": {"features": [{"name": "one"}], "tasks": {}}}
+JSON
+    run "$status" --once
+    assert_success
+    assert_output --partial "one"
+    refute_output --partial "tree:"
+    refute_output --partial "tasks:"
 }

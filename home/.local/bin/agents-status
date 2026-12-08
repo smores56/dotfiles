@@ -49,6 +49,85 @@ def age(value, now):
     return human(now - value) + " ago"
 
 
+def is_count(value):
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def lane_detail(lane, now):
+    """The run fields a lane carries, each rendered only when it is present.
+
+    A field that is absent or the wrong type drops from the row; it never
+    becomes a placeholder and never drops the lane.
+    """
+    parts = []
+    gate = lane.get("gate")
+    if isinstance(gate, str) and gate.strip():
+        parts.append("gate " + one_line(gate))
+    commit = lane.get("commit")
+    if isinstance(commit, str) and commit.strip():
+        parts.append(one_line(commit)[:7])
+    reported = lane.get("reported")
+    if isinstance(reported, (int, float)) and not isinstance(reported, bool):
+        parts.append("reported " + age(reported, now))
+    return parts
+
+
+def tree_rows(tree, width):
+    """The tree block, degrading per field: a missing key drops that field."""
+    if not isinstance(tree, dict):
+        return []
+    if tree.get("available") is False:
+        # The producer could not read the state tree; saying "0 proposed" here
+        # would be a lie the digest does not tell.
+        return [fit("tree: unavailable", width)]
+    rows = []
+    features = tree.get("features")
+    if isinstance(features, list):
+        for feature in features:
+            if not isinstance(feature, dict):
+                continue
+            fields = []
+            name = feature.get("name")
+            if isinstance(name, str) and name.strip():
+                fields.append(one_line(name))
+            status = feature.get("status")
+            if isinstance(status, str) and status.strip():
+                fields.append(one_line(status))
+            approval = feature.get("approval")
+            if isinstance(approval, str) and approval.strip():
+                fields.append(one_line(approval))
+            if fields:
+                rows.append(fit("  ".join(fields), width))
+    counts = []
+    if is_count(tree.get("proposed")):
+        counts.append("%d proposed" % tree["proposed"])
+    if is_count(tree.get("approved")):
+        counts.append("%d approved" % tree["approved"])
+    if counts:
+        rows.append(fit("tree: " + ", ".join(counts), width))
+    tasks = tree.get("tasks")
+    if isinstance(tasks, dict):
+        parts = []
+        if is_count(tasks.get("open")):
+            parts.append("%d open" % tasks["open"])
+        if is_count(tasks.get("total")):
+            parts.append("%d total" % tasks["total"])
+        if parts:
+            rows.append(fit("tasks: " + ", ".join(parts), width))
+    blocked = tree.get("blocked")
+    if isinstance(blocked, list):
+        for item in blocked:
+            if not isinstance(item, dict):
+                continue
+            name = item.get("name")
+            name = one_line(name) if isinstance(name, str) and name else "?"
+            refs = item.get("blocked_by")
+            joined = ", ".join(one_line(ref) for ref in refs
+                               if isinstance(ref, str)) if isinstance(refs, list) else ""
+            rows.append(fit("blocked: %s <- %s" % (name, joined or "-"), width))
+    return rows
+
+
 class Status(object):
     """The snapshot, re-read only when its mtime changes."""
 
@@ -95,7 +174,18 @@ def render(data, error, width, now):
             continue
         name = one_line(lane.get("name", "?"))
         row = "%s  %s" % (name, one_line(lane.get("status", "?")))
-        rows.append(fit(row + (" [resting]" if name in resting else ""), width))
+        # The resting marker sits before the detail so a narrow pane truncates
+        # the detail, never the signal.
+        if name in resting:
+            row = row + " [resting]"
+        detail = lane_detail(lane, now)
+        if detail:
+            row = row + "  " + "  ".join(detail)
+        rows.append(fit(row, width))
+    tree_output = tree_rows(data.get("tree"), width)
+    if tree_output:
+        rows.append("")
+        rows.extend(tree_output)
     rows.append(fit("updated %s" % age(data.get("updated"), now), width))
     return "\n".join(rows)
 
