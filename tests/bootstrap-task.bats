@@ -322,6 +322,15 @@ setup_file() {
     assert_output "ok"
 }
 
+@test "the SDLC paths are exported only where the checkouts are" {
+    use_home base-home
+    run in_h sh -c '. "$HOME/.config/shell/env.sh"; printf %s "${SDLC_CHECKOUT-unset}:${AI_SDLC_STATE-unset}"'
+    assert_output "unset:unset"
+    mkdir -p "$h/Repos/github.com/smores56/ai-sdlc" "$h/Repos/github.com/smores56/ai-sdlc-state"
+    run in_h sh -c '. "$HOME/.config/shell/env.sh"; printf %s "$SDLC_CHECKOUT:$AI_SDLC_STATE"'
+    assert_output "$h/Repos/github.com/smores56/ai-sdlc:$h/Repos/github.com/smores56/ai-sdlc-state"
+}
+
 @test "an existing ~/.zprofile survives the apply, and unapply removes the links" {
     h=$BATS_TEST_TMPDIR/home
     mkdir -p "$h"
