@@ -9,32 +9,73 @@ setup() {
     mkdir -p "$fake"
     export CALLS=$BATS_TEST_TMPDIR/calls
     : >"$CALLS"
-    # Ids by bundle; FAKE_MISSING drops one app for good, FAKE_CLOSED until it
-    # is launched. Every other call is logged.
+    # Each workspace file holds its tiled windows left to right. Primary starts
+    # with a stray window ahead of its apps, reversed, so ordering must walk.
+    export WS=$BATS_TEST_TMPDIR/ws
+    mkdir -p "$WS"
+    printf '99\n21\n11\n' >"$WS/primary"
+    printf '51\n41\n31\n' >"$WS/secondary"
+    : >"$WS/other"
+    # FAKE_MISSING drops one app for good, FAKE_CLOSED until it is launched.
+    # Firefox lists its floating Bitwarden pop-out first; move rejects it.
     cat >"$fake/aerospace" <<'SH'
 #!/bin/sh
-if [ "$1" = list-windows ] && [ "${4-}" = --count ]; then
-    # Primary also holds a stray window, so ordering must walk past it.
-    case $3 in primary) printf '3\n' ;; secondary) printf '3\n' ;; esac
-    exit 0
-fi
-if [ "$1" = list-windows ]; then
-    for arg; do case $prev in --app-bundle-id) bundle=$arg ;; esac; prev=$arg; done
-    [ "$bundle" = "${FAKE_MISSING:-}" ] && exit 0
-    case " ${FAKE_CLOSED:-} " in
-        *" $bundle "*) [ -e "$BATS_TEST_TMPDIR/launched-$bundle" ] || exit 0 ;;
-    esac
-    # Firefox lists its floating pop-out first; move rejects it.
-    case $bundle in
-        dev.zellij.Zellij) printf '11 h_tiles\n12 h_tiles\n' ;;
-        org.mozilla.firefoxdeveloperedition) printf '29 floating\n21 h_tiles\n' ;;
-        com.apple.mail) printf '31 h_tiles\n' ;;
-        com.apple.iCal) printf '41 v_tiles\n' ;;
-        com.tinyspeck.slackmacgap) printf '51 h_tiles\n' ;;
-    esac
-    exit 0
-fi
 printf '%s\n' "$*" >>"$CALLS"
+# rendezvous <name> <other>: wait for the other job, so a serial run is caught.
+rendezvous() {
+    : >"$BATS_TEST_TMPDIR/at-$1"
+    n=30
+    while [ ! -e "$BATS_TEST_TMPDIR/at-$2" ] && [ "$n" -gt 0 ]; do sleep 0.1; n=$((n - 1)); done
+    [ -e "$BATS_TEST_TMPDIR/at-$2" ] || printf 'serial %s\n' "$1" >>"$CALLS"
+}
+if [ "$1" = flatten-workspace-tree ]; then
+    case $3 in primary) rendezvous primary secondary ;; secondary) rendezvous secondary primary ;; esac
+fi
+# The two arrangements run at once; the real server serialises, so does this.
+until mkdir "$BATS_TEST_TMPDIR/lock" 2>/dev/null; do sleep 0.01; done
+trap 'rmdir "$BATS_TEST_TMPDIR/lock"' EXIT
+case $1 in
+list-windows)
+    while read -r id bundle layout; do
+        [ "$bundle" = "${FAKE_MISSING:-}" ] && continue
+        case " ${FAKE_CLOSED:-} " in
+            *" $bundle "*) [ -e "$BATS_TEST_TMPDIR/launched-$bundle" ] || continue ;;
+        esac
+        workspace=other
+        for f in "$WS"/*; do grep -qx "$id" "$f" && workspace=${f##*/}; done
+        printf '%s %s %s %s\n' "$id" "$bundle" "$layout" "$workspace"
+    done <<'EOF'
+11 dev.zellij.Zellij h_tiles
+12 dev.zellij.Zellij h_tiles
+29 org.mozilla.firefoxdeveloperedition floating
+21 org.mozilla.firefoxdeveloperedition h_tiles
+31 com.apple.mail h_tiles
+41 com.apple.iCal v_tiles
+51 com.tinyspeck.slackmacgap h_tiles
+99 com.example.stray h_tiles
+EOF
+    ;;
+move-node-to-workspace)
+    for f in "$WS"/*; do
+        grep -vx "$3" "$f" >"$f.tmp" || :
+        mv "$f.tmp" "$f"
+    done
+    printf '%s\n' "$3" >>"$WS/$4"
+    ;;
+move)
+    # Swap with the left neighbour; past the edge, --boundaries-action fail fails.
+    for f in "$WS"/*; do
+        grep -qx "$3" "$f" || continue
+        awk -v id="$3" '{ a[NR] = $0; if ($0 == id) i = NR }
+            END { if (i <= 1) exit 1; t = a[i - 1]; a[i - 1] = a[i]; a[i] = t
+                  for (n = 1; n <= NR; n++) print a[n] }' "$f" >"$f.tmp" || { rm -f "$f.tmp"; exit 1; }
+        mv "$f.tmp" "$f"
+        exit 0
+    done
+    exit 1
+    ;;
+esac
+exit 0
 SH
     chmod +x "$fake/aerospace"
     export AEROSPACE_BIN=$fake/aerospace
@@ -43,6 +84,15 @@ SH
 #!/bin/sh
 printf 'open %s\n' "$*" >>"$CALLS"
 : >"$BATS_TEST_TMPDIR/launched-$2"
+# open returns once the launch is accepted; two opens must overlap.
+case $2 in
+    com.apple.iCal) other=org.mozilla.firefoxdeveloperedition ;;
+    org.mozilla.firefoxdeveloperedition) other=com.apple.iCal ;;
+    *) exit 0 ;;
+esac
+n=30
+while [ ! -e "$BATS_TEST_TMPDIR/launched-$other" ] && [ "$n" -gt 0 ]; do sleep 0.1; n=$((n - 1)); done
+[ -e "$BATS_TEST_TMPDIR/launched-$other" ] || printf 'serial open %s\n' "$2" >>"$CALLS"
 SH
     export HOME=$BATS_TEST_TMPDIR/home
     mkdir -p "$HOME/.local/bin"
@@ -66,10 +116,18 @@ SH
 open -b org.mozilla.firefoxdeveloperedition
 zellij-terminal main'
     # The launched windows are placed like any other.
-    run grep -qx 'move-node-to-workspace --window-id 21 primary' "$CALLS"
-    assert_success
+    run cat "$WS/primary"
+    assert_output $'11\n21\n99'
     run grep -qx 'join-with --window-id 41 left' "$CALLS"
     assert_success
+}
+
+@test "closed apps launch at once and both workspaces are arranged at once" {
+    export FAKE_CLOSED="org.mozilla.firefoxdeveloperedition com.apple.iCal"
+    run "$helper"
+    assert_success
+    run grep '^serial' "$CALLS"
+    assert_failure
 }
 
 @test "running apps are not relaunched" {
@@ -79,43 +137,52 @@ zellij-terminal main'
     assert_failure
 }
 
-@test "primary holds Zellij left of Firefox Developer Edition, split evenly" {
+@test "primary holds Zellij left of Firefox Developer Edition, strays after, split evenly" {
     run "$helper"
     assert_success
-    run grep -E 'primary|--window-id (11|21) ' "$CALLS"
-    assert_output 'move-node-to-workspace --window-id 11 primary
-move-node-to-workspace --window-id 21 primary
-flatten-workspace-tree --workspace primary
+    run cat "$WS/primary"
+    assert_output $'11\n21\n99'
+    run grep -E '^(flatten|layout|balance).*primary' "$CALLS"
+    assert_output 'flatten-workspace-tree --workspace primary
 layout --workspace primary --root h_tiles
-move --window-id 21 --boundaries workspace --boundaries-action stop left
-move --window-id 21 --boundaries workspace --boundaries-action stop left
-move --window-id 21 --boundaries workspace --boundaries-action stop left
-move --window-id 11 --boundaries workspace --boundaries-action stop left
-move --window-id 11 --boundaries workspace --boundaries-action stop left
-move --window-id 11 --boundaries workspace --boundaries-action stop left
 balance-sizes --workspace primary'
 }
 
 @test "secondary stacks Mail over Calendar left of Slack" {
     run "$helper"
     assert_success
-    run grep -E 'secondary|--window-id (31|41|51) ' "$CALLS"
-    assert_output 'move-node-to-workspace --window-id 31 secondary
-move-node-to-workspace --window-id 41 secondary
-move-node-to-workspace --window-id 51 secondary
-flatten-workspace-tree --workspace secondary
-layout --workspace secondary --root h_tiles
-move --window-id 51 --boundaries workspace --boundaries-action stop left
-move --window-id 51 --boundaries workspace --boundaries-action stop left
-move --window-id 51 --boundaries workspace --boundaries-action stop left
-move --window-id 41 --boundaries workspace --boundaries-action stop left
-move --window-id 41 --boundaries workspace --boundaries-action stop left
-move --window-id 41 --boundaries workspace --boundaries-action stop left
-move --window-id 31 --boundaries workspace --boundaries-action stop left
-move --window-id 31 --boundaries workspace --boundaries-action stop left
-move --window-id 31 --boundaries workspace --boundaries-action stop left
-join-with --window-id 41 left
+    run cat "$WS/secondary"
+    assert_output $'31\n41\n51'
+    run grep -E '^(join-with|balance).*(41|secondary)' "$CALLS"
+    assert_output 'join-with --window-id 41 left
 balance-sizes --workspace secondary'
+}
+
+@test "windows from elsewhere are pulled onto their workspace" {
+    printf '99\n' >"$WS/primary"
+    printf '11\n51\n41\n31\n' >"$WS/secondary"
+    printf '21\n' >"$WS/other"
+    run "$helper"
+    assert_success
+    run cat "$WS/primary"
+    assert_output $'11\n21\n99'
+    run cat "$WS/secondary"
+    assert_output $'31\n41\n51'
+}
+
+@test "a settled layout costs one listing and no workspace moves" {
+    printf '11\n21\n99\n' >"$WS/primary"
+    printf '31\n41\n51\n' >"$WS/secondary"
+    run "$helper"
+    assert_success
+    run grep -c '^list-windows' "$CALLS"
+    assert_output 1
+    run grep -c '^move-node-to-workspace' "$CALLS"
+    assert_output 0
+    # Each walk passes the windows walked before it and stops at its first
+    # failed move, never paying for the stray: 2x2 on primary, 3x3 on secondary.
+    run grep -c '^move ' "$CALLS"
+    assert_output 13
 }
 
 @test "only the first tiled window of an app is placed" {
