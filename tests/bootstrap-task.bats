@@ -129,7 +129,7 @@ setup_file() {
     sdlc_checkout=$BATS_FILE_TMPDIR/ai-sdlc
     mkdir -p "$sdlc_checkout/skills/sdlc"
     printf '%s\n' '---' 'name: sdlc' '---' >"$sdlc_checkout/skills/sdlc/SKILL.md"
-    printf '%s\n' 'import sys' 'print("ok")' >"$sdlc_checkout/sdlc_issues.py"
+    printf '%s\n' 'import sys' 'print("ok")' >"$sdlc_checkout/sdlc_commands.py"
     SDLC_CHECKOUT=$sdlc_checkout
     checkout=$checkouts/base
     checkout_copy "$checkout" base

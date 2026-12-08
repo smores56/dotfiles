@@ -33,7 +33,7 @@ fail() { printf 'apply-lane: %s\n' "$*" >&2; exit 1; }
 sdlc_checkout=$HOME/ci-ai-sdlc
 mkdir -p "$sdlc_checkout/skills/sdlc"
 printf '%s\n' '---' 'name: sdlc' '---' >"$sdlc_checkout/skills/sdlc/SKILL.md"
-printf '%s\n' 'import sys' 'print("ok")' >"$sdlc_checkout/sdlc_issues.py"
+printf '%s\n' 'import sys' 'print("ok")' >"$sdlc_checkout/sdlc_commands.py"
 SDLC_CHECKOUT=$sdlc_checkout
 export SDLC_CHECKOUT
 

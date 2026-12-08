@@ -13,7 +13,7 @@ load helpers
 @test "the launcher runs the checkout's CLI" {
     checkout=$BATS_TEST_TMPDIR/ai-sdlc
     mkdir -p "$checkout"
-    printf '%s\n' 'import sys' 'print("ok", *sys.argv[1:])' >"$checkout/sdlc_issues.py"
+    printf '%s\n' 'import sys' 'print("ok", *sys.argv[1:])' >"$checkout/sdlc_commands.py"
     run env SDLC_CHECKOUT="$checkout" "$dotfiles_root/home/.local/bin/sdlc" list
     assert_success
     assert_output "ok list"
