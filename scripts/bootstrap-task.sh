@@ -225,8 +225,6 @@ register_repos_root() {
     esac
     for dir do
         dir=${dir%/}
-        # A parked migration directory is not a checkout to maintain.
-        case $dir in *.old) continue ;; esac
         [ -d "$dir/.git" ] || continue
         # A symlinked child must not smuggle in a checkout from outside the root.
         physical=$(cd "$dir" 2>/dev/null && pwd -P) || continue
