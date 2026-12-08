@@ -2218,6 +2218,23 @@ checksum = "sha256:cf896717611de9608a000664b7020bb56d2ac1298b2222c356756f7f76c5e
 url = "https://conda.anaconda.org/conda-forge/osx-arm64/zstd-1.6.0-hc9dc16f_0.conda"
 checksum = "sha256:b16003e36dbfc224fc06e0e789e70a8d17e97872d5b0f2dae9092d3a5394a875"
 
+[[tools."aqua:1password/cli"]]
+version = "2.43.0"
+backend = "aqua:1password/cli"
+specifiers = ["2.43.0"]
+
+[tools."aqua:1password/cli"."platforms.linux-arm64"]
+checksum = "sha256:1c346b87679da8e9457a0a2895501c5a3b9289f00f3bfdfdfdffd485eddf9857"
+url = "https://cache.agilebits.com/dist/1P/op2/pkg/v2.43.0/op_linux_arm64_v2.43.0.zip"
+
+[tools."aqua:1password/cli"."platforms.linux-x64"]
+checksum = "sha256:bf8618bc435d44f024459f31c7e6c55f7497dcc4f05caf0168c59edd1facc751"
+url = "https://cache.agilebits.com/dist/1P/op2/pkg/v2.43.0/op_linux_amd64_v2.43.0.zip"
+
+[tools."aqua:1password/cli"."platforms.macos-arm64"]
+checksum = "sha256:daa3d58fd20852a40607c1f0f7b4e1cc982c266e0894568d7ac3fdc8e70b9a3e"
+url = "https://cache.agilebits.com/dist/1P/op2/pkg/v2.43.0/op_darwin_arm64_v2.43.0.zip"
+
 [[tools."aqua:FiloSottile/age"]]
 version = "1.3.2"
 backend = "aqua:FiloSottile/age"
