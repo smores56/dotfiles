@@ -73,3 +73,45 @@ SH
     run cat "$CALLS"
     assert_output "$HOME"
 }
+
+@test "the session window is focused through umbriel before attach" {
+    # Umbriel will not raise a window without a fresh activation token, so the
+    # helper asks the compositor directly; the inbox panel shares the app id
+    # and must not be picked.
+    export FAKE_SESSIONS='box [Created 1m ago]'
+    export XDG_CURRENT_DESKTOP=umbriel
+    cat >"$fake/umbriel" <<'SH'
+#!/bin/sh
+printf 'umbriel %s\n' "$*" >>"$CALLS"
+case " $* " in
+    *" windows --json "*)
+        printf '%s\n' '[{"app_id":"dev.zellij.Zellij","title":".zj-panel | Zellij · Inbox","id":"panel"},{"app_id":"dev.zellij.Zellij","title":"box","id":"deadbeef"},{"app_id":"io.github.kolunmi.Bazaar","title":"Bazaar","id":"cafe"}]'
+        ;;
+esac
+exit 0
+SH
+    chmod +x "$fake/umbriel"
+    run "$helper" box
+    assert_success
+    run cat "$CALLS"
+    assert_line 'umbriel windows --json'
+    assert_line 'umbriel msg window-focus deadbeef'
+    refute_line --partial 'panel'
+    assert_line 'terminal box'
+}
+
+@test "no compositor call outside an umbriel session" {
+    export FAKE_SESSIONS='box [Created 1m ago]'
+    unset XDG_CURRENT_DESKTOP
+    cat >"$fake/umbriel" <<'SH'
+#!/bin/sh
+printf 'umbriel %s\n' "$*" >>"$CALLS"
+exit 0
+SH
+    chmod +x "$fake/umbriel"
+    run "$helper" box
+    assert_success
+    run cat "$CALLS"
+    refute_line --partial 'umbriel'
+    assert_line 'terminal box'
+}
