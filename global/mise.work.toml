@@ -17,6 +17,7 @@ login_shell = "/bin/zsh"
 
 # mise refuses the group-writable /Applications. AeroSpace's tap needs Ruby 3
 # to evaluate, so it is by hand: brew install --cask nikitabobko/tap/aerospace
+# (HOMEBREW_CASK_OPTS in 30-work.sh puts it in ~/Applications).
 [bootstrap.packages]
 "brew-cask:docker-desktop" = { version = "latest", appdir = "~/Applications" }
 "brew-cask:caffeine" ={ version = "latest", appdir = "~/Applications" }

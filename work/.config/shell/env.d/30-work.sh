@@ -10,6 +10,8 @@ case ":$PATH:" in
     *:/opt/homebrew/bin:*) ;;
     *) [ -d /opt/homebrew/bin ] && PATH=$PATH:/opt/homebrew/bin:/opt/homebrew/sbin ;;
 esac
+# Without admin, a cask cannot replace a bundle in /Applications.
+export HOMEBREW_CASK_OPTS="--appdir=$HOME/Applications"
 # Docker Desktop's user-mode CLI links, which it would otherwise append to
 # config.fish inside the checkout.
 case ":$PATH:" in
