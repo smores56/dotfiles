@@ -117,3 +117,17 @@ assert cfg["bootstrap"]["packages"]["flatpak-user:com.onepassword.OnePassword"] 
 ' "$dotfiles_root/global/mise.desktop.toml"
     assert_success
 }
+
+@test "the 1Password sandbox sees the host wayland socket" {
+    python3 -c 'import tomllib' >/dev/null 2>&1 || skip "python3 tomllib missing"
+    run python3 -c '
+import sys, tomllib
+cfg = tomllib.load(open(sys.argv[1], "rb"))
+hook = cfg["bootstrap"]["hooks"]["post-packages"]["run"]
+line = [l for l in hook.splitlines()
+        if "flatpak override" in l and "com.onepassword.OnePassword" in l]
+assert len(line) == 1, line
+assert "--filesystem=\"/run/user/$(id -u)\"" in line[0], line[0]
+' "$dotfiles_root/global/mise.desktop.toml"
+    assert_success
+}

@@ -92,12 +92,17 @@ description = "wire the desktop flatpaks; lend the host's speech-dispatcher to W
 run = '''[ "$(uname -s)" = Linux ] || exit 0
 checkout="{{ mise_config_dir | canonicalize | dirname }}"
 sh "$checkout/scripts/install-desktop-theme.sh"
-# 1Password's item actions (Quick Access copy among them) write the clipboard
-# through an X11-only backend inside the sandbox. Without the X11 socket every
-# copy fails with OpeningClipboard(ClipboardError) and nothing reaches any
-# clipboard; the Wayland socket alone is not enough.
+# 1Password's Rust clipboard (arboard 3.6) prefers Wayland data-control and
+# only falls back to X11 when the protocol is missing. Flatpak's Wayland proxy
+# filters out zwlr_data_control_manager_v1 and ext_data_control_manager_v1, so
+# inside the sandbox arboard always took the X11 path: an unmapped owner window
+# whose selection Xwayland never publishes, so a copy reached no clipboard at
+# all. Binding the host runtime directory hands the sandbox the real wayland-0
+# socket (a narrower wayland-0 path still resolves to the proxy). This
+# deliberately widens this one sandbox to the host's user sockets; the X11
+# socket stays as arboard's fallback if Wayland initialisation ever fails.
 if flatpak info com.onepassword.OnePassword >/dev/null 2>&1; then
-    flatpak override --user --socket=x11 com.onepassword.OnePassword
+    flatpak override --user --socket=x11 --filesystem="/run/user/$(id -u)" com.onepassword.OnePassword
 fi
 flatpak info net.waterfox.waterfox >/dev/null 2>&1 || exit 0
 lib=$(ls -1 /usr/lib64/libspeechd.so.2.* 2>/dev/null | head -1)
