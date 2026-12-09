@@ -22,10 +22,12 @@
 
 [merge]
     conflictstyle = zdiff3
+    # A land is a fast-forward or a squash, never a merge commit.
+    ff = only
 
 [alias]
-    # Git has no config that makes a bare merge squash; this is the default here.
-    squash = merge --squash
+    # merge.ff is only, so --ff restores the squash path here.
+    squash = merge --squash --ff
 
 [rerere]
     enabled = true
