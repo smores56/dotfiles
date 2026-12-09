@@ -67,7 +67,7 @@ setup() {
     assert_success
     run sh -c "grep -oE '^[[:space:]]*ctrl-[A-Za-z0-9_-]+' '$aero' \
         | sed 's/^[[:space:]]*//' \
-        | grep -vE '^ctrl-(left|right|up|down|shift-left|shift-right|shift-up|shift-down|pageUp|pageDown|shift-pageUp|shift-pageDown)\$'"
+        | grep -vE '^ctrl-(left|right|up|down|shift-left|shift-right|shift-up|shift-down|pageUp|pageDown|shift-pageUp|shift-pageDown|f13)\$'"
     assert_failure
     for pair in 'ctrl-pageUp = "workspace primary"' \
         'ctrl-pageDown = "workspace secondary"' \
@@ -146,6 +146,30 @@ setup() {
     done
     assert_success
     run grep -qF '`Print` opens Noctalia' "$dotfiles_root/desktop/KEYBINDS.md"
+    assert_success
+}
+
+# A PC keyboard's Print key is F13 on macOS. AeroSpace takes the same three
+# chords, so macOS's own screenshot shortcuts go back to Shift+Cmd+3/4/5.
+@test "macOS takes the Print chords through the screenshot helper" {
+    for pair in f13:region ctrl-f13:monitor alt-f13:window; do
+        key=${pair%%:*}
+        mode=${pair##*:}
+        run grep -qxF "$key = 'exec-and-forget \"\$HOME/.local/bin/screenshot\" $mode'" "$aero" || break
+    done
+    assert_success
+    run test -x "$dotfiles_root/work/.local/bin/screenshot"
+    assert_success
+    mise_work=$dotfiles_root/global/mise.work.toml
+    run grep -qF '65535, 105,' "$mise_work"
+    assert_failure
+    for entry in '"28"], value = { enabled = true, value = { parameters = [51, 20, 1179648]' \
+        '"30"], value = { enabled = true, value = { parameters = [52, 21, 1179648]' \
+        '"184"], value = { enabled = true, value = { parameters = [53, 23, 1179648]'; do
+        run grep -qF "$entry" "$mise_work" || break
+    done
+    assert_success
+    run grep -qF '| screenshot region / monitor / window | `Print` / `Ctrl+Print` / `Alt+Print` | `f13` / `ctrl-f13` / `alt-f13` |' "$dotfiles_root/desktop/KEYBINDS.md"
     assert_success
 }
 

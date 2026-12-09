@@ -13,6 +13,7 @@ shell_scripts() {
             "$dotfiles_root"/work/.config/shell/env.d/*.sh \
             "$dotfiles_root"/home/.local/bin/* "$dotfiles_root"/desktop/.local/bin/* \
             "$dotfiles_root"/identity/.local/bin/* "$dotfiles_root"/work/.local/bin/aerospace-layout \
+            "$dotfiles_root"/work/.local/bin/screenshot \
             "$dotfiles_root"/work/.local/share/gh/extensions/*/gh-* \
             "$dotfiles_root"/scripts/*.sh "$dotfiles_root"/tests/*.sh "$dotfiles_root"/tests/*.bash \
             "$dotfiles_root"/.githooks/*; do

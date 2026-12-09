@@ -95,3 +95,4 @@ zellij-default-cwd	home/.config/zellij/* tests/zellij-default-cwd.bats
 grid-lane	work/.local/bin/grid-lane work/.local/bin/grid_lane_state.py work/.config/claude-grid/* tests/grid-lane.bats
 grid-lanes	work/.local/bin/grid-lanes work/.local/bin/grid-lane work/.local/bin/grid_lane_state.py work/.config/claude-grid/* tests/grid-lanes.bats
 aerospace-layout	work/.local/bin/aerospace-layout tests/aerospace-layout.bats
+screenshot	work/.local/bin/screenshot tests/screenshot.bats

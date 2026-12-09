@@ -75,6 +75,7 @@ one.
 | launcher | `Mod+Space` | `Cmd+Space` (native) |
 | settings | `Mod+Comma` | `cmd-ctrl-comma` |
 | lock | `Mod+L` | `Cmd+Ctrl+Q` (native) |
+| screenshot region / monitor / window | `Print` / `Ctrl+Print` / `Alt+Print` | `f13` / `ctrl-f13` / `alt-f13` |
 | session menu | `Mod+Escape` | — |
 
 `Mod+B` opens Waterfox from Flatpak; the image's fallback session opens the
@@ -118,10 +119,20 @@ Calendar left of Slack on `secondary`. Other windows stay, to the right.
 
 `Mod+Ctrl`: `R` previous width preset, `F` expand column, `V` floating/tiling
 focus, `C` center column. Bare `Mod+R` is the next width preset, `Mod+M` maximize-to-edges, `Mod+BracketLeft/Right` consume/expel. `Ctrl+Alt+Delete` quits
-the session. `Print` opens Noctalia's region screenshot, `Ctrl+Print` captures
-the focused monitor, and `Alt+Print` the focused window. Captures save to
-`~/Pictures/Screenshots` and copy to the clipboard; Umbriel exposes no
-screenshot action, so these spawn Noctalia's IPC instead of a compositor one.
+the session.
+
+## Screenshots
+
+`Print` opens Noctalia's region screenshot, `Ctrl+Print` captures the focused
+monitor, and `Alt+Print` the focused window. Captures save to
+`~/Pictures/Screenshots` as `Screenshot from <date> <time>.png` and copy to the
+clipboard; Umbriel exposes no screenshot action, so these spawn Noctalia's IPC
+instead of a compositor one.
+
+On macOS a PC keyboard's `Print` key arrives as F13, and AeroSpace binds the
+same three chords to `screenshot region|monitor|window`, which wraps
+`screencapture` with the same folder, name and clipboard copy. The built-in
+keyboard has no F13, so there `Shift+Cmd+3/4/5` stay macOS's own.
 
 ## Deliberate exceptions
 
@@ -134,7 +145,9 @@ screenshot action, so these spawn Noctalia's IPC instead of a compositor one.
   word-wise text selection; `Ctrl+PageUp/PageDown` displace browser tab
   cycling. Mission Control's chords are disabled in `mise.work.toml`, so this
   is the deliberate cost of a Super-like primary modifier on macOS.
-- Screenshots, media, brightness and the app switcher are native on macOS.
+- Media, brightness and the app switcher are native on macOS.
+- `ctrl-f13` is the one Ctrl chord off the movement keys: it mirrors
+  `Ctrl+Print`, and F13 has no readline or app meaning to displace.
 - Umbriel merges `[keybinds]` over its built-in set, so chords this grammar
   does not name stay: `Mod+h/j/k` focus and `Mod+Shift+h/j/k/L` move (the vim
   `Mod+L` is lock here), `Mod+F1` next window, `Mod+Period` consume right,
