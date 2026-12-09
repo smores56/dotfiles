@@ -351,7 +351,7 @@ exp_() { # exp_ <name>: an abbreviation's expansion, or nothing
     run --separate-stderr exp_ a
     assert_output maki
     run --separate-stderr exp_ s
-    assert_output ''
+    assert_output 'sdlc list'
 }
 
 # The checkout is whatever ~/.config/mise links into, as mise's --config-dir
