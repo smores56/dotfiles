@@ -149,17 +149,11 @@ setup() {
     assert_success
 }
 
-@test "the orchestrator chord runs the one helper from both desktops and a pane" {
+@test "the orchestrator chord stays in a zellij pane" {
     helper=$dotfiles_root/home/.local/bin/agents-focus-orchestrator
     page=$dotfiles_root/desktop/KEYBINDS.md
     zellij=$dotfiles_root/home/.config/zellij/config.kdl.tera
     run test -x "$helper"
-    assert_success
-
-    run grep -qF '"Mod+A" = { action = "spawn agents-focus-orchestrator", repeat = false }' "$umbriel"
-    assert_success
-    aero_bind="cmd-ctrl-a = 'exec-and-forget \"\$HOME/.local/bin/agents-focus-orchestrator\"'"
-    run grep -qF "$aero_bind" "$aero"
     assert_success
 
     # Inside zellij the bind keeps the client: the same background Run shape as
@@ -171,11 +165,6 @@ setup() {
     run sh -c "grep -A3 'bind \"Ctrl Alt a\"' '$zellij' | grep -qF 'background true'"
     assert_success
 
-    # The page names the same three entry points the configs carry.
-    run grep -qF '| orchestrator | `Mod+A` | `cmd-ctrl-a` |' "$page"
-    assert_success
-    run grep -qF '`Mod+A` / `Cmd+Ctrl+A` run `agents-focus-orchestrator`' "$page"
-    assert_success
     run grep -qF '`Ctrl Alt A`' "$page"
     assert_success
 }
@@ -194,5 +183,27 @@ setup() {
     run grep -qxF '"Mod+C" = "spawn flatpak run org.mozilla.thunderbird_esr -calendar"' "$umbriel"
     assert_success
     run grep -qxF '"Mod+Ctrl+C" = "column-center"' "$umbriel"
+    assert_success
+}
+
+# The A chord carries the platform's own AI client: OpenCode's desktop Flatpak
+# on Linux, Claude's desktop app on the work Mac. O keeps the file browser.
+@test "Mod+A opens OpenCode, cmd-ctrl-a opens Claude, and Mod+O stays files" {
+    run grep -qxF '"Mod+A" = { action = "spawn flatpak run ai.opencode.opencode", repeat = false }' "$umbriel"
+    assert_success
+    run grep -qxF 'cmd-ctrl-a = "exec-and-forget /usr/bin/open -b com.anthropic.claudefordesktop"' "$aero"
+    assert_success
+    run grep -qxF '"Mod+O" = "spawn flatpak run org.kde.dolphin"' "$umbriel"
+    assert_success
+    run grep -qxF 'cmd-ctrl-o = "exec-and-forget /usr/bin/open -b com.apple.finder"' "$aero"
+    assert_success
+    page=$dotfiles_root/desktop/KEYBINDS.md
+    run grep -qxF '| opencode / Claude | `Mod+A` | `cmd-ctrl-a` |' "$page"
+    assert_success
+    run grep -qxF '| files | `Mod+O` | `cmd-ctrl-o` |' "$page"
+    assert_success
+    run grep -qF '`Mod+A` opens the OpenCode desktop app from its' "$page"
+    assert_success
+    run grep -qF '`cmd-ctrl-a` opens the Claude desktop app' "$page"
     assert_success
 }

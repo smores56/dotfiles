@@ -40,8 +40,8 @@ outer.bottom = [{ monitor.built-in = 6 }, 12]
 # Apps: Act is cmd-ctrl because ctrl-letter belongs to readline and the apps.
 cmd-ctrl-t = 'exec-and-forget "$HOME/.local/bin/zellij-terminal" main'
 cmd-ctrl-i = 'exec-and-forget "$HOME/.local/bin/zellij-inbox"'
-# Same helper as Umbriel's Mod+A and the in-session Ctrl Alt a.
-cmd-ctrl-a = 'exec-and-forget "$HOME/.local/bin/agents-focus-orchestrator"'
+# The work Mac's AI client; the orchestrator keeps the in-session Ctrl Alt a.
+cmd-ctrl-a = "exec-and-forget /usr/bin/open -b com.anthropic.claudefordesktop"
 cmd-ctrl-b = "exec-and-forget /usr/bin/open -b org.mozilla.firefoxdeveloperedition"
 cmd-ctrl-c = "exec-and-forget /usr/bin/open -b com.apple.iCal"
 cmd-ctrl-e = "exec-and-forget /usr/bin/open -b com.apple.mail"

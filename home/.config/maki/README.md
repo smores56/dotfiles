@@ -38,8 +38,8 @@ a process boundary except files: maki 0.7.4 has no cross-process control.
   `~/.local/state/agents/workers/<id>.json` records `{run, task, tab, name,
   pane}`. The `agents-orchestrator` launcher generates the one id into
   `~/.local/state/maki/orchestrator.id` and resumes it thereafter;
-  `agents-focus-orchestrator` (desktop `Mod+A`, macOS `Cmd+Ctrl+A`, in-session
-  `Ctrl Alt a`) focuses or launches it and stacks the other panes under it.
+  `agents-focus-orchestrator` (in-session `Ctrl Alt a`) focuses or launches it
+  and stacks the other panes under it.
 - Completion: a lane finishes by sending its report with `send_message`; the
   worker never closes its own pane and there is no close-on-exit. Lanes are
   one-shot: when a lane sits idle or done for five watch ticks, the grace that

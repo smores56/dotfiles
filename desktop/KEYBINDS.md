@@ -67,7 +67,7 @@ one.
 | switcher | `Mod+Tab` | `Cmd+Tab` (native) |
 | terminal | `Mod+T` | `cmd-ctrl-t` |
 | inbox | `Mod+I` | `cmd-ctrl-i` |
-| orchestrator | `Mod+A` | `cmd-ctrl-a` |
+| opencode / Claude | `Mod+A` | `cmd-ctrl-a` |
 | browser | `Mod+B` | `cmd-ctrl-b` |
 | calendar | `Mod+C` | `cmd-ctrl-c` |
 | files | `Mod+O` | `cmd-ctrl-o` |
@@ -80,7 +80,8 @@ one.
 `Mod+B` opens Waterfox from Flatpak; the image's fallback session opens the
 browser it installs. `cmd-ctrl-b` opens Firefox Developer Edition. `Mod+C`
 runs Thunderbird with `-calendar`, which opens or switches to its Calendar tab;
-`cmd-ctrl-c` opens Calendar.app.
+`cmd-ctrl-c` opens Calendar.app. `Mod+A` opens the OpenCode desktop app from its
+Flatpak; `cmd-ctrl-a` opens the Claude desktop app.
 
 ## Terminal window
 
@@ -90,10 +91,9 @@ creates it when it is absent. `Mod+I` runs `zellij-inbox`: it toggles the inbox
 panel over that session and maximizes it when the toggle opened it.
 Closing a window keeps the session running; the tray or `zellij terminal
 --sessions` reopens it. `Ctrl Alt i` toggles the same panel from inside a pane.
-`Mod+A` / `Cmd+Ctrl+A` run `agents-focus-orchestrator`: it raises the machine's
-session, shows the `agents` tab, launches the orchestrator only when no pane is
-live, and stacks the tab's other maki sessions under it. `Ctrl Alt A` runs the
-same helper from inside a pane, so all three chords settle on the same layout.
+`Ctrl Alt A` runs `agents-focus-orchestrator`: it raises the machine's session,
+shows the `agents` tab, launches the orchestrator only when no pane is live, and
+stacks the tab's other maki sessions under it.
 A remote `zellij-remote` window is a separate session and is left alone. The
 app-menu entry keeps the `-e` command contract, and
 `terminal_requests "existing_session"` lands such a command as a tab in the
