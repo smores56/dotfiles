@@ -31,7 +31,8 @@
     "max_bytes": 24576
   },
   "compaction": {
-    "background": false
+    "background": true,
+    "buffer": "60%"
   },
   "agents": {
     "title": {
