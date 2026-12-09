@@ -41,7 +41,7 @@ checkout_copy() {
     rm -f "$1/global/config.local.toml" "$1/global/miserc.local.toml"
     case ${2-} in
         '') ;;
-        base) printf '[bootstrap]\ndotfile_groups = ["home"]\n' >"$1/global/config.local.toml" ;;
+        base) printf '[bootstrap]\ndotfile_groups = ["common"]\n' >"$1/global/config.local.toml" ;;
         *)
             DOTFILES_ENVS=$2 MISE_CONFIG_DIR=$1/global sh "$1/scripts/detect-envs.sh" --save || status=$?
             [ "$status" -eq 3 ] || return 1

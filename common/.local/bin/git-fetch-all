@@ -99,7 +99,7 @@ needs_bootstrap() {
         # and a new one is never enabled, though the file deploys.
         */systemd/user/* | */containers/systemd/* | */LaunchAgents/*) return 0 ;;
         # Dotfile groups: the files link or copy into place.
-        home/* | desktop/* | identity/* | work/* | sdlc/*) return 1 ;;
+        common/* | linux/* | macos/* | personal/* | work/* | sdlc/*) return 1 ;;
         # The group declarations are read by every apply.
         global/conf.d/dotfiles.toml) return 1 ;;
         # Never deployed to a machine: tests, docs, CI, hooks and the repo's dev tasks.

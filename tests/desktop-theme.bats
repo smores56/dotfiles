@@ -9,11 +9,11 @@ setup_file() {
     [ -n "$mise_bin" ] || skip "mise not installed"
     [ "$(uname -s)" = Linux ] || skip "the desktop theme entries are Linux-only"
     checkout=$BATS_FILE_TMPDIR/checkout
-    checkout_copy "$checkout" desktop
+    checkout_copy "$checkout" linux
     home=$BATS_FILE_TMPDIR/home
     link_checkout "$home" "$checkout"
     env -i HOME="$home" PATH=/usr/bin:/bin:/usr/sbin:/sbin TERM=dumb \
-        MISE_ENV=desktop MISE_YES=1 "$mise_bin" -C "$home" dot apply
+        MISE_ENV=linux MISE_YES=1 "$mise_bin" -C "$home" dot apply
     export checkout home
 }
 
@@ -188,10 +188,10 @@ run_theme() {
 
 @test "the post-dotfiles hook reruns the Thunderbird wiring and Glance" {
     run grep -q 'sh "$checkout/scripts/install-desktop-theme.sh" --thunderbird' \
-        "$dotfiles_root/global/mise.desktop.toml"
+        "$dotfiles_root/global/mise.linux.toml"
     assert_success
     run grep -q 'systemctl --user try-restart glance.service' \
-        "$dotfiles_root/global/mise.desktop.toml"
+        "$dotfiles_root/global/mise.linux.toml"
     assert_success
 }
 
@@ -220,8 +220,8 @@ EOF
 }
 
 @test "the Glance quadlet is user-level, loopback-only and pinned" {
-    unit=$dotfiles_root/desktop/.config/containers/systemd/glance.container
-    cfg=$dotfiles_root/desktop/.config/glance/glance.yml
+    unit=$dotfiles_root/linux/.config/containers/systemd/glance.container
+    cfg=$dotfiles_root/linux/.config/glance/glance.yml
     [ -f "$unit" ]
     run grep -qx 'Image=docker.io/glanceapp/glance:v0.8.8' "$unit"
     assert_success
@@ -240,7 +240,7 @@ EOF
 }
 
 @test "the Glance page is the clock and is deployed" {
-    cfg=$dotfiles_root/desktop/.config/glance/glance.yml
+    cfg=$dotfiles_root/linux/.config/glance/glance.yml
     [ -f "$cfg" ]
     run grep -qx '          - type: clock' "$cfg"
     assert_success
@@ -254,7 +254,7 @@ EOF
 }
 
 @test "the custom start page is gone" {
-    [ ! -e "$dotfiles_root/desktop/.config/thunderbird/home.html.tera" ]
+    [ ! -e "$dotfiles_root/linux/.config/thunderbird/home.html.tera" ]
     run grep -q 'home.html' "$dotfiles_root/global/conf.d/dotfiles.toml"
     assert_failure
 }
@@ -306,19 +306,19 @@ EOF
 }
 
 @test "the post-packages hook runs the script" {
-    run grep -q 'sh "$checkout/scripts/install-desktop-theme.sh"' "$dotfiles_root/global/mise.desktop.toml"
+    run grep -q 'sh "$checkout/scripts/install-desktop-theme.sh"' "$dotfiles_root/global/mise.linux.toml"
     assert_success
 }
 
 @test "the flatpaks are declared in the desktop lane" {
-    run grep -q '^"flatpak-user:org.kde.dolphin"' "$dotfiles_root/global/mise.desktop.toml"
+    run grep -q '^"flatpak-user:org.kde.dolphin"' "$dotfiles_root/global/mise.linux.toml"
     assert_success
-    run grep -q '^"flatpak-user:org.gnome.NautilusPreviewer"' "$dotfiles_root/global/mise.desktop.toml"
+    run grep -q '^"flatpak-user:org.gnome.NautilusPreviewer"' "$dotfiles_root/global/mise.linux.toml"
     assert_success
 }
 
 @test "the service menu drives Sushi from inside the sandbox" {
-    menu=$dotfiles_root/desktop/.local/share/kio/servicemenus/sushi-preview.desktop
+    menu=$dotfiles_root/linux/.local/share/kio/servicemenus/sushi-preview.desktop
     run grep -qx 'Actions=Preview;' "$menu"
     assert_success
     run grep -qx 'Exec=/usr/bin/flatpak-spawn --host /usr/bin/flatpak run org.gnome.NautilusPreviewer %f' "$menu"
@@ -328,7 +328,7 @@ EOF
 
 # The key Dolphin derives from the deployed menu: servicemenu_<file>::<Actions>.
 preview_key() {
-    local menu=$dotfiles_root/desktop/.local/share/kio/servicemenus/sushi-preview.desktop
+    local menu=$dotfiles_root/linux/.local/share/kio/servicemenus/sushi-preview.desktop
     local action
     action=$(sed -n 's/^Actions=\([^;]*\);.*/\1/p' "$menu")
     printf 'servicemenu_%s::%s\n' "${menu##*/}" "$action"
@@ -457,6 +457,6 @@ icon_fixture() {
 
 @test "the Umbriel bind launches the flatpak" {
     run grep -qxF '"Mod+O" = "spawn flatpak run org.kde.dolphin"' \
-        "$dotfiles_root/desktop/.config/umbriel/config.toml.tera"
+        "$dotfiles_root/linux/.config/umbriel/config.toml.tera"
     assert_success
 }

@@ -15,7 +15,7 @@ setup() {
     mkdir -p "$fake_home/.config/rumdl"
     # rumdl prints the resolved path, and macOS has /var under /private.
     fake_home=$(cd "$fake_home" && pwd -P)
-    cp "$dotfiles_root/home/.config/rumdl/rumdl.toml" "$fake_home/.config/rumdl/rumdl.toml"
+    cp "$dotfiles_root/common/.config/rumdl/rumdl.toml" "$fake_home/.config/rumdl/rumdl.toml"
 
     # 39 four-letter words: 39 * 4 + 38 spaces = 194 characters, with no
     # trailing space, so MD013 is the only rule that fires.
@@ -33,7 +33,7 @@ setup() {
 # The exact command Helix runs, read from the language definition so the test
 # cannot drift from the config it guards.
 formatter_argv() {
-    python3 - "$dotfiles_root/home/.config/helix/languages.toml" <<'PY'
+    python3 - "$dotfiles_root/common/.config/helix/languages.toml" <<'PY'
 import sys, tomllib
 with open(sys.argv[1], "rb") as handle:
     languages = tomllib.load(handle)["language"]

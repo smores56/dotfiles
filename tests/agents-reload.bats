@@ -5,7 +5,7 @@ load helpers
 
 setup() {
     export XDG_STATE_HOME="$BATS_TEST_TMPDIR/state"
-    export reload="$dotfiles_root/home/.local/bin/agents-reload"
+    export reload="$dotfiles_root/common/.local/bin/agents-reload"
     mkdir -p "$XDG_STATE_HOME/agents/sessions"
 }
 

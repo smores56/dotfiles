@@ -18,7 +18,7 @@ setup() {
     worktree=$(CDPATH='' cd -- "$worktree" && pwd -P)
     export XDG_STATE_HOME="$BATS_TEST_TMPDIR/state"
     run_dir="$XDG_STATE_HOME/agents/runs/run1"
-    agent="$dotfiles_root/home/.local/bin/agents-run"
+    agent="$dotfiles_root/common/.local/bin/agents-run"
 }
 
 # start <handover body> [<agents-run start args>...]
@@ -30,7 +30,7 @@ start() {
 }
 
 @test "agents-run parses" {
-    run python3 -c 'import pathlib,sys; compile(pathlib.Path(sys.argv[1]).read_text(), sys.argv[1], "exec")' "$dotfiles_root/home/.local/bin/agents-run"
+    run python3 -c 'import pathlib,sys; compile(pathlib.Path(sys.argv[1]).read_text(), sys.argv[1], "exec")' "$dotfiles_root/common/.local/bin/agents-run"
     assert_success
 }
 

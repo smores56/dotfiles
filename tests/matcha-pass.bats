@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# desktop/.local/bin/matcha-pass: matcha's pass_cmd reader. It prints one
+# linux/.local/bin/matcha-pass: matcha's pass_cmd reader. It prints one
 # MATCHA_PASS_* value from the mode-600 file scripts/decrypt-secrets.sh writes,
 # so a matcha launch never decrypts and never prompts inside the TUI.
 load helpers
@@ -11,7 +11,7 @@ setup() {
     file=$config/matcha/passwords.env
     printf 'MATCHA_PASS_THUNDERMAIL=tb-secret\nMATCHA_PASS_WORK=work-secret\n' >"$file"
     chmod 600 "$file"
-    reader=$dotfiles_root/desktop/.local/bin/matcha-pass
+    reader=$dotfiles_root/linux/.local/bin/matcha-pass
     xdg=
 }
 

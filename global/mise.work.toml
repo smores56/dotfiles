@@ -1,4 +1,5 @@
-# smoreswork only; its files are the work dotfile group.
+# smoreswork only, Blitzy work; its files are the work dotfile group. The Mac's
+# desktop is mise.macos.toml.
 
 [tools]
 # Claude Code's status line. npm installs it and the nvm node runs it, so no
@@ -9,67 +10,10 @@
 "github:github/gh-stack" = { version = "0.3.0", os = ["macos"] }
 
 [vars]
-zellij_terminal_font_size = 15
 # Work clones are flat in ~/Blitzy, one level below the root.
 repos_root = "~/Blitzy"
 repos_depth = "1"
 
-# chsh prompts for the password: `mise bootstrap --only user`.
-[bootstrap.user]
-login_shell = "/bin/zsh"
-
-# mise refuses the group-writable /Applications. AeroSpace's tap needs Ruby 3
-# to evaluate, so it is by hand: brew install --cask nikitabobko/tap/aerospace
-# (HOMEBREW_CASK_OPTS in 30-work.sh puts it in ~/Applications).
+# mise refuses the group-writable /Applications.
 [bootstrap.packages]
 "brew-cask:docker-desktop" = { version = "latest", appdir = "~/Applications" }
-"brew-cask:caffeine" ={ version = "latest", appdir = "~/Applications" }
-"brew-cask:steam" = { version = "latest", appdir = "~/Applications" }
-"brew-cask:nvidia-geforce-now" = { version = "latest", appdir = "~/Applications" }
-
-# AeroSpace binds Ctrl with the arrows and digits, so macOS's Mission Control
-# and Spaces shortcuts on those chords are turned off. AeroSpace also owns the
-# Print (F13) chords, so the screenshot shortcuts are pinned to their stock
-# Shift+Cmd+3/4/5, off the F13 binds an earlier bootstrap wrote.
-[bootstrap.settings.macos]
-defaults_entries = [
-  { domain = "com.apple.symbolichotkeys", key = "AppleSymbolicHotKeys", path = ["32", "enabled"], value = false },
-  { domain = "com.apple.symbolichotkeys", key = "AppleSymbolicHotKeys", path = ["33", "enabled"], value = false },
-  { domain = "com.apple.symbolichotkeys", key = "AppleSymbolicHotKeys", path = ["34", "enabled"], value = false },
-  { domain = "com.apple.symbolichotkeys", key = "AppleSymbolicHotKeys", path = ["35", "enabled"], value = false },
-  { domain = "com.apple.symbolichotkeys", key = "AppleSymbolicHotKeys", path = ["79", "enabled"], value = false },
-  { domain = "com.apple.symbolichotkeys", key = "AppleSymbolicHotKeys", path = ["80", "enabled"], value = false },
-  { domain = "com.apple.symbolichotkeys", key = "AppleSymbolicHotKeys", path = ["81", "enabled"], value = false },
-  { domain = "com.apple.symbolichotkeys", key = "AppleSymbolicHotKeys", path = ["82", "enabled"], value = false },
-  { domain = "com.apple.symbolichotkeys", key = "AppleSymbolicHotKeys", path = ["118", "enabled"], value = false },
-  { domain = "com.apple.symbolichotkeys", key = "AppleSymbolicHotKeys", path = ["119", "enabled"], value = false },
-  { domain = "com.apple.symbolichotkeys", key = "AppleSymbolicHotKeys", path = ["120", "enabled"], value = false },
-  { domain = "com.apple.symbolichotkeys", key = "AppleSymbolicHotKeys", path = ["121", "enabled"], value = false },
-  { domain = "com.apple.symbolichotkeys", key = "AppleSymbolicHotKeys", path = ["122", "enabled"], value = false },
-  { domain = "com.apple.symbolichotkeys", key = "AppleSymbolicHotKeys", path = ["123", "enabled"], value = false },
-  { domain = "com.apple.symbolichotkeys", key = "AppleSymbolicHotKeys", path = ["124", "enabled"], value = false },
-  { domain = "com.apple.symbolichotkeys", key = "AppleSymbolicHotKeys", path = ["125", "enabled"], value = false },
-  { domain = "com.apple.symbolichotkeys", key = "AppleSymbolicHotKeys", path = ["126", "enabled"], value = false },
-  { domain = "com.apple.symbolichotkeys", key = "AppleSymbolicHotKeys", path = ["28"], value = { enabled = true, value = { parameters = [51, 20, 1179648], type = "standard" } } },
-  { domain = "com.apple.symbolichotkeys", key = "AppleSymbolicHotKeys", path = ["30"], value = { enabled = true, value = { parameters = [52, 21, 1179648], type = "standard" } } },
-  { domain = "com.apple.symbolichotkeys", key = "AppleSymbolicHotKeys", path = ["184"], value = { enabled = true, value = { parameters = [53, 23, 1179648], type = "standard" } } },
-]
-
-[bootstrap.settings.macos.keyboard]
-key_repeat = 2
-initial_key_repeat = 13
-
-[bootstrap.settings.macos.defaults.NSGlobalDomain]
-"com.apple.swipescrolldirection" = false
-"com.apple.scrollwheel.scaling" = 0.5
-
-# Native captures land beside the screenshot helper's, not on ~/Desktop.
-[bootstrap.settings.macos.defaults."com.apple.screencapture"]
-location = "~/Pictures/Screenshots"
-
-[bootstrap.directories."~/Pictures/Screenshots"]
-
-# The session caches shortcuts; without a reload they wait for the next login.
-[bootstrap.hooks.post-defaults]
-description = "reload the keyboard shortcuts"
-run = "/System/Library/PrivateFrameworks/SystemAdministration.framework/Resources/activateSettings -u || true"

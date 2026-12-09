@@ -4,8 +4,8 @@
 load helpers
 
 setup() {
-    script=$dotfiles_root/identity/.local/bin/opencode
-    local_script=$dotfiles_root/identity/.local/bin/opencode-local
+    script=$dotfiles_root/personal/.local/bin/opencode
+    local_script=$dotfiles_root/personal/.local/bin/opencode-local
     bin=$BATS_TEST_TMPDIR/bin
     home=$BATS_TEST_TMPDIR/home
     export CALLS=$BATS_TEST_TMPDIR/calls

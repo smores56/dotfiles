@@ -4,7 +4,7 @@
 load helpers
 
 setup() {
-    helper=$dotfiles_root/work/.local/bin/screenshot
+    helper=$dotfiles_root/macos/.local/bin/screenshot
     fake=$BATS_TEST_TMPDIR/bin
     mkdir -p "$fake"
     export HOME=$BATS_TEST_TMPDIR/home

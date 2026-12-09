@@ -16,7 +16,7 @@ setup() {
     # silently select the progress-report branch in every case here. Clear it
     # so this suite tests the default, and the progress case sets it itself.
     unset MAKI_ORCHESTRATOR_SESSION
-    dispatch=$dotfiles_root/home/.local/bin/agents-dispatch
+    dispatch=$dotfiles_root/common/.local/bin/agents-dispatch
     fake=$BATS_TEST_TMPDIR/bin
     repo=$BATS_TEST_TMPDIR/repo
     mkdir -p "$fake" "$repo"

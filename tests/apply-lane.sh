@@ -3,7 +3,7 @@
 # result. Host packages and the login shell are skipped: neither belongs to a
 # throwaway HOME.
 #
-# usage: apply-lane.sh <desktop,identity|desktop,work> [mise binary]
+# usage: apply-lane.sh <linux,personal|macos,work> [mise binary]
 set -eu
 
 env_set=${1:?usage: apply-lane.sh <env set> [mise]}
@@ -38,7 +38,7 @@ SDLC_CHECKOUT=$sdlc_checkout
 export SDLC_CHECKOUT
 
 case $env_set in
-    *identity*) email=sam@sammohr.dev ;;
+    *personal*) email=sam@sammohr.dev ;;
     *work*) email=smohr@blitzy.com ;;
     *) fail "unknown environment set $env_set" ;;
 esac
@@ -88,7 +88,7 @@ present "$HOME/.config/git/machine.inc"
     || fail "the git identity did not render"
 
 case $env_set in
-    *identity*) present "$HOME/.config/git/work.inc" ;;
+    *personal*) present "$HOME/.config/git/work.inc" ;;
     *work*)
         present "$HOME/.claude/work.md"
         link "$HOME/.claude/CLAUDE.md"

@@ -7,11 +7,11 @@
 # over default_cwd, and this suite pins those call sites.
 load helpers
 
-config=$dotfiles_root/home/.config/zellij/config.kdl.tera
-dispatch=$dotfiles_root/home/.local/bin/agents-dispatch
-rpc=$dotfiles_root/home/.local/bin/zellij_rpc.py
-lookup=$dotfiles_root/home/.local/bin/agents_zellij.py
-tab=$dotfiles_root/home/.local/bin/agents-tab
+config=$dotfiles_root/common/.config/zellij/config.kdl.tera
+dispatch=$dotfiles_root/common/.local/bin/agents-dispatch
+rpc=$dotfiles_root/common/.local/bin/zellij_rpc.py
+lookup=$dotfiles_root/common/.local/bin/agents_zellij.py
+tab=$dotfiles_root/common/.local/bin/agents-tab
 
 @test "the config renders default_cwd from the environment" {
     # zellij does not expand ~ here, so the absolute path comes from Tera's env
@@ -42,9 +42,9 @@ tab=$dotfiles_root/home/.local/bin/agents-tab
 }
 
 @test "the MCP and RPC bridges forward the caller's cwd" {
-    run grep -qF 'cwd=str(cwd) if cwd else None' "$dotfiles_root/home/.local/bin/agents-mcp"
+    run grep -qF 'cwd=str(cwd) if cwd else None' "$dotfiles_root/common/.local/bin/agents-mcp"
     assert_success
-    run grep -qF 'cwd=request.get("cwd")' "$dotfiles_root/home/.local/bin/agents-zellij-rpc"
+    run grep -qF 'cwd=request.get("cwd")' "$dotfiles_root/common/.local/bin/agents-zellij-rpc"
     assert_success
 }
 

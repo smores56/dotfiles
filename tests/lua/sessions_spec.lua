@@ -1,6 +1,6 @@
 -- The dispatch and presence records are plain JSON on disk, so slug, id, and
 -- pane resolution is testable outside maki.
-package.path = (os.getenv("DOTFILES_ROOT") or ".") .. "/home/.config/maki/lua/?.lua;" .. package.path
+package.path = (os.getenv("DOTFILES_ROOT") or ".") .. "/common/.config/maki/lua/?.lua;" .. package.path
 
 local ROOT = "/state/agents"
 local files = {}

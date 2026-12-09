@@ -146,7 +146,7 @@ to the same folder under macOS's own name, without the clipboard copy.
 - `Cmd+Ctrl+D` is free again: files is `Cmd+Ctrl+O`, so Dictionary lookup works.
 - `Ctrl+arrows` and `Ctrl+Shift+arrows` displace terminal word-jump and
   word-wise text selection; `Ctrl+PageUp/PageDown` displace browser tab
-  cycling. Mission Control's chords are disabled in `mise.work.toml`, so this
+  cycling. Mission Control's chords are disabled in `mise.macos.toml`, so this
   is the deliberate cost of a Super-like primary modifier on macOS.
 - Media, brightness and the app switcher are native on macOS.
 - `ctrl-f13` is the one Ctrl chord off the movement keys: it mirrors

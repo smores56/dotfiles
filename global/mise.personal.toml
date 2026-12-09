@@ -1,5 +1,5 @@
 # Git and SSH identity for personal machines; smoreswork uses mise.work.toml. Its
-# files are the identity dotfile group.
+# files are the personal dotfile group.
 
 [vars]
 repos_root = "~/Repos"

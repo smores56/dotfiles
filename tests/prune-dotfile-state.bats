@@ -10,7 +10,7 @@ setup() {
     state_home=$BATS_TEST_TMPDIR/state
     state=$state_home/mise/dotfiles
     # The script treats the checkout it lives in as the live one.
-    live=$dotfiles_root/home/.config/gh
+    live=$dotfiles_root/common/.config/gh
     mkdir -p "$home" "$state"
 }
 
@@ -46,13 +46,13 @@ live_record() {
 seed_moved_checkout() {
     record "$state" live "$live" "$home/.config/gh" \
         "$live/config.yml:$home/.config/gh/config.yml"
-    record "$state" ghq "$home/ghq/github.com/smores56/dotfiles/home/.config/gh" "$home/.config/gh" \
-        "$home/ghq/github.com/smores56/dotfiles/home/.config/gh/config.yml:$home/.config/gh/config.yml"
+    record "$state" ghq "$home/ghq/github.com/smores56/dotfiles/common/.config/gh" "$home/.config/gh" \
+        "$home/ghq/github.com/smores56/dotfiles/common/.config/gh/config.yml:$home/.config/gh/config.yml"
     record "$state" dotfiles "$home/.dotfiles/home/.config/gh" "$home/.config/gh" \
         "$home/.dotfiles/home/.config/gh/config.yml:$home/.config/gh/config.yml" \
         "$home/.dotfiles/home/.config/gh/retired.yml:$home/.config/gh/retired.yml"
-    record "$state" orphaned "$home/dotfiles/home/.config/removed" "$home/.config/removed" \
-        "$home/dotfiles/home/.config/removed/x:$home/.config/removed/x"
+    record "$state" orphaned "$home/dotfiles/common/.config/removed" "$home/.config/removed" \
+        "$home/dotfiles/common/.config/removed/x:$home/.config/removed/x"
     printf 'version = 1\ntarget = "%s"\n' "$home/.config/git/machine.inc" >"$state/nosource.toml"
     mkdir -p "$state/targets"
     printf 'version = 1\ntarget = "%s"\n' "$home/.config/git/machine.inc" >"$state/targets/rendered.toml"
@@ -139,8 +139,8 @@ assert_silent() {
     live_record
     mkdir -p "$home/.config/removed"
     printf 'x\n' >"$home/.config/removed/x"
-    record "$state" orphaned "$home/dotfiles/home/.config/removed" "$home/.config/removed" \
-        "$home/dotfiles/home/.config/removed/x:$home/.config/removed/x"
+    record "$state" orphaned "$home/dotfiles/common/.config/removed" "$home/.config/removed" \
+        "$home/dotfiles/common/.config/removed/x:$home/.config/removed/x"
     run prune "$state_home"
     assert [ -f "$state/orphaned.toml" ]
     assert [ -f "$home/.config/removed/x" ]

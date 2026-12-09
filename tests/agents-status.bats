@@ -8,7 +8,7 @@ load helpers
 setup() {
     export XDG_STATE_HOME="$BATS_TEST_TMPDIR/state"
     export COLUMNS=80
-    status="$dotfiles_root/home/.local/bin/agents-status"
+    status="$dotfiles_root/common/.local/bin/agents-status"
     mkdir -p "$XDG_STATE_HOME/agents"
 }
 

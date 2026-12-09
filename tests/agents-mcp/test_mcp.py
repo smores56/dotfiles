@@ -16,10 +16,10 @@ import tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 SERVER = os.environ.get("AGENTS_MCP_SERVER") or os.path.join(HERE, "mcp_server.py")
 if not os.path.exists(SERVER):
-    SERVER = os.path.abspath(os.path.join(HERE, "..", "..", "home", ".local", "bin", "agents-mcp"))
+    SERVER = os.path.abspath(os.path.join(HERE, "..", "..", "common", ".local", "bin", "agents-mcp"))
 FAKE = os.path.join(HERE, "fake_zellij")
 
-sys.path.insert(0, os.path.abspath(os.path.join(HERE, "..", "..", "home", ".local", "bin")))
+sys.path.insert(0, os.path.abspath(os.path.join(HERE, "..", "..", "common", ".local", "bin")))
 import sqlite3  # noqa: E402
 import struct  # noqa: E402
 import threading  # noqa: E402

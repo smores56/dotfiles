@@ -4,7 +4,7 @@
 # the tab helper only returns to it, because the inbox is the dashboard.
 load helpers
 
-tab_helper=$dotfiles_root/home/.local/bin/agents-tab
+tab_helper=$dotfiles_root/common/.local/bin/agents-tab
 
 # A stand-in zellij: records every call and answers the read actions from the
 # fixture directory, so the helper's routing is observable.
@@ -73,10 +73,10 @@ setup() {
     # agents-session is the launcher now, not the retired second session; the
     # units that ran a second session stay gone.
     for path in \
-        home/.local/bin/agents-attach \
-        home/.local/bin/agents-watch \
-        desktop/.config/systemd/user/agents-session.service \
-        desktop/.config/systemd/user/agents-events@.service; do
+        common/.local/bin/agents-attach \
+        common/.local/bin/agents-watch \
+        linux/.config/systemd/user/agents-session.service \
+        linux/.config/systemd/user/agents-events@.service; do
         run test -e "$dotfiles_root/$path"
         assert_failure
     done
@@ -99,13 +99,13 @@ setup() {
 }
 
 @test "the orchestrator keeps its stable conversation" {
-    launcher=$dotfiles_root/home/.local/bin/agents-orchestrator
+    launcher=$dotfiles_root/common/.local/bin/agents-orchestrator
     run grep -q 'orchestrator_id(create=True)' "$launcher"
     assert_success
-    run grep -q 'orchestrator.setup' "$dotfiles_root/home/.config/maki/init.lua"
+    run grep -q 'orchestrator.setup' "$dotfiles_root/common/.config/maki/init.lua"
     assert_success
     # No machine-specific id may be baked into the launcher or the tab helper.
-    run grep -Eq 'D8ji69XbVZJDpber7Mt5G1' "$launcher" "$dotfiles_root/home/.local/bin/agents-tab"
+    run grep -Eq 'D8ji69XbVZJDpber7Mt5G1' "$launcher" "$dotfiles_root/common/.local/bin/agents-tab"
     assert_failure
 }
 
@@ -130,7 +130,7 @@ FAKE
 run_orchestrator() {
     run env PATH="$BATS_TEST_TMPDIR/bin:$PATH" \
         XDG_STATE_HOME="$BATS_TEST_TMPDIR/state" \
-        "$dotfiles_root/home/.local/bin/agents-orchestrator"
+        "$dotfiles_root/common/.local/bin/agents-orchestrator"
 }
 
 @test "the orchestrator records a generated id on first use" {
@@ -187,14 +187,14 @@ run_orchestrator() {
 }
 
 @test "the orchestrator prompt sends the human to the inbox" {
-    run grep -q 'Mod+I' "$dotfiles_root/home/.local/bin/agents-orchestrator"
+    run grep -q 'Mod+I' "$dotfiles_root/common/.local/bin/agents-orchestrator"
     assert_success
-    run grep -q 'agents-tab\|stack' "$dotfiles_root/home/.local/bin/agents-orchestrator"
+    run grep -q 'agents-tab\|stack' "$dotfiles_root/common/.local/bin/agents-orchestrator"
     assert_failure
 }
 
 @test "the orchestrator prompt pins the human's operative rules" {
-    prompt=$dotfiles_root/home/.local/bin/agents-orchestrator
+    prompt=$dotfiles_root/common/.local/bin/agents-orchestrator
     run grep -q 'five concurrent workers' "$prompt"
     assert_success
     run grep -q 'asks for a spike' "$prompt"
@@ -228,27 +228,27 @@ run_orchestrator() {
 }
 
 @test "the orchestrator prompt leaves the shared gate in AGENTS.md" {
-    run grep -q 'mise run check:all' "$dotfiles_root/home/.config/maki/AGENTS.md"
+    run grep -q 'mise run check:all' "$dotfiles_root/common/.config/maki/AGENTS.md"
     assert_success
-    run grep -q 'mise run check' "$dotfiles_root/home/.local/bin/agents-orchestrator"
+    run grep -q 'mise run check' "$dotfiles_root/common/.local/bin/agents-orchestrator"
     assert_failure
 }
 
 @test "no hotkey opens a second session" {
     run grep -q 'zellij-terminal agents' \
-        "$dotfiles_root/desktop/.config/umbriel/config.toml.tera"
+        "$dotfiles_root/linux/.config/umbriel/config.toml.tera"
     assert_failure
     run grep -q 'zellij-terminal.*agents' \
-        "$dotfiles_root/work/.config/aerospace/aerospace.toml.tera"
+        "$dotfiles_root/macos/.config/aerospace/aerospace.toml.tera"
     assert_failure
 }
 
 @test "the orchestrator bind runs the focus helper" {
     # The chord came back for the one helper that focuses and stacks, not for
     # the retired tab helper.
-    run grep -qF 'bind "Ctrl Alt a"' "$dotfiles_root/home/.config/zellij/config.kdl.tera"
+    run grep -qF 'bind "Ctrl Alt a"' "$dotfiles_root/common/.config/zellij/config.kdl.tera"
     assert_success
-    run grep -qF 'Run "agents-focus-orchestrator"' "$dotfiles_root/home/.config/zellij/config.kdl.tera"
+    run grep -qF 'Run "agents-focus-orchestrator"' "$dotfiles_root/common/.config/zellij/config.kdl.tera"
     assert_success
 }
 
@@ -400,11 +400,11 @@ JSON
 }
 
 @test "the MCP server follows the main session" {
-    run grep -qxF 'HOST_SESSION = "main"' "$dotfiles_root/home/.local/bin/agents_zellij.py"
+    run grep -qxF 'HOST_SESSION = "main"' "$dotfiles_root/common/.local/bin/agents_zellij.py"
     assert_success
     # The unit takes the module's default instead of naming a session.
     run grep -q -- '--session' \
-        "$dotfiles_root/desktop/.config/systemd/user/agents-mcp.service"
+        "$dotfiles_root/linux/.config/systemd/user/agents-mcp.service"
     assert_failure
     run grep -q 'session=${AGENTS_SESSION:-main}' \
         "$dotfiles_root/scripts/install-claude-mcp.sh"

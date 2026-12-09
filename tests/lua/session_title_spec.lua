@@ -3,7 +3,7 @@
 -- keeps the spec offline.
 local script = (arg and arg[0]) or ""
 local dir = script:match("^(.*)[/\\][^/\\]+$") or "."
-package.path = dir .. "/../../home/.config/maki/lua/?.lua;" .. package.path
+package.path = dir .. "/../../common/.config/maki/lua/?.lua;" .. package.path
 
 local passed, failed = 0, 0
 local function test(name, fn)
@@ -146,7 +146,7 @@ local function zellij_calls()
 end
 
 local brief = "Goal: Build #1420 (Auto-title and static agent tab in the Lua plugin, " ..
-    "not the maki core). Everything is in home/.config/maki/lua/orchestrator.lua: " ..
+    "not the maki core). Everything is in common/.config/maki/lua/orchestrator.lua: " ..
     "it derives a session title today by slugifying the maki session title."
 
 test("a turn names the session and the window", function()

@@ -1,6 +1,6 @@
 -- Goal mode's loop is pure Lua: the arm, gate, idle, pass, and cap rules are
 -- driven through the autocmd callbacks with no maki host.
-package.path = (os.getenv("DOTFILES_ROOT") or ".") .. "/home/.config/maki/lua/?.lua;"
+package.path = (os.getenv("DOTFILES_ROOT") or ".") .. "/common/.config/maki/lua/?.lua;"
     .. package.path
 local goal = require("goal")
 

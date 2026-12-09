@@ -2,7 +2,7 @@
 -- a report newer than the idle transition becomes a pane to close, and the
 -- state tree scan becomes the queue depth. The stall notice and its persisted
 -- clock are pure too.
-package.path = (os.getenv("DOTFILES_ROOT") or ".") .. "/home/.config/maki/lua/?.lua;"
+package.path = (os.getenv("DOTFILES_ROOT") or ".") .. "/common/.config/maki/lua/?.lua;"
     .. package.path
 local house = require("housekeeping")
 local watch = require("worker_watch")

@@ -5,7 +5,7 @@
 load helpers
 
 setup() {
-    helper=$dotfiles_root/home/.local/bin/zellij-inbox
+    helper=$dotfiles_root/common/.local/bin/zellij-inbox
     fake=$BATS_TEST_TMPDIR/bin
     mkdir -p "$fake"
     export CALLS=$BATS_TEST_TMPDIR/calls

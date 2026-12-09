@@ -6,9 +6,9 @@ load ../helpers
 @test "the checkout root matches in repos_root, bootstrap, the user dirs, and the install script" {
     # repos_root is rendered into git and fish, which expand ~; the shell
     # scripts and the user dirs spell the same place $HOME.
-    var_root=$(sed -n 's|^repos_root = "~\(/[^"]*\)"$|$HOME\1|p' "$dotfiles_root/global/mise.identity.toml" | head -1)
+    var_root=$(sed -n 's|^repos_root = "~\(/[^"]*\)"$|$HOME\1|p' "$dotfiles_root/global/mise.personal.toml" | head -1)
     boot_root=$(sed -n 's|^ROOT=${BOOTSTRAP_ROOT:-\([^}]*\)}$|\1|p' "$dotfiles_root/scripts/bootstrap.sh" | head -1)
-    dirs_root=$(sed -n 's|^XDG_REPOS_DIR="\(.*\)"$|\1|p' "$dotfiles_root/home/.config/user-dirs.dirs")
+    dirs_root=$(sed -n 's|^XDG_REPOS_DIR="\(.*\)"$|\1|p' "$dotfiles_root/common/.config/user-dirs.dirs")
     run test -n "$var_root" -a "$var_root" = "$boot_root" -a "$var_root" = "$dirs_root"
     assert_success
     # The Linux machines' checkout is the clone under that root.
@@ -38,9 +38,9 @@ load ../helpers
     assert_success
     run grep -q 'git clone --bare' "$dotfiles_root/scripts/bootstrap.sh"
     assert_failure
-    run grep -q 'alias.get' "$dotfiles_root/identity/.config/git/machine.inc.tera"
+    run grep -q 'alias.get' "$dotfiles_root/personal/.config/git/machine.inc.tera"
     assert_failure
-    run grep -q '{{ vars.repos_root }}' "$dotfiles_root/identity/.config/git/machine.inc.tera"
+    run grep -q '{{ vars.repos_root }}' "$dotfiles_root/personal/.config/git/machine.inc.tera"
     assert_success
     # The work lane renders its own root and depth: its clones are flat in
     # ~/Blitzy, one level below, not <host>/<owner>/<repo>.
@@ -59,7 +59,7 @@ load ../helpers
 }
 
 @test "the personal SDLC registry is hardcoded" {
-    run grep -q 'SDLC_REPO=smores56/ai-sdlc-state' "$dotfiles_root/home/.config/shell/env.sh"
+    run grep -q 'SDLC_REPO=smores56/ai-sdlc-state' "$dotfiles_root/common/.config/shell/env.sh"
     assert_success
 }
 
@@ -70,7 +70,7 @@ load ../helpers
 
 @test "the OpenCode server URL is the tailnet on personal machines" {
     run grep -qxF 'export OPENCODE_REMOTE_URL=https://opencode.stonecat-jazz.ts.net' \
-        "$dotfiles_root/identity/.config/shell/env.d/20-identity.sh"
+        "$dotfiles_root/personal/.config/shell/env.d/20-identity.sh"
     assert_success
     run grep -q OPENCODE_REMOTE_URL "$dotfiles_root/work/.config/shell/env.d/30-work.sh"
     assert_failure
@@ -80,7 +80,7 @@ load ../helpers
 # terminal at all.
 @test "the terminal URL is the tailnet on personal machines" {
     run grep -qxF 'export ZELLIJ_REMOTE_URL=https://terminal.stonecat-jazz.ts.net/smortress' \
-        "$dotfiles_root/identity/.config/shell/env.d/20-identity.sh"
+        "$dotfiles_root/personal/.config/shell/env.d/20-identity.sh"
     assert_success
     run grep -q ZELLIJ_REMOTE_URL "$dotfiles_root/work/.config/shell/env.d/30-work.sh"
     assert_failure
@@ -91,7 +91,7 @@ load ../helpers
 # global default: the forwarded socket is a signature oracle that any process
 # running as the login user on the far end can drive.
 @test "ForwardAgent is scoped to the smortress route" {
-    run sh -c "[ \"\$(grep -cx '    ForwardAgent yes' '$dotfiles_root/identity/.ssh/smortress.conf')\" = 1 ] \
+    run sh -c "[ \"\$(grep -cx '    ForwardAgent yes' '$dotfiles_root/personal/.ssh/smortress.conf')\" = 1 ] \
      && [ ! -e '$dotfiles_root/work/.ssh/config' ]"
     assert_success
 }
@@ -100,38 +100,38 @@ load ../helpers
 # the forwarded socket is what pam_rssh authenticates against, so multiplexing
 # here fails as a silent password prompt.
 @test "smortress never multiplexes, so the agent is really forwarded" {
-    run sh -c "[ \"\$(grep -cx '    ControlMaster no' '$dotfiles_root/identity/.ssh/smortress.conf')\" = 1 ]"
+    run sh -c "[ \"\$(grep -cx '    ControlMaster no' '$dotfiles_root/personal/.ssh/smortress.conf')\" = 1 ]"
     assert_success
 }
 
 @test "zellij uses its built-in ansi theme with the standalone palette" {
-    run grep -qxF 'theme "ansi"' "$dotfiles_root/home/.config/zellij/config.kdl.tera"
+    run grep -qxF 'theme "ansi"' "$dotfiles_root/common/.config/zellij/config.kdl.tera"
     assert_success
     # A copy under themes/ would shadow the binary's own theme.
-    run test -e "$dotfiles_root/home/.config/zellij/themes"
+    run test -e "$dotfiles_root/common/.config/zellij/themes"
     assert_failure
     # Built-in ansi carries no terminal_colors, so the window needs this table.
-    run grep -qF 'black "#393552"' "$dotfiles_root/home/.config/zellij/config.kdl.tera"
+    run grep -qF 'black "#393552"' "$dotfiles_root/common/.config/zellij/config.kdl.tera"
     assert_success
-    run grep -qF 'bright_white "#e0def4"' "$dotfiles_root/home/.config/zellij/config.kdl.tera"
+    run grep -qF 'bright_white "#e0def4"' "$dotfiles_root/common/.config/zellij/config.kdl.tera"
     assert_success
 }
 
 # The orchestrator tracks live sessions; zellij resurrecting a stale one would
 # leave tabs whose owner is gone.
 @test "zellij does not serialize sessions" {
-    run grep -qxF 'session_serialization false' "$dotfiles_root/home/.config/zellij/config.kdl.tera"
+    run grep -qxF 'session_serialization false' "$dotfiles_root/common/.config/zellij/config.kdl.tera"
     assert_success
 }
 
 # A bare `zellij` has to land in the one session the launchers use.
 @test "the zellij session is main" {
     run grep -qxF 'session_name "main"' \
-        "$dotfiles_root/home/.config/zellij/config.kdl.tera"
+        "$dotfiles_root/common/.config/zellij/config.kdl.tera"
     assert_success
     # A bare zellij must attach the existing session, not fail on the name.
     run grep -qxF 'attach_to_session true' \
-        "$dotfiles_root/home/.config/zellij/config.kdl.tera"
+        "$dotfiles_root/common/.config/zellij/config.kdl.tera"
     assert_success
 }
 

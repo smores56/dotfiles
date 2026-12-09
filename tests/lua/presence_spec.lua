@@ -1,6 +1,6 @@
 -- Presence records are pure JSON, so the shape the panel reads is testable
 -- outside maki.
-package.path = (os.getenv("DOTFILES_ROOT") or ".") .. "/home/.config/maki/lua/?.lua;" .. package.path
+package.path = (os.getenv("DOTFILES_ROOT") or ".") .. "/common/.config/maki/lua/?.lua;" .. package.path
 local presence = require("presence")
 
 local passed, failed = 0, 0

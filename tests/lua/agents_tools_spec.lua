@@ -4,7 +4,7 @@
 -- name/description/schema parity fixture generated from agents-mcp.
 local script = (arg and arg[0]) or ""
 local dir = script:match("^(.*)[/\\][^/\\]+$") or "."
-package.path = dir .. "/../../home/.config/maki/lua/?.lua;" .. package.path
+package.path = dir .. "/../../common/.config/maki/lua/?.lua;" .. package.path
 
 local NIL = setmetatable({}, { __tostring = function() return "null" end })
 local fixture = dofile(dir .. "/fixtures/agents_read_tools.lua")

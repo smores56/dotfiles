@@ -4,7 +4,7 @@
 load helpers
 
 setup() {
-    helper=$dotfiles_root/home/.local/bin/zellij-terminal
+    helper=$dotfiles_root/common/.local/bin/zellij-terminal
     fake=$BATS_TEST_TMPDIR/bin
     mkdir -p "$fake"
     export CALLS=$BATS_TEST_TMPDIR/calls

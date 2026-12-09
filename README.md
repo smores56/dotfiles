@@ -16,9 +16,9 @@ it refuses rather than overwrites, and a failure shows in the prompt.
 
 | Machine | What it is | Environments |
 | --- | --- | --- |
-| `smortress` | Fedora CoreOS server | `identity` |
-| `smorespro` | Fedora bootc desktop (Umbriel + Noctalia) | `desktop,identity` |
-| `smoreswork` | macOS work laptop | `desktop,work` |
+| `smortress` | Fedora CoreOS server | `personal` |
+| `smorespro` | Fedora bootc desktop (Umbriel + Noctalia) | `linux,personal` |
+| `smoreswork` | macOS work laptop | `macos,work` |
 
 ## Set up a machine
 
@@ -53,7 +53,7 @@ The environments are picked from the machine (see the table above); set
 twice, in the checkout's `global/` (the gitignored files the link exposes):
 `miserc.local.toml` holds the environments, because mise loads `mise.<env>.toml`
 only while `MISE_ENV` names it and a shell or shim never sees `-E`, and
-`config.local.toml` holds the dotfile groups, `home` and one per
+`config.local.toml` holds the dotfile groups, `common` and one per
 environment that has a directory here. mise applies every declared group when
 none is selected, so a bootstrap or `d` whose active environments do not match
 that list deploys nothing and says to run `sh scripts/detect-envs.sh --save`.
@@ -64,6 +64,7 @@ that list deploys nothing and says to run `sh scripts/detect-envs.sh --save`.
 | If it fails with | Do this |
 | --- | --- |
 | `on macOS, clone to ~/Repos/...` | run `~/Repos/github.com/smores56/dotfiles/scripts/install-mise.sh` instead |
+| `unknown environment identity` (or `desktop`) | delete `~/.config/mise/miserc.local.toml`, run `sh scripts/detect-envs.sh --save`, then re-run |
 | `has no dotfile_groups` or `selects [...] but the environments need [...]` | run `sh scripts/detect-envs.sh --save` from the checkout, then re-run |
 | `conflicting dotfile declarations` | run `sh scripts/detect-envs.sh --save` from the checkout, then re-run |
 | `not a plain clone` | remove the old checkout and re-run |
@@ -104,14 +105,21 @@ repositories on the Mac are plain clones in `~/Blitzy`.
 
 ## What each environment adds
 
-Everything builds on the base; each environment only adds.
+Everything builds on `common`; each environment only adds. Each one is a
+directory of the same name, and no two machines' private groups overlap: work
+and personal share only `common`.
 
-| Environment | Adds |
-| --- | --- |
-| base | fish, helix, zellij, yazi, lazygit, gh, maki, `sdlc`, the shared env, global mise config |
-| `identity` | personal git identity, the tailnet `smortress` route, and the `r`/`gc`/`td`/`sm`/`sn` helpers |
-| `desktop` | Zellij terminal settings, fonts, clipboard and trash helpers, Flatpaks or casks, wallpapers, the Rosé Pine Moon GTK/KDE theme and the flatpak file manager with its Sushi preview |
-| `work` | work env and git identity, work remotes over https, AeroSpace, Claude Code (rules, settings, skills, `ccstatusline`), macOS defaults and casks; no personal secrets |
+| Environment | Machines | Adds |
+| --- | --- | --- |
+| `common` | all | fish, helix, zellij, yazi, lazygit, gh, maki, `sdlc`, the shared env, global mise config, the terminal fonts (deployed only with a desktop profile) |
+| `personal` | smortress, smorespro | personal git identity, the tailnet `smortress` route, and the `r`/`gc`/`td`/`sm`/`sn` helpers |
+| `linux` | smorespro | clipboard and trash helpers, Flatpaks, wallpapers, the Rosé Pine Moon GTK/KDE theme and the flatpak file manager with its Sushi preview |
+| `macos` | smoreswork | AeroSpace, the screenshot helper, Zellij.app, macOS defaults, the zsh login shell and the non-work casks |
+| `work` | smoreswork | work env and git identity, work remotes over https, Claude Code (rules, settings, skills, `ccstatusline`), Docker Desktop; no personal secrets |
+
+A machine that saved its environments before these names (`identity`,
+`desktop`) stops at the pre-dotfiles check with `unknown environment`; delete
+`~/.config/mise/miserc.local.toml` and run `sh scripts/detect-envs.sh --save`.
 
 fish is the interactive shell. Login shells stay the system's own (bash on
 Fedora, zsh on macOS) and only load `~/.config/shell/env.sh`, which fish
@@ -154,10 +162,10 @@ by `/shell/env.sh` for shells and one-off runs, and the shared background
 service, which never inherits a shell, is given the same pair with
 `opencode service set env` (see `opencode service get env`). Neuralwatt is a
 built-in model provider and TinyFish a built-in web search provider, so
-`home/.config/opencode/opencode.json` only names TinyFish as the search provider;
+`common/.config/opencode/opencode.json` only names TinyFish as the search provider;
 it sets no model, so `/models` picks one per session. Setting or unsetting the
 service env stops the service, and its next start reads the new values. The TUI
-settings live in `home/.config/opencode/cli.json` (theme, permissions, tabs); the
+settings live in `common/.config/opencode/cli.json` (theme, permissions, tabs); the
 machine-private `service.json` and the decrypted `.env` sit beside it, unmanaged.
 
 On a personal machine `opencode` is a shim in `~/.local/bin`: it runs the owner's

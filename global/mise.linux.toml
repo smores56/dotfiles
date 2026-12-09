@@ -1,9 +1,9 @@
-# The desktop lane: tools only machines with a display need, then its packages;
-# its files are the desktop dotfile group.
+# The personal Linux laptop's desktop: its tools, then its packages; its files
+# are the linux dotfile group.
 
 # Rosé Pine Moon, from rose-pine-palette/palette.json (moon), as "r,g,b": GTK
 # CSS takes rgb(), and a KDE .colors scheme takes the triple verbatim. One
-# source, rendered by the desktop group's theme templates.
+# source, rendered by the linux group's theme templates.
 [vars]
 rp_base = "35,33,54"
 rp_surface = "42,39,63"
@@ -115,15 +115,3 @@ install -d -m 0755 "$dir"
 install -m 0644 "$lib" "$dir/"
 ln -sfn "$(basename "$lib")" "$dir/libspeechd.so.2"
 flatpak override --user --filesystem="$dir:ro" --env=LD_LIBRARY_PATH="$dir" net.waterfox.waterfox'''
-
-# Zellij.app embeds a copy of the binary, so a mise upgrade leaves the window
-# on the old one. `setup --install-desktop-entry` is a no-op when the app is
-# already that build: zellij records the source's size and mtime in the plist
-# and compares them, which a version check here would miss for a rebuild that
-# keeps the version number. Probe the mise-installed binary, never PATH: the
-# setup screen's ~/.local/bin copy would shadow it.
-[bootstrap.hooks.post-tools]
-description = "install or refresh Zellij.app after a zellij upgrade"
-run = '''[ "$(uname -s)" = Darwin ] || exit 0
-bin=$(mise which zellij 2>/dev/null) || exit 0
-"$bin" setup --install-desktop-entry'''

@@ -4,7 +4,7 @@
 load helpers
 
 setup() {
-    script=$dotfiles_root/home/.local/bin/zellij-tab-name
+    script=$dotfiles_root/common/.local/bin/zellij-tab-name
     bin=$BATS_TEST_TMPDIR/bin
     doc=$BATS_TEST_TMPDIR/panes.json
     calls=$BATS_TEST_TMPDIR/calls

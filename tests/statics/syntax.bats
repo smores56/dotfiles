@@ -20,16 +20,16 @@ usable_shell() {  # usable_shell <shell>: print its path when it runs
     done < <(shell_scripts)
 }
 
-@test "syntax home/.zshenv (zsh)" {
+@test "syntax common/.zshenv (zsh)" {
     zsh_bin=$(usable_shell zsh) || skip "zsh not installed"
-    run "$zsh_bin" -n "$dotfiles_root/home/.zshenv"
+    run "$zsh_bin" -n "$dotfiles_root/common/.zshenv"
     assert_success
 }
 
 @test "every fish file parses (fish)" {
     fish_bin=$(usable_shell fish) || skip "fish not installed"
-    for fish_file in "$dotfiles_root"/home/.config/fish/*.fish \
-            "$dotfiles_root"/home/.config/fish/functions/*.fish \
+    for fish_file in "$dotfiles_root"/common/.config/fish/*.fish \
+            "$dotfiles_root"/common/.config/fish/functions/*.fish \
             "$dotfiles_root"/*/.config/fish/conf.d/*.fish "$dotfiles_root"/*/.config/fish/conf.d/*.fish.tera; do
         [ -f "$fish_file" ] || continue
         run "$fish_bin" --no-config -n "$fish_file"
@@ -57,12 +57,12 @@ noctalia_config_ok() {
     python3 -c 'import tomllib' >/dev/null 2>&1 || skip "python3 tomllib missing"
     for cfg in "$dotfiles_root"/mise.toml "$dotfiles_root"/mise.*.toml "$dotfiles_root"/mise.*.lock \
             "$dotfiles_root"/global/*.toml "$dotfiles_root"/global/*.lock \
-            "$dotfiles_root"/work/.config/aerospace/aerospace.toml.tera \
-            "$dotfiles_root"/desktop/.config/noctalia/config.toml \
-            "$dotfiles_root"/desktop/.config/umbriel/config.toml.tera \
-            "$dotfiles_root"/home/.config/maki/*.toml \
-            "$dotfiles_root"/identity/.config/maki/*.toml \
-            "$dotfiles_root"/home/.config/helix/*.toml; do
+            "$dotfiles_root"/macos/.config/aerospace/aerospace.toml.tera \
+            "$dotfiles_root"/linux/.config/noctalia/config.toml \
+            "$dotfiles_root"/linux/.config/umbriel/config.toml.tera \
+            "$dotfiles_root"/common/.config/maki/*.toml \
+            "$dotfiles_root"/personal/.config/maki/*.toml \
+            "$dotfiles_root"/common/.config/helix/*.toml; do
         [ -f "$cfg" ] || continue
         run python3 -c 'import sys, tomllib; tomllib.load(open(sys.argv[1], "rb"))' "$cfg"
         assert_success
@@ -71,7 +71,7 @@ noctalia_config_ok() {
 
 @test "the Umbriel config validates" {
     command -v umbriel >/dev/null 2>&1 || skip "umbriel not installed"
-    run umbriel config validate -c "$dotfiles_root/desktop/.config/umbriel/config.toml.tera"
+    run umbriel config validate -c "$dotfiles_root/linux/.config/umbriel/config.toml.tera"
     assert_success
 }
 
@@ -79,7 +79,7 @@ noctalia_config_ok() {
     command -v noctalia >/dev/null 2>&1 \
         && noctalia config validate --help >/dev/null 2>&1 \
         || skip "noctalia with config validate not installed"
-    run noctalia_config_ok "$dotfiles_root/desktop/.config/noctalia/config.toml"
+    run noctalia_config_ok "$dotfiles_root/linux/.config/noctalia/config.toml"
     assert_success
 }
 
@@ -91,7 +91,7 @@ cfg = tomllib.load(open(sys.argv[1], "rb"))
 assert "rylos/tailnet" in cfg["plugins"]["enabled"]
 assert cfg["widget"]["tailnet"]["type"] == "rylos/tailnet:bar"
 assert "tailnet" in cfg["bar"]["main"]["end"]
-' "$dotfiles_root/desktop/.config/noctalia/config.toml"
+' "$dotfiles_root/linux/.config/noctalia/config.toml"
     assert_success
 }
 
@@ -101,7 +101,7 @@ assert "tailnet" in cfg["bar"]["main"]["end"]
 import sys, tomllib
 cfg = tomllib.load(open(sys.argv[1], "rb"))
 assert cfg["plugins"]["enabled"] == ["rylos/tailnet"], cfg["plugins"]["enabled"]
-' "$dotfiles_root/desktop/.config/noctalia/config.toml"
+' "$dotfiles_root/linux/.config/noctalia/config.toml"
     assert_success
 }
 
@@ -114,7 +114,7 @@ assert cfg["bootstrap"]["packages"]["flatpak-user:com.onepassword.OnePassword"] 
     "version": "latest",
     "os": ["linux"],
 }
-' "$dotfiles_root/global/mise.desktop.toml"
+' "$dotfiles_root/global/mise.linux.toml"
     assert_success
 }
 
@@ -128,6 +128,6 @@ line = [l for l in hook.splitlines()
         if "flatpak override" in l and "com.onepassword.OnePassword" in l]
 assert len(line) == 1, line
 assert "--filesystem=\"/run/user/$(id -u)\"" in line[0], line[0]
-' "$dotfiles_root/global/mise.desktop.toml"
+' "$dotfiles_root/global/mise.linux.toml"
     assert_success
 }

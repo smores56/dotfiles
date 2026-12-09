@@ -3,7 +3,7 @@
 -- the agent tab pin remains. A stubbed maki host keeps the spec offline.
 local script = (arg and arg[0]) or ""
 local dir = script:match("^(.*)[/\\][^/\\]+$") or "."
-package.path = dir .. "/../../home/.config/maki/lua/?.lua;" .. package.path
+package.path = dir .. "/../../common/.config/maki/lua/?.lua;" .. package.path
 
 local SECRET = "sk-test-never-print"
 local QUOTA_URL = "https://api.neuralwatt.com/v1/quota"

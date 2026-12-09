@@ -2,7 +2,7 @@
 # The non-dotfile half of the Rosé Pine Moon desktop. A sandbox cannot read the
 # host's theme files, so flatpak needs overrides for the rendered CSS, the KDE
 # scheme and the icons; GTK3 has no color-scheme, so gsettings picks its dark
-# base. Runs after packages from mise.desktop.toml and is idempotent.
+# base. Runs after packages from mise.linux.toml and is idempotent.
 set -eu
 
 [ "$(uname -s)" = Linux ] || exit 0

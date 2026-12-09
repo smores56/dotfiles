@@ -1,5 +1,5 @@
 -- The inbox is pure enough to test against an in-memory filesystem.
-package.path = (os.getenv("DOTFILES_ROOT") or ".") .. "/home/.config/maki/lua/?.lua;" .. package.path
+package.path = (os.getenv("DOTFILES_ROOT") or ".") .. "/common/.config/maki/lua/?.lua;" .. package.path
 local inbox = require("inbox")
 
 local passed, failed = 0, 0

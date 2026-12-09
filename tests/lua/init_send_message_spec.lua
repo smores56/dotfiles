@@ -8,7 +8,7 @@ local dir = script:match("^(.*)[/\\][^/\\]+$") or "."
 local root = os.tmpname()
 os.remove(root)
 os.execute("mkdir -p '" .. root .. "'")
-package.path = dir .. "/../../home/.config/maki/lua/?.lua;" .. package.path
+package.path = dir .. "/../../common/.config/maki/lua/?.lua;" .. package.path
 local inbox = require("inbox")
 
 local ORCHESTRATOR = "2GohDAjyiduY9ggfmURFd5"
@@ -151,7 +151,7 @@ maki = {
   },
 }
 
-dofile(dir .. "/../../home/.config/maki/init.lua")
+dofile(dir .. "/../../common/.config/maki/init.lua")
 
 local passed, failed = 0, 0
 local function check(name, fn)
@@ -185,7 +185,7 @@ local function reload(envvars, files)
     if records[path] then return records[path] end
     return nil, "not found"
   end
-  dofile(dir .. "/../../home/.config/maki/init.lua")
+  dofile(dir .. "/../../common/.config/maki/init.lua")
   return registered.send_message
 end
 

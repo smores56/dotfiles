@@ -137,11 +137,11 @@ mounted() {
 }
 
 @test "this checkout's link stays" {
-    ln -s "$dotfiles_root/home/.config/user-dirs.dirs" "$home/.config/user-dirs.dirs"
+    ln -s "$dotfiles_root/common/.config/user-dirs.dirs" "$home/.config/user-dirs.dirs"
     run install
     assert_success
     run readlink "$home/.config/user-dirs.dirs"
-    assert_output "$dotfiles_root/home/.config/user-dirs.dirs"
+    assert_output "$dotfiles_root/common/.config/user-dirs.dirs"
 }
 
 @test "XDG_CONFIG_HOME names another config dir" {

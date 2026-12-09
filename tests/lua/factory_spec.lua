@@ -2,7 +2,7 @@
 -- existence is the authority, the write is idempotent, and resume is the only
 -- remover. Drain is driven through fake host calls so the bounded TurnEnd wait,
 -- the wip commit, pane ownership and process reaping run outside maki.
-package.path = (os.getenv("DOTFILES_ROOT") or ".") .. "/home/.config/maki/lua/?.lua;"
+package.path = (os.getenv("DOTFILES_ROOT") or ".") .. "/common/.config/maki/lua/?.lua;"
     .. package.path
 local factory = require("factory")
 

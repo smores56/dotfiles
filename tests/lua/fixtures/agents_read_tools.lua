@@ -1,4 +1,4 @@
--- Generated from home/.local/bin/agents-mcp TOOLS by
+-- Generated from common/.local/bin/agents-mcp TOOLS by
 -- tests/agents-mcp/read_tools_fixture.py; do not edit by hand.
 return {
   {

@@ -13,16 +13,16 @@ tab=$(printf '\t')
 # Admitting a path here is the deliberate act that keeps `none` from hiding a
 # suite a change needs.
 static_only='
-home/.config/git/config
-home/.config/git/ignore
-home/.config/git/template/hooks/post-checkout
-home/.config/helix/config.toml
-home/.config/lazygit/config.yml
-home/.config/maki/permissions.toml
-home/.config/maki/plugin.toml
-home/.config/user-dirs.conf
-home/.config/user-dirs.dirs
-home/.config/yazi/yazi.toml
+common/.config/git/config
+common/.config/git/ignore
+common/.config/git/template/hooks/post-checkout
+common/.config/helix/config.toml
+common/.config/lazygit/config.yml
+common/.config/maki/permissions.toml
+common/.config/maki/plugin.toml
+common/.config/user-dirs.conf
+common/.config/user-dirs.dirs
+common/.config/yazi/yazi.toml
 scripts/build-cbonsai.sh
 scripts/build-yubikey-touch-detector.sh
 scripts/cbonsai-printstdscr.patch

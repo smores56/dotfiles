@@ -4,7 +4,7 @@
 
 load helpers
 
-bin=$dotfiles_root/home/.local/bin
+bin=$dotfiles_root/common/.local/bin
 
 @test "agents_zellij exposes the T2 surface" {
     run env PYTHONPATH="$bin" python3 - <<'PY'

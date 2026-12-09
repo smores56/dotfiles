@@ -6,11 +6,11 @@
 # source here is a path: relative ones start at the group's root.
 
 # Every machine.
-[dotfile_groups.home]
-root = "home"
-exclude = ["__pycache__", ".config/sops/**"]
+[dotfile_groups.common]
+root = "common"
+exclude = ["__pycache__", ".config/sops/**", "/fonts"]
 
-[dotfile_groups.home.entries]
+[dotfile_groups.common.entries]
 # SOPS is a personal-machine reader; the work Mac has neither the tools nor the
 # identity, so the policy file stops at Linux.
 "~/.config/sops/sops.yaml" = { variants = [{ os = "linux" }] }
@@ -23,39 +23,61 @@ exclude = ["__pycache__", ".config/sops/**"]
 "~/.config/zellij/config.kdl" = { mode = "template" }
 # git's prefetch prunes only its own shadow refs; this is the hourly leg that
 # moves origin/*, as one timer on Linux and one LaunchAgent on macOS. Per-file
-# because the desktop group also places files in ~/.config/systemd/user.
+# because the linux group also places files in ~/.config/systemd/user.
 "~/.config/systemd/user/git-fetch.service" = { variants = [{ os = "linux" }] }
 "~/.config/systemd/user/git-fetch.timer" = { variants = [{ os = "linux" }] }
 "~/Library/LaunchAgents/dev.sammohr.git-fetch.plist" = { variants = [{ os = "macos" }] }
+# Google Sans Code v7.001 (googlefonts/googlesans-code, GoogleSansCode-v7.001.zip
+# sha256 eebba2a438882396e8530cad6d6cb80182b0afb6e9e0ad07b7340359a53ba2e9),
+# renamed because mise reads "[MONO,wght]" as a glob. Only the two desktop
+# profiles select a variant, so smortress skips them; macOS does not reliably
+# register a symlinked font, so it gets copies.
+# Iosevka Term 34.8.1 as Zellij bundles it (zellij-org/zellij 793aa61,
+# zellij-terminal/assets/fonts/IosevkaTerm-Regular.ttf, sha256
+# 2bfd5f0554fbb94bef37bb2a8928f5c244c15f4e6443facb6eaef89e2580cd74): the
+# terminal's font_fallback for the symbols and dingbats Google Sans Code lacks.
+"~/.local/share/fonts/GoogleSansCode-MONO-VF.ttf" = { source = "fonts/GoogleSansCode-MONO-VF.ttf", variants = [{ profile = "linux" }] }
+"~/Library/Fonts/GoogleSansCode-MONO-VF.ttf" = { source = "fonts/GoogleSansCode-MONO-VF.ttf", mode = "copy", variants = [{ profile = "macos" }] }
+"~/.local/share/fonts/GoogleSansCode-Italic-MONO-VF.ttf" = { source = "fonts/GoogleSansCode-Italic-MONO-VF.ttf", variants = [{ profile = "linux" }] }
+"~/Library/Fonts/GoogleSansCode-Italic-MONO-VF.ttf" = { source = "fonts/GoogleSansCode-Italic-MONO-VF.ttf", mode = "copy", variants = [{ profile = "macos" }] }
+"~/.local/share/fonts/IosevkaTerm-Regular.ttf" = { source = "fonts/IosevkaTerm-Regular.ttf", variants = [{ profile = "linux" }] }
+"~/Library/Fonts/IosevkaTerm-Regular.ttf" = { source = "fonts/IosevkaTerm-Regular.ttf", mode = "copy", variants = [{ profile = "macos" }] }
 
-# Personal machines. Its git identity and the smortress SSH routes.
-[dotfile_groups.identity]
-root = "identity"
+# Personal machines (smortress and the laptop): the personal git identity, the
+# smortress SSH routes and the ~/Repos helpers.
+[dotfile_groups.personal]
+root = "personal"
 
-[dotfile_groups.identity.entries]
+[dotfile_groups.personal.entries]
 "~/.config/fish/conf.d/85-identity.fish" = { mode = "template" }
 "~/.config/git/machine.inc" = { mode = "template" }
 
-# smoreswork only: its git identity, work env and fish, AeroSpace, and Claude
-# Code, which runs on no other machine.
+# smoreswork only: its git identity, work env and fish, and Claude Code, which
+# runs on no other machine.
 [dotfile_groups.work]
 root = "work"
 
 [dotfile_groups.work.entries]
 "~/.config/git/machine.inc" = { mode = "template" }
-# The launcher names this machine's one session, so it is rendered here.
-"~/.config/aerospace/aerospace.toml" = { mode = "template" }
 # Claude Code rewrites settings.json, so only the keys this repo owns merge in;
 # its own approvals in the permission arrays are replaced on every apply.
 "~/.claude/settings.json/work" = { source = ".claude-merge/settings.json", merge = true }
 
-# Machines with a display. Every file is for one OS, so the tree is deployed entry
-# by entry instead of walked.
-[dotfile_groups.desktop]
-root = "desktop"
+# The macOS desktop: AeroSpace and the screenshot helper.
+[dotfile_groups.macos]
+root = "macos"
+
+[dotfile_groups.macos.entries]
+# The launcher names this machine's one session, so it is rendered here.
+"~/.config/aerospace/aerospace.toml" = { mode = "template" }
+
+# The personal Linux laptop's desktop. Linux-only entries, so the tree is
+# deployed entry by entry instead of walked.
+[dotfile_groups.linux]
+root = "linux"
 exclude = ["/*"]
 
-[dotfile_groups.desktop.entries]
+[dotfile_groups.linux.entries]
 "~/.local/bin/wallpapers" = { variants = [{ os = "linux" }] }
 "~/.config/systemd/user" = { mode = "symlink-each", variants = [{ os = "linux" }] }
 # Quadlet units: the Stremio server builds its image from the Containerfile in
@@ -76,7 +98,7 @@ exclude = ["/*"]
 "~/.config/noctalia" = { mode = "symlink-each", variants = [{ os = "linux" }] }
 # Dolphin's Quick Look: Sushi on the selected file, from inside the sandbox.
 "~/.local/share/kio/servicemenus/sushi-preview.desktop" = { variants = [{ os = "linux" }] }
-# Rosé Pine Moon, rendered from the desktop lane's palette vars. libadwaita and
+# Rosé Pine Moon, rendered from the linux lane's palette vars. libadwaita and
 # GTK3 take user CSS; KDE takes the scheme file and kdeglobals.
 "~/.config/gtk-4.0/gtk.css" = { mode = "template", variants = [{ os = "linux" }] }
 "~/.config/gtk-3.0/gtk.css" = { mode = "template", variants = [{ os = "linux" }] }
@@ -90,20 +112,6 @@ exclude = ["/*"]
 # file must be a real copy: a symlink into the checkout does not resolve inside
 # the container.
 "~/.config/glance/glance.yml" = { mode = "copy", variants = [{ os = "linux" }] }
-# Google Sans Code v7.001 (googlefonts/googlesans-code, GoogleSansCode-v7.001.zip
-# sha256 eebba2a438882396e8530cad6d6cb80182b0afb6e9e0ad07b7340359a53ba2e9),
-# renamed because mise reads "[MONO,wght]" as a glob. macOS does not reliably
-# register a symlinked font, so it gets copies.
-"~/Library/Fonts/GoogleSansCode-MONO-VF.ttf" = { source = "fonts/GoogleSansCode-MONO-VF.ttf", mode = "copy", variants = [{ os = "macos" }] }
-"~/Library/Fonts/GoogleSansCode-Italic-MONO-VF.ttf" = { source = "fonts/GoogleSansCode-Italic-MONO-VF.ttf", mode = "copy", variants = [{ os = "macos" }] }
-"~/.local/share/fonts/GoogleSansCode-MONO-VF.ttf" = { source = "fonts/GoogleSansCode-MONO-VF.ttf", variants = [{ os = "linux" }] }
-"~/.local/share/fonts/GoogleSansCode-Italic-MONO-VF.ttf" = { source = "fonts/GoogleSansCode-Italic-MONO-VF.ttf", variants = [{ os = "linux" }] }
-# Iosevka Term 34.8.1 as Zellij bundles it (zellij-org/zellij 793aa61,
-# zellij-terminal/assets/fonts/IosevkaTerm-Regular.ttf, sha256
-# 2bfd5f0554fbb94bef37bb2a8928f5c244c15f4e6443facb6eaef89e2580cd74): the
-# terminal's font_fallback for the symbols and dingbats Google Sans Code lacks.
-"~/Library/Fonts/IosevkaTerm-Regular.ttf" = { source = "fonts/IosevkaTerm-Regular.ttf", mode = "copy", variants = [{ os = "macos" }] }
-"~/.local/share/fonts/IosevkaTerm-Regular.ttf" = { source = "fonts/IosevkaTerm-Regular.ttf", variants = [{ os = "linux" }] }
 
 [dotfiles]
 # A bash login reads only ~/.bash_profile, a non-login one only ~/.bashrc.

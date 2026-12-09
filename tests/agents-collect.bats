@@ -10,7 +10,7 @@ assert_out() { run grep -qF -- "$1" "$OUT"; assert_success; }
 refute_out() { run grep -qF -- "$1" "$OUT"; assert_failure; }
 
 setup() {
-    collector=$dotfiles_root/home/.local/bin/agents-collect
+    collector=$dotfiles_root/common/.local/bin/agents-collect
     fake=$BATS_TEST_TMPDIR/bin
     mkdir -p "$fake"
     export LOG=$BATS_TEST_TMPDIR/log

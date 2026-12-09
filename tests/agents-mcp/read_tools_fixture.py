@@ -22,7 +22,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
-SERVER = os.path.join(ROOT, "home", ".local", "bin", "agents-mcp")
+SERVER = os.path.join(ROOT, "common", ".local", "bin", "agents-mcp")
 FIXTURE = os.path.join(ROOT, "tests", "lua", "fixtures", "agents_read_tools.lua")
 READ_TOOLS = {"session_info", "pane_list", "pane_read", "attention_list", "tab_list"}
 WRITE_TOOLS = {
@@ -94,7 +94,7 @@ def fixture_text():
             "schema": tool["inputSchema"],
         }, 1))
     header = (
-        "-- Generated from home/.local/bin/agents-mcp TOOLS by\n"
+        "-- Generated from common/.local/bin/agents-mcp TOOLS by\n"
         "-- tests/agents-mcp/read_tools_fixture.py; do not edit by hand.\n"
         "return {\n"
     )

@@ -4,8 +4,8 @@
 load ../helpers
 
 setup() {
-    umbriel=$dotfiles_root/desktop/.config/umbriel/config.toml.tera
-    aero=$dotfiles_root/work/.config/aerospace/aerospace.toml.tera
+    umbriel=$dotfiles_root/linux/.config/umbriel/config.toml.tera
+    aero=$dotfiles_root/macos/.config/aerospace/aerospace.toml.tera
 }
 
 @test "workspaces are the two named monitors, not numbers" {
@@ -138,14 +138,14 @@ setup() {
     done
     assert_success
     # niri's screenshot-path moved to Noctalia's output policy.
-    noctalia=$dotfiles_root/desktop/.config/noctalia/config.toml
+    noctalia=$dotfiles_root/linux/.config/noctalia/config.toml
     for line in '[shell.screenshot]' 'directory = "~/Pictures/Screenshots"' \
         'filename_pattern = "Screenshot from %Y-%m-%d %H-%M-%S"' \
         'save_to_file = true' 'copy_to_clipboard = true'; do
         run grep -qxF "$line" "$noctalia" || break
     done
     assert_success
-    run grep -qF '`Print` opens Noctalia' "$dotfiles_root/desktop/KEYBINDS.md"
+    run grep -qF '`Print` opens Noctalia' "$dotfiles_root/linux/KEYBINDS.md"
     assert_success
 }
 
@@ -158,9 +158,9 @@ setup() {
         run grep -qxF "$key = 'exec-and-forget \"\$HOME/.local/bin/screenshot\" $mode'" "$aero" || break
     done
     assert_success
-    run test -x "$dotfiles_root/work/.local/bin/screenshot"
+    run test -x "$dotfiles_root/macos/.local/bin/screenshot"
     assert_success
-    mise_work=$dotfiles_root/global/mise.work.toml
+    mise_work=$dotfiles_root/global/mise.macos.toml
     run grep -qF '65535, 105,' "$mise_work"
     assert_failure
     for entry in '"28"], value = { enabled = true, value = { parameters = [51, 20, 1179648]' \
@@ -174,14 +174,14 @@ setup() {
     assert_output --partial 'location = "~/Pictures/Screenshots"'
     run grep -qxF '[bootstrap.directories."~/Pictures/Screenshots"]' "$mise_work"
     assert_success
-    run grep -qF '| screenshot region / monitor / window | `Print` / `Ctrl+Print` / `Alt+Print` | `f13` / `ctrl-f13` / `alt-f13` |' "$dotfiles_root/desktop/KEYBINDS.md"
+    run grep -qF '| screenshot region / monitor / window | `Print` / `Ctrl+Print` / `Alt+Print` | `f13` / `ctrl-f13` / `alt-f13` |' "$dotfiles_root/linux/KEYBINDS.md"
     assert_success
 }
 
 @test "the orchestrator chord stays in a zellij pane" {
-    helper=$dotfiles_root/home/.local/bin/agents-focus-orchestrator
-    page=$dotfiles_root/desktop/KEYBINDS.md
-    zellij=$dotfiles_root/home/.config/zellij/config.kdl.tera
+    helper=$dotfiles_root/common/.local/bin/agents-focus-orchestrator
+    page=$dotfiles_root/linux/KEYBINDS.md
+    zellij=$dotfiles_root/common/.config/zellij/config.kdl.tera
     run test -x "$helper"
     assert_success
 
@@ -204,7 +204,7 @@ setup() {
     bind="cmd-ctrl-s = 'exec-and-forget /usr/bin/open \"slack://channel?team=T071N861W3E&id=D0C6LGMPJD9\"'"
     run grep -qxF "$bind" "$aero"
     assert_success
-    run grep -qF '`cmd-ctrl-s` opens Slack on the self-DM' "$dotfiles_root/desktop/KEYBINDS.md"
+    run grep -qF '`cmd-ctrl-s` opens Slack on the self-DM' "$dotfiles_root/linux/KEYBINDS.md"
     assert_success
 }
 
@@ -226,7 +226,7 @@ setup() {
     assert_success
     run grep -qxF 'cmd-ctrl-o = "exec-and-forget /usr/bin/open -b com.apple.finder"' "$aero"
     assert_success
-    page=$dotfiles_root/desktop/KEYBINDS.md
+    page=$dotfiles_root/linux/KEYBINDS.md
     run grep -qxF '| opencode / Claude | `Mod+A` | `cmd-ctrl-a` |' "$page"
     assert_success
     run grep -qxF '| files | `Mod+O` | `cmd-ctrl-o` |' "$page"

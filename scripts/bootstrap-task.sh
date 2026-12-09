@@ -20,7 +20,7 @@ tighten_ssh_dir() {
     [ -d "$HOME/.ssh" ] && chmod 700 "$HOME/.ssh"
     [ -f "$HOME/.ssh/id_smortress" ] && chmod 600 "$HOME/.ssh/id_smortress"
     # Git checks these out 0644, and ssh refuses a group/other-readable config.
-    chmod 600 "$repo_root/identity/.ssh/config" "$repo_root/identity/.ssh/smortress.conf" 2>/dev/null || true
+    chmod 600 "$repo_root/personal/.ssh/config" "$repo_root/personal/.ssh/smortress.conf" 2>/dev/null || true
     return 0
 }
 

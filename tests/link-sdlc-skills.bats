@@ -15,7 +15,7 @@ link() {
 }
 
 @test "every machine links ~/.agents/skills at the checkout" {
-    run link identity
+    run link personal
     assert_success
     run readlink "$home/.agents/skills"
     assert_output "$checkout/skills"
@@ -24,20 +24,20 @@ link() {
 }
 
 @test "only the work environment links ~/.claude/skills" {
-    run link identity
+    run link personal
     assert_success
     run test -e "$home/.claude/skills"
     assert_failure
 
     rm -rf "$home/.agents" "$home/.claude"
-    run link desktop,work
+    run link macos,work
     assert_success
     run readlink "$home/.claude/skills"
     assert_output "$checkout/skills"
 }
 
 @test "a missing checkout is left alone" {
-    run env HOME="$home" SDLC_CHECKOUT="$BATS_TEST_TMPDIR/missing" MISE_ENV=identity \
+    run env HOME="$home" SDLC_CHECKOUT="$BATS_TEST_TMPDIR/missing" MISE_ENV=personal \
         sh "$dotfiles_root/scripts/link-sdlc-skills.sh"
     assert_success
     assert_output --partial "is missing"

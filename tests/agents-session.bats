@@ -7,8 +7,8 @@ assert_log() { run grep -qF -- "$1" "$LOG"; assert_success; }
 refute_log() { run grep -qF -- "$1" "$LOG"; assert_failure; }
 
 setup() {
-    launcher=$dotfiles_root/home/.local/bin/agents-session
-    worker=$dotfiles_root/home/.local/bin/agents-worker
+    launcher=$dotfiles_root/common/.local/bin/agents-session
+    worker=$dotfiles_root/common/.local/bin/agents-worker
     fake=$BATS_TEST_TMPDIR/bin
     mkdir -p "$fake"
     export LOG=$BATS_TEST_TMPDIR/log

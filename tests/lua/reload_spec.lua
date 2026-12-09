@@ -1,6 +1,6 @@
 -- The reload sentinel: one file per session, consumed only when every session
 -- this process runs is idle. Pure Lua, so it runs outside maki.
-package.path = (os.getenv("DOTFILES_ROOT") or ".") .. "/home/.config/maki/lua/?.lua;" .. package.path
+package.path = (os.getenv("DOTFILES_ROOT") or ".") .. "/common/.config/maki/lua/?.lua;" .. package.path
 local reload = require("reload")
 
 local passed, failed = 0, 0

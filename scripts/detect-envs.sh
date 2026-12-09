@@ -1,6 +1,7 @@
 #!/bin/sh
 # Print this machine's mise environment set: macOS is the work laptop, Linux
-# with a graphical session or Flatpak is a desktop, other Linux is a server.
+# with a graphical session or Flatpak is the personal laptop, other Linux is
+# the personal server.
 # DOTFILES_ENVS overrides the inference. --save records the set in
 # miserc.local.toml instead, which mise reads before any config so shells and
 # shims, which never see -E, load the same mise.<env>.toml files, and the
@@ -28,7 +29,7 @@ case ${1-} in
 esac
 
 # Each environment with a directory of its own in the checkout is a dotfile group
-# of the same name; home is every machine's.
+# of the same name; common is every machine's.
 # The inference needs neither, so a bare run works without a HOME.
 locate() {
     case $0 in */*) here=${0%/*} ;; *) here=. ;; esac
@@ -37,14 +38,33 @@ locate() {
     groups_file=$config/config.local.toml
 }
 
-# groups_for <comma-separated envs>: the groups, comma-separated.
-groups_for() {
-    out=home
+# known_envs <comma-separated envs>: fail on a name that is neither a group nor a
+# mise.<env>.toml, such as one saved before the rename to common, personal,
+# linux and macos; its machine would otherwise deploy only the common group.
+known_envs() {
     old_ifs=$IFS
     IFS=,
     # Intentional splitting: the set is a comma-separated list.
     for env in $1; do
-        [ -n "$env" ] && [ "$env" != home ] && [ -d "$root/$env" ] && out=$out,$env
+        [ -z "$env" ] || [ -d "$root/$env" ] || [ -f "$root/global/mise.$env.toml" ] \
+            || [ -f "$root/mise.$env.toml" ] || {
+            IFS=$old_ifs
+            printf 'detect-envs: unknown environment %s (renamed: home to common, identity to personal, desktop to linux, the Mac desktop to macos); delete %s and run sh %s --save\n' \
+                "$env" "$config/miserc.local.toml" "$root/scripts/detect-envs.sh" >&2
+            return 1
+        }
+    done
+    IFS=$old_ifs
+}
+
+# groups_for <comma-separated envs>: the groups, comma-separated.
+groups_for() {
+    out=common
+    old_ifs=$IFS
+    IFS=,
+    # Intentional splitting: the set is a comma-separated list.
+    for env in $1; do
+        [ -n "$env" ] && [ "$env" != common ] && [ -d "$root/$env" ] && out=$out,$env
     done
     IFS=$old_ifs
     printf '%s\n' "$out"
@@ -72,6 +92,7 @@ current_groups() {
 
 if [ -n "$checking" ]; then
     locate
+    known_envs "$check" || exit 1
     want=$(groups_for "$check")
     have=$(current_groups)
     [ -n "$have" ] && [ "$(as_set "$have")" = "$(as_set "$want")" ] && exit 0
@@ -100,13 +121,13 @@ if [ -n "${DOTFILES_ENVS-}" ]; then
 else
     case $(uname -s) in
         Darwin)
-            envs='desktop,work'
+            envs='macos,work'
             ;;
         Linux)
             if graphical; then
-                envs='desktop,identity'
+                envs='linux,personal'
             else
-                envs='identity'
+                envs='personal'
             fi
             ;;
         *)
@@ -151,6 +172,8 @@ if [ -f "$file" ]; then
         exit 1
     fi
 fi
+
+known_envs "${saved:-$envs}" || exit 1
 
 mkdir -p "$config" || exit 1
 tmp=

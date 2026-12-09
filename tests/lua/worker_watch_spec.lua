@@ -1,6 +1,6 @@
 -- The worker watch is pure: records join panes by pane id, a status transition
 -- decides the notification, and the next state is what a reload reads back.
-package.path = (os.getenv("DOTFILES_ROOT") or ".") .. "/home/.config/maki/lua/?.lua;"
+package.path = (os.getenv("DOTFILES_ROOT") or ".") .. "/common/.config/maki/lua/?.lua;"
     .. package.path
 local watch = require("worker_watch")
 

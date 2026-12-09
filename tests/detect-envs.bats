@@ -42,34 +42,34 @@ save_envs() {
         "$sh_bin" "$dotfiles_root/scripts/detect-envs.sh" --save
 }
 
-@test "a headless image defaulting to graphical.target is identity" {
+@test "a headless image defaulting to graphical.target is personal only" {
     run infer Linux
     assert_success
-    assert_output identity
+    assert_output personal
 }
 
 @test "a display manager marks a Linux desktop" {
     run infer Linux '' FAKE_DM=1
     assert_success
-    assert_output desktop,identity
+    assert_output linux,personal
 }
 
 @test "a display marks a Linux desktop" {
     run infer Linux '' DISPLAY=:0
     assert_success
-    assert_output desktop,identity
+    assert_output linux,personal
 }
 
-@test "macOS is the work laptop" {
+@test "macOS is the work laptop with the macos desktop" {
     run infer Darwin
     assert_success
-    assert_output desktop,work
+    assert_output macos,work
 }
 
 @test "DOTFILES_ENVS overrides the inference" {
-    run infer Linux desktop,work
+    run infer Linux macos,work
     assert_success
-    assert_output desktop,work
+    assert_output macos,work
 }
 
 @test "an unsupported system fails" {
@@ -82,7 +82,7 @@ save_envs() {
     chmod +x "$bin/flatpak"
     run infer Linux
     assert_success
-    assert_output desktop,identity
+    assert_output linux,personal
 }
 
 # 3 is the contract the bootstrap hook reads: it wrote now, so the run that
@@ -94,28 +94,28 @@ save_envs() {
     assert_equal "$status" 3
     assert_output ''
     run cat "$home/.config/mise/miserc.local.toml"
-    assert_output 'env = ["desktop", "identity"]'
+    assert_output 'env = ["linux", "personal"]'
 }
 
 @test "--save honors DOTFILES_ENVS" {
     local home=$BATS_TEST_TMPDIR/save-home
     mkdir -p "$home"
-    run save_envs "$home" Linux desktop,work
+    run save_envs "$home" Linux macos,work
     assert_equal "$status" 3
     run cat "$home/.config/mise/miserc.local.toml"
-    assert_output 'env = ["desktop", "work"]'
+    assert_output 'env = ["macos", "work"]'
 }
 
 @test "--save leaves a machine that already has a selection alone" {
     local home=$BATS_TEST_TMPDIR/save-home
     mkdir -p "$home/.config/mise"
-    printf 'env = ["desktop", "work"]\n' >"$home/.config/mise/miserc.local.toml"
-    printf '[bootstrap]\ndotfile_groups = ["home", "desktop", "work"]\n\n[vars]\nrepos_root = "/srv/git"\n' >"$home/.config/mise/config.local.toml"
+    printf 'env = ["macos", "work"]\n' >"$home/.config/mise/miserc.local.toml"
+    printf '[bootstrap]\ndotfile_groups = ["common", "macos", "work"]\n\n[vars]\nrepos_root = "/srv/git"\n' >"$home/.config/mise/config.local.toml"
     run save_envs "$home" Linux '' FAKE_DM=1
     assert_success
     assert_output ''
     run cat "$home/.config/mise/miserc.local.toml"
-    assert_output 'env = ["desktop", "work"]'
+    assert_output 'env = ["macos", "work"]'
 }
 
 # A top-level key is valid wherever it sits, and mise keeps the rest of the file.
@@ -126,7 +126,7 @@ save_envs() {
     run save_envs "$home" Linux '' FAKE_DM=1
     assert_equal "$status" 3
     run head -n 1 "$home/.config/mise/miserc.local.toml"
-    assert_output 'env = ["desktop", "identity"]'
+    assert_output 'env = ["linux", "personal"]'
     run grep -qx 'foo = 1' "$home/.config/mise/miserc.local.toml"
     assert_success
 }
@@ -137,7 +137,7 @@ save_envs() {
     run save_envs "$home" Linux '' MISE_CONFIG_DIR="$config" FAKE_DM=1
     assert_equal "$status" 3
     run cat "$config/miserc.local.toml"
-    assert_output 'env = ["desktop", "identity"]'
+    assert_output 'env = ["linux", "personal"]'
 }
 
 # A top-level `env` key and an `[env]` table cannot coexist (TOML duplicate key),
@@ -157,49 +157,49 @@ FOO = "1"'
 
 # The group list is what makes a machine deploy only its own trees: with none
 # selected, mise applies every declared group.
-@test "--save selects the home group and the group of each environment" {
+@test "--save selects the common group and the group of each environment" {
     local home=$BATS_TEST_TMPDIR/save-home
     mkdir -p "$home"
     run save_envs "$home" Linux '' FAKE_DM=1
     assert_equal "$status" 3
     run cat "$home/.config/mise/config.local.toml"
     assert_output '[bootstrap]
-dotfile_groups = ["home", "desktop", "identity"]'
+dotfile_groups = ["common", "linux", "personal"]'
 }
 
 @test "--save leaves out an environment that has no group" {
     local home=$BATS_TEST_TMPDIR/save-home
     mkdir -p "$home"
-    run save_envs "$home" Linux desktop,build,work
+    run save_envs "$home" Linux linux,build,work
     assert_equal "$status" 3
     run cat "$home/.config/mise/config.local.toml"
     assert_output '[bootstrap]
-dotfile_groups = ["home", "desktop", "work"]'
+dotfile_groups = ["common", "linux", "work"]'
 }
 
 @test "--save keeps the other keys of config.local.toml and replaces a stale list" {
     local home=$BATS_TEST_TMPDIR/save-home
     mkdir -p "$home/.config/mise"
-    printf '[settings]\nfoo = 1\n\n[bootstrap]\ndotfile_groups = ["home", "work"]\nother = 2\n' \
+    printf '[settings]\nfoo = 1\n\n[bootstrap]\ndotfile_groups = ["common", "work"]\nother = 2\n' \
         >"$home/.config/mise/config.local.toml"
-    run save_envs "$home" Linux identity
+    run save_envs "$home" Linux personal
     assert_equal "$status" 3
     run cat "$home/.config/mise/config.local.toml"
     assert_output '[settings]
 foo = 1
 
 [bootstrap]
-dotfile_groups = ["home", "identity"]
+dotfile_groups = ["common", "personal"]
 other = 2'
 }
 
 @test "--save is idempotent once both files match" {
     local home=$BATS_TEST_TMPDIR/save-home
     mkdir -p "$home"
-    run save_envs "$home" Linux identity
+    run save_envs "$home" Linux personal
     assert_equal "$status" 3
     cp "$home/.config/mise/config.local.toml" "$BATS_TEST_TMPDIR/first"
-    run save_envs "$home" Linux identity
+    run save_envs "$home" Linux personal
     assert_success
     run cmp "$home/.config/mise/config.local.toml" "$BATS_TEST_TMPDIR/first"
     assert_success
@@ -210,12 +210,12 @@ other = 2'
 @test "--save writes the group list for a machine that already has a selection" {
     local home=$BATS_TEST_TMPDIR/save-home
     mkdir -p "$home/.config/mise"
-    printf 'env = ["desktop", "work"]\n' >"$home/.config/mise/miserc.local.toml"
+    printf 'env = ["macos", "work"]\n' >"$home/.config/mise/miserc.local.toml"
     run save_envs "$home" Linux '' FAKE_DM=1
     assert_equal "$status" 3
     run cat "$home/.config/mise/config.local.toml"
     assert_output '[bootstrap]
-dotfile_groups = ["home", "desktop", "work"]'
+dotfile_groups = ["common", "macos", "work"]'
 }
 
 # check_groups <home> <envs>: what the pre-dotfiles hook runs, fail-closed.
@@ -228,23 +228,23 @@ check_groups() {
 @test "--check passes when the list matches the environments" {
     local home=$BATS_TEST_TMPDIR/save-home
     mkdir -p "$home/.config/mise"
-    printf '[bootstrap]\ndotfile_groups = ["home", "desktop", "identity"]\n' >"$home/.config/mise/config.local.toml"
-    run check_groups "$home" desktop,identity
+    printf '[bootstrap]\ndotfile_groups = ["common", "linux", "personal"]\n' >"$home/.config/mise/config.local.toml"
+    run check_groups "$home" linux,personal
     assert_success
 }
 
 @test "--check ignores the order of the environments and the saved list" {
     local home=$BATS_TEST_TMPDIR/save-home
     mkdir -p "$home/.config/mise"
-    printf '[bootstrap]\ndotfile_groups = ["home", "desktop", "identity"]\n' >"$home/.config/mise/config.local.toml"
-    run check_groups "$home" identity,desktop
+    printf '[bootstrap]\ndotfile_groups = ["common", "linux", "personal"]\n' >"$home/.config/mise/config.local.toml"
+    run check_groups "$home" personal,linux
     assert_success
 }
 
 @test "--check fails when no list was saved" {
     local home=$BATS_TEST_TMPDIR/save-home
     mkdir -p "$home/.config/mise"
-    run check_groups "$home" desktop,identity
+    run check_groups "$home" linux,personal
     assert_failure
     assert_output --partial 'no dotfile_groups'
     assert_output --partial 'detect-envs.sh --save'
@@ -254,11 +254,11 @@ check_groups() {
 @test "--check fails when the list is stale" {
     local home=$BATS_TEST_TMPDIR/save-home
     mkdir -p "$home/.config/mise"
-    printf '[bootstrap]\ndotfile_groups = ["home", "identity"]\n' >"$home/.config/mise/config.local.toml"
-    run check_groups "$home" desktop,identity
+    printf '[bootstrap]\ndotfile_groups = ["common", "personal"]\n' >"$home/.config/mise/config.local.toml"
+    run check_groups "$home" linux,personal
     assert_failure
-    assert_output --partial 'selects [home, identity]'
-    assert_output --partial 'need [home, desktop, identity]'
+    assert_output --partial 'selects [common, personal]'
+    assert_output --partial 'need [common, linux, personal]'
 }
 
 # A machine with no environments still deploys the groups every machine has, and
@@ -268,7 +268,41 @@ check_groups() {
     mkdir -p "$home/.config/mise"
     run check_groups "$home" ''
     assert_failure
-    printf '[bootstrap]\ndotfile_groups = ["home"]\n' >"$home/.config/mise/config.local.toml"
+    printf '[bootstrap]\ndotfile_groups = ["common"]\n' >"$home/.config/mise/config.local.toml"
     run check_groups "$home" ''
     assert_success
+}
+
+# smortress and the laptop saved their sets before home, identity and desktop
+# became common, personal and linux; a stale name must stop the apply rather
+# than leave a selection that deploys only the shared group.
+@test "--check names a stale environment and how to re-save" {
+    local home=$BATS_TEST_TMPDIR/check-home
+    mkdir -p "$home/.config/mise"
+    printf '[bootstrap]\ndotfile_groups = ["home", "desktop", "identity"]\n' >"$home/.config/mise/config.local.toml"
+    run check_groups "$home" desktop,identity
+    assert_failure
+    assert_output --partial 'unknown environment desktop'
+    assert_output --partial 'miserc.local.toml'
+}
+
+@test "--save refuses a saved selection that names a stale environment" {
+    local home=$BATS_TEST_TMPDIR/save-home
+    mkdir -p "$home/.config/mise"
+    printf 'env = ["identity"]\n' >"$home/.config/mise/miserc.local.toml"
+    run save_envs "$home" Linux ''
+    assert_failure
+    assert_output --partial 'unknown environment identity'
+    run test -e "$home/.config/mise/config.local.toml"
+    assert_failure
+}
+
+@test "--save refuses an unknown environment in DOTFILES_ENVS" {
+    local home=$BATS_TEST_TMPDIR/save-home
+    mkdir -p "$home"
+    run save_envs "$home" Linux desktop,personal
+    assert_failure
+    assert_output --partial 'unknown environment desktop'
+    run test -e "$home/.config/mise/miserc.local.toml"
+    assert_failure
 }

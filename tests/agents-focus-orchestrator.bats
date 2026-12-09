@@ -4,7 +4,7 @@
 # it. A second run in the settled state only reads.
 load helpers
 
-helper=$dotfiles_root/home/.local/bin/agents-focus-orchestrator
+helper=$dotfiles_root/common/.local/bin/agents-focus-orchestrator
 
 # fake_rpc: a stand-in for agents-zellij-rpc that keeps the tab and pane tables
 # in $FAKE_STATE, applies the small subset of zellij semantics the helper

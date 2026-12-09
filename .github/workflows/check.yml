@@ -71,7 +71,7 @@ jobs:
           ln -s "$PWD/global" "$HOME/.config/mise"
       - name: Install the locked global tools
         env:
-          MISE_ENV: desktop
+          MISE_ENV: linux
           MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
           MISE_DISABLE_TOOLS: ${{ matrix.disable_tools }}
         run: mise install --locked
@@ -93,7 +93,7 @@ jobs:
             -v "$(command -v mise):/usr/local/bin/mise:ro" \
             -w /src fedora:43 \
             sh -euxc 'dnf install -y git >/dev/null
-                      sh tests/apply-lane.sh desktop,identity /usr/local/bin/mise'
+                      sh tests/apply-lane.sh linux,personal /usr/local/bin/mise'
 
   # The scheduled run is the one nobody is subscribed to: a green push is a
   # check on a pull request, a red night is silence. This job turns the verdict

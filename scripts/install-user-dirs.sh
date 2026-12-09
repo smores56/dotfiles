@@ -24,7 +24,7 @@ set -eu
 
 root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd -P)
 confdir=${XDG_CONFIG_HOME:-$HOME/.config}
-src=$root/home/.config
+src=$root/common/.config
 
 srv=${USER_DIRS_SRV:-/srv}
 os=${USER_DIRS_OS:-$(uname -s)}

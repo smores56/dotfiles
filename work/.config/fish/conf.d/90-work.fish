@@ -20,7 +20,7 @@ test -d ~/.nvm; and set -gx NVM_DIR ~/.nvm
 status is-interactive; or return
 
 abbr -a a claude agents
-# r jumps to a work checkout; the personal picker lives in identity/.
+# r jumps to a work checkout; the personal picker lives in personal/.
 abbr -a r 'for d in ~/Blitzy/*/; printf "%s\n" (path basename $d); end | fzf | read -l f; and cd ~/Blitzy/$f'
 
 # blitzy-dev ships its helpers (set-dev, rdb_dev, ddb, ...) as zsh functions

@@ -8,30 +8,30 @@ all	tests/tags.sh tests/tags.tsv tests/tags.bats tests/helpers.bash tests/*-lib.
 none	*.md .github/* .gitignore
 # Helix's markdown save path: the formatter and the rumdl diagnostics share the
 # user config, so either file changing needs the behavior suite.
-markdown	home/.config/helix/languages.toml home/.config/rumdl/rumdl.toml
+markdown	common/.config/helix/languages.toml common/.config/rumdl/rumdl.toml
 # Static-only config and build paths: no suite owns them, so the always-run
 # statics are their whole guard. Each explicit `none` row keeps an edit on the
 # static floor; tags.bats holds this list to its declared allowlist.
-# home/.config/git/config: git config, checked by the statics
-none	home/.config/git/config
-# home/.config/git/ignore: git ignore rules, checked by the statics
-none	home/.config/git/ignore
-# home/.config/git/template/hooks/post-checkout: template hook, checked by the statics
-none	home/.config/git/template/hooks/post-checkout
-# home/.config/helix/config.toml: helix config, parsed by syntax.bats
-none	home/.config/helix/config.toml
-# home/.config/lazygit/config.yml: lazygit config, checked by the statics
-none	home/.config/lazygit/config.yml
-# home/.config/maki/permissions.toml: maki permissions, parsed by syntax.bats
-none	home/.config/maki/permissions.toml
-# home/.config/maki/plugin.toml: maki plugins, parsed by syntax.bats
-none	home/.config/maki/plugin.toml
-# home/.config/user-dirs.conf: user dirs update toggle, read by the suite below
-none	home/.config/user-dirs.conf
-# home/.config/user-dirs.dirs: the dir list install-user-dirs.sh creates
-none	home/.config/user-dirs.dirs
-# home/.config/yazi/yazi.toml: yazi config, parsed by syntax.bats
-none	home/.config/yazi/yazi.toml
+# common/.config/git/config: git config, checked by the statics
+none	common/.config/git/config
+# common/.config/git/ignore: git ignore rules, checked by the statics
+none	common/.config/git/ignore
+# common/.config/git/template/hooks/post-checkout: template hook, checked by the statics
+none	common/.config/git/template/hooks/post-checkout
+# common/.config/helix/config.toml: helix config, parsed by syntax.bats
+none	common/.config/helix/config.toml
+# common/.config/lazygit/config.yml: lazygit config, checked by the statics
+none	common/.config/lazygit/config.yml
+# common/.config/maki/permissions.toml: maki permissions, parsed by syntax.bats
+none	common/.config/maki/permissions.toml
+# common/.config/maki/plugin.toml: maki plugins, parsed by syntax.bats
+none	common/.config/maki/plugin.toml
+# common/.config/user-dirs.conf: user dirs update toggle, read by the suite below
+none	common/.config/user-dirs.conf
+# common/.config/user-dirs.dirs: the dir list install-user-dirs.sh creates
+none	common/.config/user-dirs.dirs
+# common/.config/yazi/yazi.toml: yazi config, parsed by syntax.bats
+none	common/.config/yazi/yazi.toml
 # scripts/build-cbonsai.sh: build script, syntax-checked by the statics
 none	scripts/build-cbonsai.sh
 # scripts/build-yubikey-touch-detector.sh: build script, syntax-checked by the statics
@@ -43,55 +43,55 @@ none	scripts/yubikey-touch-detector-nogpg.patch
 hook-env	tests/hook-env-lib.bash
 check-gate	scripts/check-gate.sh mise.toml tests/check-gate.bats
 tags	tests/tags.bats
-prune-dotfile-state	scripts/prune-dotfile-state.sh home/.config/gh/*
+prune-dotfile-state	scripts/prune-dotfile-state.sh common/.config/gh/*
 detect-envs	scripts/detect-envs.sh
 install-maki	scripts/install-maki.sh
 install-user-dirs	scripts/install-user-dirs.sh
-sops-policy	scripts/sops-policy.py home/.config/sops/sops.yaml
-sops-age-key-contract	identity/.local/bin/sops-age-key home/.config/sops/* secrets/dotfiles.json
-sops-age-key	identity/.local/bin/sops-age-key home/.config/sops/*
-fish	home/.zshenv home/.config/shell/* home/.config/fish/* work/.config/shell/* work/.config/fish/*
-zellij-tab	home/.local/bin/zellij-tab-name
+sops-policy	scripts/sops-policy.py common/.config/sops/sops.yaml
+sops-age-key-contract	personal/.local/bin/sops-age-key common/.config/sops/* secrets/dotfiles.json
+sops-age-key	personal/.local/bin/sops-age-key common/.config/sops/*
+fish	common/.zshenv common/.config/shell/* common/.config/fish/* work/.config/shell/* work/.config/fish/*
+zellij-tab	common/.local/bin/zellij-tab-name
 add-sudo-credential	scripts/add-sudo-credential.sh
 check-sudo-pins	scripts/check-sudo-pins.sh
 check-yubikey-interfaces	scripts/check-yubikey-interfaces.sh
 bootstrap-script	scripts/bootstrap.sh
 decrypt-secrets	scripts/decrypt-secrets.sh
-matcha-pass	desktop/.local/bin/matcha-pass desktop/.config/matcha/* tests/matcha-pass.bats
-zellij-remote	identity/.local/bin/zellij-remote
-opencode-remote	identity/.local/bin/opencode identity/.local/bin/opencode-local
-zellij-terminal	home/.local/bin/zellij-terminal desktop/.local/share/applications/dev.zellij.Zellij.desktop.tera tests/zellij-terminal.bats
-wallpapers	desktop/.local/bin/wallpapers tests/wallpapers.bats
-desktop-theme	desktop/.config/gtk-4.0/* desktop/.config/gtk-3.0/* desktop/.config/kdeglobals* desktop/.config/thunderbird/* desktop/.config/glance/* desktop/.config/containers/systemd/* desktop/.local/share/color-schemes/* desktop/.local/share/kio/servicemenus/* scripts/install-desktop-theme.sh
-sdlc	home/.local/bin/sdlc
+matcha-pass	linux/.local/bin/matcha-pass linux/.config/matcha/* tests/matcha-pass.bats
+zellij-remote	personal/.local/bin/zellij-remote
+opencode-remote	personal/.local/bin/opencode personal/.local/bin/opencode-local
+zellij-terminal	common/.local/bin/zellij-terminal linux/.local/share/applications/dev.zellij.Zellij.desktop.tera tests/zellij-terminal.bats
+wallpapers	linux/.local/bin/wallpapers tests/wallpapers.bats
+desktop-theme	linux/.config/gtk-4.0/* linux/.config/gtk-3.0/* linux/.config/kdeglobals* linux/.config/thunderbird/* linux/.config/glance/* linux/.config/containers/systemd/* linux/.local/share/color-schemes/* linux/.local/share/kio/servicemenus/* scripts/install-desktop-theme.sh
+sdlc	common/.local/bin/sdlc
 link-sdlc-skills	scripts/link-sdlc-skills.sh tests/link-sdlc-skills.bats
-bootstrap-task	mise.toml mise.lock mise.*.toml mise.*.lock global/* desktop/* identity/* work/* scripts/bootstrap-task.sh scripts/install-*.sh home/.local/bin/* home/.config/systemd/user/* home/Library/LaunchAgents/*
-agents-mcp	home/.local/bin/agents-mcp desktop/.config/systemd/user/agents-mcp.service tests/agents-mcp/* tests/agents-mcp/fake_zellij/* tests/agents-mcp.bats
-agents-zellij-rpc	home/.local/bin/agents-zellij-rpc home/.local/bin/agents_docs.py tests/agents-zellij-rpc.bats tests/agents-zellij-rpc/* tests/agents-mcp/fake_zellij/*
-agents-env	home/.local/bin/agents_zellij.py home/.local/bin/agents-mcp home/.local/bin/agents-collect home/.local/bin/agents-session home/.local/bin/agents-tab home/.local/bin/agents-run home/.local/bin/agents-dispatch tests/agents-env.bats
-agents-lookups	home/.local/bin/agents_zellij.py home/.local/bin/agents-mcp home/.local/bin/agents-collect home/.local/bin/agents-session home/.local/bin/agents-tab home/.local/bin/agents-run home/.local/bin/agents-dispatch tests/agents-lookups.bats
-install-claude-mcp	scripts/install-claude-mcp.sh tests/install-claude-mcp.bats home/.local/bin/agents-mcp
-maki-orchestrator	home/.config/maki/lua/orchestrator.lua home/.config/maki/init.lua tests/lua/orchestrator_spec.lua tests/lua/identity_spec.lua tests/maki-orchestrator.bats
-maki-worker-watch	home/.config/maki/lua/worker_watch.lua home/.config/maki/init.lua tests/lua/worker_watch_spec.lua tests/maki-worker-watch.bats
-maki-reload	home/.config/maki/lua/reload.lua home/.config/maki/init.lua tests/lua/reload_spec.lua tests/maki-reload.bats
-agents-reload	home/.local/bin/agents-reload tests/agents-reload.bats
-agents-status	home/.local/bin/agents-status home/.local/bin/agents_zellij.py tests/agents-status.bats
-maki-session-title	home/.config/maki/lua/session_title.lua home/.config/maki/init.lua tests/lua/session_title_spec.lua tests/maki-session-title.bats
-maki-housekeeping	home/.config/maki/lua/housekeeping.lua home/.config/maki/init.lua tests/lua/housekeeping_spec.lua tests/maki-housekeeping.bats
-maki-factory	home/.config/maki/lua/factory.lua home/.config/maki/init.lua tests/lua/factory_spec.lua tests/maki-factory.bats
-maki-goal	home/.config/maki/lua/goal.lua home/.config/maki/init.lua tests/lua/goal_spec.lua tests/maki-goal.bats
-agents-runtime	home/.local/bin/agents-orchestrator home/.local/bin/agents-tab home/.local/bin/agents-session home/.local/bin/agents-mcp scripts/install-claude-mcp.sh desktop/.config/systemd/user/agents-mcp.service desktop/.config/umbriel/config.toml.tera work/.config/aerospace/aerospace.toml.tera scripts/bootstrap-task.sh tests/agents-runtime.bats home/.config/maki/lua/* home/.config/maki/init.lua identity/.config/maki/lua/* work/.config/maki/lua/*
-agents-focus-orchestrator	home/.local/bin/agents-focus-orchestrator tests/agents-focus-orchestrator.bats
-agents-run	home/.local/bin/agents-run tests/agents-run.bats
-agents-dispatch	home/.local/bin/agents-dispatch tests/agents-dispatch.bats
-agents-inbox	home/.config/maki/lua/inbox.lua home/.config/maki/init.lua home/.local/bin/agents-worker tests/lua/inbox_spec.lua tests/lua/init_send_message_spec.lua tests/agents-inbox.bats
-agents-presence	home/.config/maki/lua/presence.lua home/.config/maki/init.lua tests/lua/presence_spec.lua tests/agents-presence.bats
-maki-sessions	home/.config/maki/lua/sessions.lua home/.config/maki/init.lua tests/lua/sessions_spec.lua tests/maki-sessions.bats
-agents-session	home/.local/bin/agents-session home/.local/bin/agents-worker tests/agents-session.bats
-zellij-inbox	home/.local/bin/zellij-inbox tests/zellij-inbox.bats
-agents-collect	home/.local/bin/agents-collect desktop/.config/systemd/user/agents-collect.service scripts/bootstrap-task.sh tests/agents-collect.bats
-maki-agents-tools	home/.config/maki/lua/agents_tools.lua home/.config/maki/init.lua tests/lua/agents_tools_spec.lua tests/lua/fixtures/agents_read_tools.lua tests/maki-agents-tools.bats tests/agents-mcp/read_tools_fixture.py
-maki-tinyfish	home/.config/maki/lua/tinyfish.lua home/.config/maki/init.lua tests/lua/tinyfish_spec.lua tests/maki-tinyfish.bats
-zellij-default-cwd	home/.config/zellij/* tests/zellij-default-cwd.bats
-aerospace-layout	work/.local/bin/aerospace-layout tests/aerospace-layout.bats
-screenshot	work/.local/bin/screenshot tests/screenshot.bats
+bootstrap-task	mise.toml mise.lock mise.*.toml mise.*.lock global/* linux/* macos/* personal/* work/* scripts/bootstrap-task.sh scripts/install-*.sh common/.local/bin/* common/.config/systemd/user/* common/Library/LaunchAgents/*
+agents-mcp	common/.local/bin/agents-mcp linux/.config/systemd/user/agents-mcp.service tests/agents-mcp/* tests/agents-mcp/fake_zellij/* tests/agents-mcp.bats
+agents-zellij-rpc	common/.local/bin/agents-zellij-rpc common/.local/bin/agents_docs.py tests/agents-zellij-rpc.bats tests/agents-zellij-rpc/* tests/agents-mcp/fake_zellij/*
+agents-env	common/.local/bin/agents_zellij.py common/.local/bin/agents-mcp common/.local/bin/agents-collect common/.local/bin/agents-session common/.local/bin/agents-tab common/.local/bin/agents-run common/.local/bin/agents-dispatch tests/agents-env.bats
+agents-lookups	common/.local/bin/agents_zellij.py common/.local/bin/agents-mcp common/.local/bin/agents-collect common/.local/bin/agents-session common/.local/bin/agents-tab common/.local/bin/agents-run common/.local/bin/agents-dispatch tests/agents-lookups.bats
+install-claude-mcp	scripts/install-claude-mcp.sh tests/install-claude-mcp.bats common/.local/bin/agents-mcp
+maki-orchestrator	common/.config/maki/lua/orchestrator.lua common/.config/maki/init.lua tests/lua/orchestrator_spec.lua tests/lua/identity_spec.lua tests/maki-orchestrator.bats
+maki-worker-watch	common/.config/maki/lua/worker_watch.lua common/.config/maki/init.lua tests/lua/worker_watch_spec.lua tests/maki-worker-watch.bats
+maki-reload	common/.config/maki/lua/reload.lua common/.config/maki/init.lua tests/lua/reload_spec.lua tests/maki-reload.bats
+agents-reload	common/.local/bin/agents-reload tests/agents-reload.bats
+agents-status	common/.local/bin/agents-status common/.local/bin/agents_zellij.py tests/agents-status.bats
+maki-session-title	common/.config/maki/lua/session_title.lua common/.config/maki/init.lua tests/lua/session_title_spec.lua tests/maki-session-title.bats
+maki-housekeeping	common/.config/maki/lua/housekeeping.lua common/.config/maki/init.lua tests/lua/housekeeping_spec.lua tests/maki-housekeeping.bats
+maki-factory	common/.config/maki/lua/factory.lua common/.config/maki/init.lua tests/lua/factory_spec.lua tests/maki-factory.bats
+maki-goal	common/.config/maki/lua/goal.lua common/.config/maki/init.lua tests/lua/goal_spec.lua tests/maki-goal.bats
+agents-runtime	common/.local/bin/agents-orchestrator common/.local/bin/agents-tab common/.local/bin/agents-session common/.local/bin/agents-mcp scripts/install-claude-mcp.sh linux/.config/systemd/user/agents-mcp.service linux/.config/umbriel/config.toml.tera macos/.config/aerospace/aerospace.toml.tera scripts/bootstrap-task.sh tests/agents-runtime.bats common/.config/maki/lua/* common/.config/maki/init.lua personal/.config/maki/lua/* work/.config/maki/lua/*
+agents-focus-orchestrator	common/.local/bin/agents-focus-orchestrator tests/agents-focus-orchestrator.bats
+agents-run	common/.local/bin/agents-run tests/agents-run.bats
+agents-dispatch	common/.local/bin/agents-dispatch tests/agents-dispatch.bats
+agents-inbox	common/.config/maki/lua/inbox.lua common/.config/maki/init.lua common/.local/bin/agents-worker tests/lua/inbox_spec.lua tests/lua/init_send_message_spec.lua tests/agents-inbox.bats
+agents-presence	common/.config/maki/lua/presence.lua common/.config/maki/init.lua tests/lua/presence_spec.lua tests/agents-presence.bats
+maki-sessions	common/.config/maki/lua/sessions.lua common/.config/maki/init.lua tests/lua/sessions_spec.lua tests/maki-sessions.bats
+agents-session	common/.local/bin/agents-session common/.local/bin/agents-worker tests/agents-session.bats
+zellij-inbox	common/.local/bin/zellij-inbox tests/zellij-inbox.bats
+agents-collect	common/.local/bin/agents-collect linux/.config/systemd/user/agents-collect.service scripts/bootstrap-task.sh tests/agents-collect.bats
+maki-agents-tools	common/.config/maki/lua/agents_tools.lua common/.config/maki/init.lua tests/lua/agents_tools_spec.lua tests/lua/fixtures/agents_read_tools.lua tests/maki-agents-tools.bats tests/agents-mcp/read_tools_fixture.py
+maki-tinyfish	common/.config/maki/lua/tinyfish.lua common/.config/maki/init.lua tests/lua/tinyfish_spec.lua tests/maki-tinyfish.bats
+zellij-default-cwd	common/.config/zellij/* tests/zellij-default-cwd.bats
+aerospace-layout	macos/.local/bin/aerospace-layout tests/aerospace-layout.bats
+screenshot	macos/.local/bin/screenshot tests/screenshot.bats

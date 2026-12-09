@@ -4,7 +4,7 @@
 load ../helpers
 
 @test "every Helix language server is defined and pinned in global/config.toml" {
-    helix_languages=$dotfiles_root/home/.config/helix/languages.toml
+    helix_languages=$dotfiles_root/common/.config/helix/languages.toml
     helix_servers=$(grep -oE '^\[language-server\.[a-z-]+' "$helix_languages" \
         | sed 's/.*\.//' | LC_ALL=C sort -u)
     helix_missing=""

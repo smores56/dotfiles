@@ -1,6 +1,6 @@
 # The repo's own dev tasks. Everything a machine gets, tools and dotfiles and
-# the bootstrap, lives in global/ (~/.config/mise): smortress identity,
-# smorespro desktop,identity, smoreswork desktop,work.
+# the bootstrap, lives in global/ (~/.config/mise): smortress personal,
+# smorespro linux,personal, smoreswork macos,work.
 min_version = "2026.11.9"
 
 [tools]
@@ -54,7 +54,7 @@ run = '''
 podman run --rm -e HOME=/root -e TERM=dumb \
   -v "$PWD:/src:ro" -v "$(command -v mise):/usr/local/bin/mise:ro" \
   -w /src fedora:43 sh -euxc 'dnf install -y git >/dev/null
-                              sh tests/apply-lane.sh desktop,identity /usr/local/bin/mise'
+                              sh tests/apply-lane.sh linux,personal /usr/local/bin/mise'
 '''
 
 [tasks.hooks]

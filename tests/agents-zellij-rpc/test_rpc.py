@@ -25,7 +25,7 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
-BIN = os.path.join(ROOT, "home", ".local", "bin")
+BIN = os.path.join(ROOT, "common", ".local", "bin")
 RPC = os.environ.get("AGENTS_ZELLIJ_RPC") or os.path.join(BIN, "agents-zellij-rpc")
 FAKE = os.path.join(ROOT, "tests", "agents-mcp", "fake_zellij")
 MAX_DOC_BYTES = 1024 * 1024

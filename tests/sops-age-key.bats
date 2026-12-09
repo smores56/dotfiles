@@ -1,9 +1,9 @@
 #!/usr/bin/env bats
-# identity/.local/bin/sops-age-key answers one sops recipient stanza with one identity.
+# personal/.local/bin/sops-age-key answers one sops recipient stanza with one identity.
 load helpers
 
 setup() {
-    script=$dotfiles_root/identity/.local/bin/sops-age-key
+    script=$dotfiles_root/personal/.local/bin/sops-age-key
     home=$BATS_TEST_TMPDIR/home
     config=$home/.config
     bin=$BATS_TEST_TMPDIR/bin

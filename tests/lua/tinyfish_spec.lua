@@ -2,7 +2,7 @@
 -- sends, the fields it keeps, and the key it must never print.
 local script = (arg and arg[0]) or ""
 local dir = script:match("^(.*)[/\\][^/\\]+$") or "."
-package.path = dir .. "/../../home/.config/maki/lua/?.lua;" .. package.path
+package.path = dir .. "/../../common/.config/maki/lua/?.lua;" .. package.path
 
 local passed, failed = 0, 0
 local function test(name, fn)

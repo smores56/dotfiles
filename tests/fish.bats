@@ -157,7 +157,7 @@ setup_file() {
     h=$BATS_FILE_TMPDIR/personal-home
     bin_farm "$h"
     stage_plugins "$h"
-    apply_home personal-home desktop,identity bootstrap --only dotfiles --yes
+    apply_home personal-home linux,personal bootstrap --only dotfiles --yes
 
     # A work machine: desktop and work, as on smoreswork. The employer's helpers
     # exist before the apply, which must leave them alone.
@@ -165,7 +165,7 @@ setup_file() {
     bin_farm "$h"
     stage_plugins "$h"
     employer_home "$h"
-    apply_home work-home desktop,work dot apply
+    apply_home work-home macos,work dot apply
 
     picker_fixtures "$(picker_root)"
 }
@@ -409,7 +409,7 @@ push_change() { # push_change <path> <content>: a new commit on the fixture's or
 }
 
 @test "the sync script is gone" {
-    run test -e "$dotfiles_root/home/.config/fish/functions/dotfiles-sync.fish"
+    run test -e "$dotfiles_root/common/.config/fish/functions/dotfiles-sync.fish"
     assert_failure
 }
 
@@ -417,7 +417,7 @@ push_change() { # push_change <path> <content>: a new commit on the fixture's or
 @test "the right prompt counts the commits the checkout is behind" {
     use_home personal-home
     dotfiles_repo
-    push_change home/.config/fish/extra.fish '# change'
+    push_change common/.config/fish/extra.fish '# change'
     git -C "$repo" fetch -q origin
     run --separate-stderr fi_ 'fish_right_prompt'
     assert_output --partial 'dotfiles ↑1'

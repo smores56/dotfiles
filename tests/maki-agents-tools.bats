@@ -18,8 +18,8 @@ load helpers
 }
 
 @test "init.lua registers the tools" {
-    run grep -q 'require, "agents_tools"' "$dotfiles_root/home/.config/maki/init.lua"
+    run grep -q 'require, "agents_tools"' "$dotfiles_root/common/.config/maki/init.lua"
     assert_success
-    run grep -q 'agents_tools.setup' "$dotfiles_root/home/.config/maki/init.lua"
+    run grep -q 'agents_tools.setup' "$dotfiles_root/common/.config/maki/init.lua"
     assert_success
 }

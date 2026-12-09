@@ -4,7 +4,7 @@
 # environment are pinned here with the Python standard library only.
 load helpers
 
-bin=$dotfiles_root/home/.local/bin
+bin=$dotfiles_root/common/.local/bin
 
 @test "agents_zellij exposes the T1 surface" {
     run env -u ZELLIJ_BIN PYTHONPATH="$bin" python3 - <<'PY'

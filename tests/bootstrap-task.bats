@@ -52,7 +52,7 @@ run_mise_unsaved() {
     link_checkout "$home" "$checkout"
     env -i HOME="$home" PATH=/usr/bin:/bin:/usr/sbin:/sbin TERM=dumb \
         SDLC_CHECKOUT="${SDLC_CHECKOUT:-}" \
-        DOTFILES_ENVS=identity MISE_YES=1 "$mise_bin" -C "$home" "$@"
+        DOTFILES_ENVS=personal MISE_YES=1 "$mise_bin" -C "$home" "$@"
 }
 
 # own_checkout [<envs>]: this test's own copy of the checkout. A saved machine set
@@ -104,7 +104,7 @@ build_fixture() {
     # whatever git and the umask left plus whatever a bootstrap touched: the
     # fixture is its own checkout, so give it the mode a machine's bootstrap
     # guarantees (scripts/bootstrap-task.sh) instead of the live tree's.
-    chmod 600 "$checkout/identity/.ssh/config" "$checkout/identity/.ssh/smortress.conf"
+    chmod 600 "$checkout/personal/.ssh/config" "$checkout/personal/.ssh/smortress.conf"
     mkdir -p "$BATS_FILE_TMPDIR/$1"
     run_mise "$BATS_FILE_TMPDIR/$1" "$2" dot apply >/dev/null || status=$?
     # The skills live with the sdlc checkout, not this tree; link them for the
@@ -146,11 +146,16 @@ setup_file() {
     build_fixture base-home ""
     checkout=$checkouts/base
 
-    h=$BATS_FILE_TMPDIR/identity-home
+    h=$BATS_FILE_TMPDIR/personal-home
     mkdir -p "$h/.ssh"
-    build_fixture identity-home identity
+    build_fixture personal-home personal
 
-    build_fixture desktop-home desktop
+    # Each OS has its own desktop profile; the checks below branch on the OS.
+    if [ "$(uname -s)" = Darwin ]; then
+        build_fixture desktop-home macos
+    else
+        build_fixture desktop-home linux
+    fi
 
     # The employer's rc file exists before the work apply, which must leave it
     # alone. The work identity applies the same environments to the same kind of
@@ -160,7 +165,7 @@ setup_file() {
     printf 'export EMPLOYER_RC_TEST=1\n' >"$h/.zshrc"
     # Claude's own settings arrive first, so the merge has something to keep.
     printf '{\n  "theme": "dark",\n  "autoMemoryEnabled": false\n}\n' >"$h/.claude/settings.json"
-    build_fixture work-home desktop,work
+    build_fixture work-home macos,work
     checkout=$checkouts/base
 }
 
@@ -217,7 +222,7 @@ setup_file() {
 }
 
 @test "Claude Code reaches only the work machine, with its rules and every skill" {
-    for home in base-home identity-home; do
+    for home in base-home personal-home; do
         use_home "$home"
         for target in .claude/CLAUDE.md .claude/work.md .claude/agents .claude/commands .claude/skills \
             .config/ccstatusline; do
@@ -378,21 +383,21 @@ setup_file() {
     assert_failure
 }
 
-# --- identity environment ----------------------------------------------------
+# --- personal environment ----------------------------------------------------
 
-@test "identity links the checkout, renders the includes, and applies without SSH keys" {
-    assert_equal "$(apply_status identity-home)" 0
-    use_home identity-home
+@test "personal links the checkout, renders the includes, and applies without SSH keys" {
+    assert_equal "$(apply_status personal-home)" 0
+    use_home personal-home
     run links_into_repo "$h/.config/git/config"
     assert_success
     run links_into_repo "$h/.ssh/config"
     assert_success
     run links_into_repo "$h/.ssh/smortress.conf"
     assert_success
-    # The terminal URL is per-environment, so identity's link has to land.
+    # The terminal URL is per-environment, so personal's link has to land.
     run links_into_repo "$h/.config/shell/env.d/20-identity.sh"
     assert_success
-    # identity is an overlay: the base links stay.
+    # personal is an overlay: the base links stay.
     run links_into_repo "$h/.config/helix/config.toml"
     assert_success
     run test -f "$h/.config/git/machine.inc"
@@ -423,14 +428,14 @@ setup_file() {
 # The route is one file under home/, included by both ssh configs: the tailnet is
 # the only route, so ssh's own transport carries it and nothing proxies.
 @test "the smortress route needs no proxy" {
-    use_home identity-home
+    use_home personal-home
     assert_equal "$(proxy_of smortress)" ""
     assert_equal "$(hostname_of smortress)" smortress
     assert_equal "$(proxy_of ssh.sammohr.dev)" ""
 }
 
 @test "the identity picks per checkout: personal local, work pr, https remotes" {
-    use_home identity-home
+    use_home personal-home
     mkrepo "$h/scratch"
     assert_equal "$(gitcfg "$h/scratch" user.name)" "Sam Mohr"
     assert_equal "$(gitcfg "$h/scratch" user.email)" sam@sammohr.dev
@@ -467,17 +472,17 @@ setup_file() {
 
 # The desktop and work applies are fixtures: applying them costs more than every
 # other environment together, so each runs once and its status is the contract.
-@test "the desktop and work applies exit 0, and desktop stays out of identity" {
+@test "the desktop and work applies exit 0, and desktop stays out of personal" {
     assert_equal "$(apply_status desktop-home)" 0
     use_home desktop-home
-    # The shared maki config comes from home; only the model policy is per-lane.
+    # The shared maki config comes from common; only the model policy is per-lane.
     run links_into_repo "$h/.config/maki/init.lua"
     assert_success
     run test -e "$h/.config/maki/lua/model_choice.lua"
     assert_failure
     run test -e "$h/.ssh/config"
     assert_failure
-    # The work identity applies the same desktop environment plus work/.
+    # The work Mac applies macos plus work/.
     assert_equal "$(apply_status work-home)" 0
 }
 
@@ -485,9 +490,9 @@ setup_file() {
 @test "desktop links what the platform uses" {
     use_home desktop-home
     if [ "$os" = Darwin ]; then
-        # AeroSpace belongs to the work profile, not the desktop one.
-        run test -e "$h/.config/aerospace/aerospace.toml"
-        assert_failure
+        # AeroSpace is the macos profile's window manager.
+        run test -f "$h/.config/aerospace/aerospace.toml"
+        assert_success
         run test -f "$h/Library/Fonts/GoogleSansCode-MONO-VF.ttf"
         assert_success
         run test -f "$h/Library/Fonts/GoogleSansCode-Italic-MONO-VF.ttf"
@@ -579,7 +584,7 @@ EOF
     chmod +x "$fake/curl"
     # The copy is the checkout install-mise runs from, so the machine set it
     # saves lands in the copy and not in this tree.
-    run env -i HOME="$h" PATH="$fake:/usr/bin:/bin" DOTFILES_ENVS=identity \
+    run env -i HOME="$h" PATH="$fake:/usr/bin:/bin" DOTFILES_ENVS=personal \
         DOTFILES_CHECKOUT="$tree" sh "$tree/scripts/install-mise.sh"
     assert_success
     run grep -qxF "PATH=$h/.local/bin:$fake:/usr/bin:/bin" "$log"
@@ -607,7 +612,7 @@ EOF
     printf '#!/bin/sh\nexit 0\n' >"$fake/curl"
     chmod +x "$fake/curl"
     # From a copy, so the checkout this OS keeps is only named, never touched.
-    run env -i HOME="$h" PATH="$fake:/usr/bin:/bin" DOTFILES_ENVS=identity \
+    run env -i HOME="$h" PATH="$fake:/usr/bin:/bin" DOTFILES_ENVS=personal \
         sh "$tree/scripts/install-mise.sh"
     assert_success
     want=$h/Repos/github.com/smores56/dotfiles
@@ -635,7 +640,7 @@ EOF
     chmod +x "$h/.local/bin/mise"
     printf '#!/bin/sh\nexit 0\n' >"$fake/curl"
     chmod +x "$fake/curl"
-    run env -i HOME="$h" PATH="$fake:/usr/bin:/bin" DOTFILES_ENVS=identity \
+    run env -i HOME="$h" PATH="$fake:/usr/bin:/bin" DOTFILES_ENVS=personal \
         sh "$tree/scripts/install-mise.sh"
     assert_success
     want=$(cd "$pool" && pwd -P)/github.com/smores56/dotfiles
@@ -676,7 +681,7 @@ EOF
     chmod +x "$h/.local/bin/mise"
     printf '#!/bin/sh\nexit 0\n' >"$fake/curl"
     chmod +x "$fake/curl"
-    run env -i HOME="$h" PATH="$fake:/usr/bin:/bin" DOTFILES_ENVS=identity \
+    run env -i HOME="$h" PATH="$fake:/usr/bin:/bin" DOTFILES_ENVS=personal \
         DOTFILES_CHECKOUT="$tree" sh "$tree/scripts/install-mise.sh"
     assert_success
     run grep -qxF 'SELECTION=yes' "$log"
@@ -713,7 +718,7 @@ EOF
     chmod +x "$h/.local/bin/mise"
     printf '#!/bin/sh\nexit 0\n' >"$fake/curl"
     chmod +x "$fake/curl"
-    run env -i HOME="$h" PATH="$fake:/usr/bin:/bin" DOTFILES_ENVS=identity \
+    run env -i HOME="$h" PATH="$fake:/usr/bin:/bin" DOTFILES_ENVS=personal \
         DOTFILES_CHECKOUT="$tree" sh "$tree/scripts/install-mise.sh"
     assert_success
 }
@@ -807,7 +812,7 @@ print(json.dumps(d))' "$h/.claude/settings.json" "$1"
     ln -s "$dotfiles_root/global" "$h/.config/mise"
     run grep -qx gh <<<"$(current_tools "")"
     assert_success
-    run grep -qx gh <<<"$(current_tools desktop,work)"
+    run grep -qx gh <<<"$(current_tools macos,work)"
     assert_success
 }
 
@@ -896,7 +901,7 @@ EOF
     own_checkout
     mkdir -p "$h"
     link_checkout "$h" "$checkout"
-    run env -i HOME="$h" DOTFILES_ENVS=identity PATH=/usr/bin:/bin \
+    run env -i HOME="$h" DOTFILES_ENVS=personal PATH=/usr/bin:/bin \
         sh "$checkout/scripts/detect-envs.sh" --save
     assert_equal "$status" 3
     run run_mise_unsaved "$h" bootstrap --only dotfiles
@@ -913,9 +918,9 @@ EOF
     h=$BATS_TEST_TMPDIR/home
     own_checkout base
     mkdir -p "$h"
-    run run_mise "$h" desktop,work dot apply
+    run run_mise "$h" macos,work dot apply
     assert_failure
-    assert_output --partial 'need [home, desktop, work]'
+    assert_output --partial 'need [common, macos, work]'
     run test -e "$h/.config/helix/config.toml"
     assert_failure
 }
@@ -927,9 +932,9 @@ EOF
     own_checkout base
     mkdir -p "$h"
     cd "$dotfiles_root/scripts"
-    run run_mise "$h" identity bootstrap --only dotfiles
+    run run_mise "$h" personal bootstrap --only dotfiles
     assert_failure
-    assert_output --partial 'need [home, identity]'
+    assert_output --partial 'need [common, personal]'
 }
 
 # --- the bootstrap task ------------------------------------------------------
@@ -1244,8 +1249,8 @@ mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
 # The unit is the whole job: one for-each-repo line over the registered list.
 # A gc started from an unattended fetch is the disruptive case, so it is off.
 @test "the fetch unit runs the fetch script and the timer catches up" {
-    unit=$dotfiles_root/home/.config/systemd/user/git-fetch.service
-    timer=$dotfiles_root/home/.config/systemd/user/git-fetch.timer
+    unit=$dotfiles_root/common/.config/systemd/user/git-fetch.service
+    timer=$dotfiles_root/common/.config/systemd/user/git-fetch.timer
     run grep -qx 'ExecStart=%h/.local/bin/git-fetch-all' "$unit"
     assert_success
     run grep -q '^OnCalendar=' "$timer"
@@ -1256,7 +1261,7 @@ mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
 
 # The script is the whole job, shared by the Linux timer and the Mac agent.
 @test "the fetch script moves remote refs and skips dead registrations" {
-    script=$dotfiles_root/home/.local/bin/git-fetch-all
+    script=$dotfiles_root/common/.local/bin/git-fetch-all
     run grep -q -- '-c maintenance.auto=false' "$script"
     assert_success
     run grep -q -- '--all --prune' "$script"
@@ -1300,7 +1305,7 @@ mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
     git -C "$base/other" push -q origin HEAD
     printf '[maintenance]\n\trepo = %s\n' "$base/work" >"$base/global"
     run env -i HOME="$base/home" PATH=/usr/bin:/bin \
-        GIT_CONFIG_GLOBAL="$base/global" "$dotfiles_root/home/.local/bin/git-fetch-all"
+        GIT_CONFIG_GLOBAL="$base/global" "$dotfiles_root/common/.local/bin/git-fetch-all"
     assert_success
     run git -C "$base/work" rev-parse HEAD
     assert_equal "$output" "$(git -C "$base/other" rev-parse HEAD)"
@@ -1326,7 +1331,7 @@ mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
     git -C "$base/src" push -q "$base/origin.git" HEAD:main bugfix/ARUI-1 bugfix/arui-1
     printf '[maintenance]\n\trepo = %s\n' "$base/work" >"$base/global"
     run env -i HOME="$base/home" PATH=/usr/bin:/bin \
-        GIT_CONFIG_GLOBAL="$base/global" "$dotfiles_root/home/.local/bin/git-fetch-all"
+        GIT_CONFIG_GLOBAL="$base/global" "$dotfiles_root/common/.local/bin/git-fetch-all"
     assert_success
     run git -C "$base/work" rev-parse HEAD
     assert_equal "$output" "$(git -C "$base/src" rev-parse HEAD)"
@@ -1358,7 +1363,7 @@ mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
     printf '[maintenance]\n\trepo = %s\n\trepo = %s\n' \
         "$base/dirty" "$base/diverged" >"$base/global"
     run env -i HOME="$base/home" PATH=/usr/bin:/bin \
-        GIT_CONFIG_GLOBAL="$base/global" "$dotfiles_root/home/.local/bin/git-fetch-all"
+        GIT_CONFIG_GLOBAL="$base/global" "$dotfiles_root/common/.local/bin/git-fetch-all"
     assert_success
     run git -C "$base/dirty" rev-parse HEAD
     assert_output "$local_before"
@@ -1407,7 +1412,7 @@ push_dotfiles_change() {
 
 fetch_all() { # fetch_all <extra env...>: the job as a timer runs it
     env -i HOME="$base/home" PATH=/usr/bin:/bin GIT_CONFIG_GLOBAL="$base/global" \
-        DISPLAY=:0 SSH_ASKPASS=/bin/evil "$@" "$dotfiles_root/home/.local/bin/git-fetch-all"
+        DISPLAY=:0 SSH_ASKPASS=/bin/evil "$@" "$dotfiles_root/common/.local/bin/git-fetch-all"
 }
 
 apply_marker() { printf '%s' "$base/home/.local/state/dotfiles-apply.failed"; }
@@ -1441,7 +1446,7 @@ apply_marker() { printf '%s' "$base/home/.local/state/dotfiles-apply.failed"; }
     run fetch_all
     run grep -E -- '--(yes|force)|-y|-f' "$base/mise.calls"
     assert_failure
-    run grep -E -- '--(yes|force)' "$dotfiles_root/home/.local/bin/git-fetch-all"
+    run grep -E -- '--(yes|force)' "$dotfiles_root/common/.local/bin/git-fetch-all"
     assert_failure
 }
 
@@ -1495,7 +1500,7 @@ push_dotfiles_files() {
 # would kill live sessions and secrets need a key.
 @test "the fetch script does not flag a pull that apply delivers whole" {
     apply_fixture bootstrap-quiet
-    push_dotfiles_files home/.config/foo README.md tests/x.bats global/conf.d/dotfiles.toml mise.toml home/.local/bin/sdlc desktop/.config/y
+    push_dotfiles_files common/.config/foo README.md tests/x.bats global/conf.d/dotfiles.toml mise.toml common/.local/bin/sdlc linux/.config/y
     run fetch_all
     assert_success
     run test -e "$(bootstrap_marker)"
@@ -1503,12 +1508,12 @@ push_dotfiles_files() {
 }
 
 @test "the fetch script flags a pull that needs a bootstrap, with the first path" {
-    for path in scripts/bootstrap-task.sh global/mise.desktop.toml global/conf.d/bootstrap.toml \
+    for path in scripts/bootstrap-task.sh global/mise.linux.toml global/conf.d/bootstrap.toml \
         secrets/dotfiles.json mise.build.lock unknown/file \
-        home/.config/systemd/user/a.service desktop/.config/containers/systemd/b.container \
-        home/Library/LaunchAgents/c.plist; do
+        common/.config/systemd/user/a.service linux/.config/containers/systemd/b.container \
+        common/Library/LaunchAgents/c.plist; do
         apply_fixture "bootstrap-needed-${path//\//-}"
-        push_dotfiles_files home/.config/foo "$path"
+        push_dotfiles_files common/.config/foo "$path"
         run fetch_all
         assert_success
         run cat "$(bootstrap_marker)"
@@ -1642,7 +1647,7 @@ push_dotfiles_files() {
 # bounded log because launchd discards stdio. Parse it, do not grep it: XML a
 # Linux gate never feeds to launchd must still fail here.
 @test "the Mac fetch agent runs hourly and logs" {
-    plist=$dotfiles_root/home/Library/LaunchAgents/dev.sammohr.git-fetch.plist
+    plist=$dotfiles_root/common/Library/LaunchAgents/dev.sammohr.git-fetch.plist
     run python3 -c 'import plistlib,sys; d=plistlib.load(open(sys.argv[1],"rb")); a=" ".join(d["ProgramArguments"]); assert d["StartCalendarInterval"] == {"Minute": 17}, d["StartCalendarInterval"]; assert "git-fetch-all" in a, a; assert "Library/Logs/git-fetch.log" in a, a; assert "umask 077" in a, a' "$plist"
     assert_success
     # The base lane carries it for macOS only.
@@ -1654,7 +1659,7 @@ push_dotfiles_files() {
 # second command. The root guard keeps fixture and throwaway repositories out of
 # the user's maintenance list.
 @test "the clone hook registers only checkouts under the repos root" {
-    use_home identity-home
+    use_home personal-home
     hook=$h/.config/git/template/hooks/post-checkout
     run test -x "$hook"
     assert_success
@@ -1680,7 +1685,7 @@ push_dotfiles_files() {
 # The flat work layout: a clone one level below the root joins, a nested checkout
 # under it does not.
 @test "the clone hook honours the declared depth" {
-    use_home identity-home
+    use_home personal-home
     hook=$h/.config/git/template/hooks/post-checkout
     root=$BATS_TEST_TMPDIR/blitzy-hook
     git init -q "$root/libfoo"
@@ -1701,7 +1706,7 @@ push_dotfiles_files() {
 
 # A root written as ~/ is the work lane's whole shape; the hook must expand it.
 @test "the clone hook expands a tilde repos root" {
-    use_home identity-home
+    use_home personal-home
     hook=$h/.config/git/template/hooks/post-checkout
     git init -q "$h/Blitzy/libfoo"
     git -C "$h/Blitzy/libfoo" config smores.reposRoot "~/Blitzy"

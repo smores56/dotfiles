@@ -5,7 +5,7 @@
 local script = (arg and arg[0]) or ""
 local dir = script:match("^(.*)[/\\][^/\\]+$") or "."
 local root = dir .. "/../.."
-package.path = root .. "/home/.config/maki/lua/?.lua;" .. package.path
+package.path = root .. "/common/.config/maki/lua/?.lua;" .. package.path
 
 local passed, failed = 0, 0
 local function test(name, fn)
@@ -72,7 +72,7 @@ local function run_init(envvars, files)
             os_homedir = function() return "/home/s" end,
         },
     }
-    local chunk = assert(loadfile(root .. "/home/.config/maki/init.lua", "t", env))
+    local chunk = assert(loadfile(root .. "/common/.config/maki/init.lua", "t", env))
     chunk()
     return calls
 end

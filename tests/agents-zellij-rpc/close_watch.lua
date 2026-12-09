@@ -1,7 +1,7 @@
 -- The end of the deliberate-close path: the RPC helper wrote the marker and the
 -- watch must consume it instead of reporting a vanished worker. The test runs
 -- this against the real filesystem, so one test spans both processes.
-package.path = (os.getenv("DOTFILES_ROOT") or ".") .. "/home/.config/maki/lua/?.lua;" .. package.path
+package.path = (os.getenv("DOTFILES_ROOT") or ".") .. "/common/.config/maki/lua/?.lua;" .. package.path
 
 local function read(path)
     local handle = io.open(path, "r")

@@ -18,7 +18,7 @@ load ../helpers
 
 # The key is one file per machine, out of sops; nothing may ship a copy.
 @test "the tree carries no smortress key" {
-    run sh -c "test -e '$dotfiles_root/identity/.ssh/id_smortress'"
+    run sh -c "test -e '$dotfiles_root/personal/.ssh/id_smortress'"
     assert_failure
 }
 
@@ -28,6 +28,6 @@ load ../helpers
 }
 
 @test "no downloader in fish startup or the shared env" {
-    run grep -rnE 'curl|wget' "$dotfiles_root/home/.config/fish" "$dotfiles_root/home/.config/shell"
+    run grep -rnE 'curl|wget' "$dotfiles_root/common/.config/fish" "$dotfiles_root/common/.config/shell"
     assert_failure
 }
