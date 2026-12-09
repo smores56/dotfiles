@@ -14,6 +14,10 @@
   "switchModelsOnFlag": false,
   "remoteControlAtStartup": true,
   "inputNeededNotifEnabled": true,
+  "voice": {
+    "enabled": true,
+    "mode": "tap"
+  },
   "statusLine": {
     "type": "command",
     "command": "ccstatusline",
