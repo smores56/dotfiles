@@ -226,6 +226,11 @@ A few things are set once per host, outside the repository:
 - smortress: `sudo tailscale serve --bg --set-path /wallpapers /srv/wallpapers`
 - smorespro: `noctalia msg color-scheme-set community "Rose Pine Moon"`, since
   Noctalia's GUI state overrides its config file
+- personal machines: `opencode service set env SHELL "$HOME/.local/share/mise/shims/fish"`
+  makes OpenCode's interactive terminal tabs open fish; the agent's shell tool
+  ignores `SHELL` and stays on the login shell, so agent commands keep POSIX
+  syntax. Setting or unsetting the value stops the service, and its next start
+  reads it
 - smortress authorizes root only for the keys pinned in homelab-platform's
   `hosts/server/rootfs/etc/ssh/sudo_authorized_keys`, and the bootstrap's
   `scripts/check-sudo-pins.sh` compares them with this machine's handles and
