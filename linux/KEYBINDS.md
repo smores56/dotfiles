@@ -69,6 +69,8 @@ one.
 | inbox | `Mod+I` | `cmd-ctrl-i` |
 | opencode / Claude | `Mod+A` | `cmd-ctrl-a` |
 | browser | `Mod+B` | `cmd-ctrl-b` |
+| agent browser | `Mod+Alt+B` | — |
+| browser tabs | `Mod+Alt+Page_Up` / `Mod+Alt+Page_Down` | — |
 | calendar | `Mod+C` | `cmd-ctrl-c` |
 | files | `Mod+O` | `cmd-ctrl-o` |
 | email | `Mod+E` | `cmd-ctrl-e` |
@@ -82,7 +84,9 @@ one.
 browser it installs. `cmd-ctrl-b` opens Firefox Developer Edition. `Mod+C`
 runs Thunderbird with `-calendar`, which opens or switches to its Calendar tab;
 `cmd-ctrl-c` opens Calendar.app. `Mod+A` opens the OpenCode desktop app from its
-Flatpak; `cmd-ctrl-a` opens the Claude desktop app.
+Flatpak; `cmd-ctrl-a` opens the Claude desktop app. `Mod+Alt+B` toggles between
+the daily Waterfox tab and browse's dedicated agent tab in the shared `browsers`
+column; `Mod+Alt+Page_Up` / `Mod+Alt+Page_Down` cycle that group's tabs.
 
 ## Terminal window
 
@@ -111,7 +115,8 @@ Calendar left of Slack on `secondary`. Other windows stay, to the right.
 ## Linux-only
 
 `Mod+Alt`: `V` clipboard history, `C` control center, `S` Orca, `O` overview,
-`P` power off monitors, `Slash` hotkey cheatsheet, `Escape` keyboard inhibit.
+`P` power off monitors, `Slash` hotkey cheatsheet, `Escape` keyboard inhibit,
+`B` the agent browser, `Page_Up`/`Page_Down` the focused group's tabs.
 
 `Mod+Shift+Space` opens 1Password Quick Access through the app's
 `--quick-access` flag. It deliberately overrides Umbriel's packaged

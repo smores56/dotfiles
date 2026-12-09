@@ -62,6 +62,33 @@ default_floating = true
 default_floating_size_px = { width = 875, height = 600 }
 default_position = { x = 0, y = 0, anchor = "center" }
 
+# Waterfox windows share one tabbed column: the daily browser opens it, and
+# browse's dedicated profile (app id from the wrapper's --name) joins below
+# without taking focus. The existing daily window joins on its next open;
+# placement rules do not move windows retroactively.
+[[window_rule]]
+match.app_id = ["^waterfox$", "^net[.]waterfox[.]waterfox$"]
+default_scrolling_column = "browsers"
+default_scrolling_column_order = 10
+default_column_display = "tabbed"
+# A link handed to Waterfox by another app (xdg-open, mail, a chat) activates
+# the existing window, but the global focus_on_activate is false, so without
+# this the tab opens behind the current window.
+focus_on_activate = true
+
+[[window_rule]]
+match.app_id = "^opencode-browse$"
+default_scrolling_column = "browsers"
+default_scrolling_column_order = 20
+default_column_display = "tabbed"
+default_focused = false
+focus_on_activate = false
+# The agent window is the only rose-bordered window in the group; its tab
+# title follows whichever browser tab is active.
+border_color_focused = "#eb6f92FF"
+border_color_unfocused = "#eb6f92AA"
+border_width = 5
+
 [appearance]
 prefer_no_csd = true
 # The niri focus ring was 4 px with the window border off; Umbriel has one
@@ -76,6 +103,12 @@ softness = 12
 offset_x = 2
 offset_y = 3
 
+# A lone Waterfox in the shared browsers column needs no one-tab bar; the bar
+# appears when browse's tab joins. The agent tab's title follows its active
+# page; the daily tabs keep their own page titles.
+[appearance.tab_bar]
+hide_when_single = true
+
 [colors]
 # Black, not Rose Pine: plymouth's bgrt splash is the firmware logo on
 # #000000, and this is what greets the eye between the splash and Noctalia's
@@ -87,6 +120,19 @@ shadow = "#00000050"
 [colors.border]
 focused = "#c4a7e7FF"
 unfocused = "#44415aFF"
+
+# Rose Pine Moon tab slots: base bar, iris active slot, overlay for an active
+# tab in an unfocused group, love for urgency. The agent's own marker and rose
+# border still identify it inside the group.
+[colors.tab_bar]
+background = "#232136FF"
+text = "#908caaFF"
+active = "#c4a7e7FF"
+active_text = "#232136FF"
+active_unfocused = "#393552FF"
+active_unfocused_text = "#e0def4FF"
+urgent = "#eb6f92FF"
+urgent_text = "#232136FF"
 
 [colors.overview]
 background_tint = "#232136FF"
@@ -155,6 +201,11 @@ lid_open = "umbriel msg output-enable eDP-1"
 # the helper maximizes when the toggle opened it.
 "Mod+I" = { action = "spawn zellij-inbox", repeat = false }
 "Mod+B" = "spawn flatpak run net.waterfox.waterfox"
+# Summon the agent-controlled Waterfox tab; pressing it again returns to the
+# daily tab in the same group. Page Up/Down cycle the focused group's tabs.
+"Mod+Alt+B" = { action = "spawn opencode-browse-focus", repeat = false }
+"Mod+Alt+Page_Down" = "column-focus-tab-next"
+"Mod+Alt+Page_Up" = "column-focus-tab-previous"
 "Mod+E" = "spawn flatpak run org.mozilla.thunderbird_esr"
 "Mod+C" = "spawn flatpak run org.mozilla.thunderbird_esr -calendar"
 "Mod+O" = "spawn flatpak run org.kde.dolphin"

@@ -52,3 +52,7 @@ run = 'MISE_ENV=build mise -C "{{ mise_config_dir | canonicalize | dirname }}" r
 [tasks."build:yubikey-touch-detector"]
 description = "Build the YubiKey touch detector from the pinned upstream source"
 run = 'MISE_ENV=build mise -C "{{ mise_config_dir | canonicalize | dirname }}" run yubikey-touch-detector-build'
+
+[tasks."build:ensemble-view"]
+description = "Build the local Ensemble dashboard GUI plugin"
+run = 'MISE_ENV=build mise -C "{{ mise_config_dir | canonicalize | dirname }}" run ensemble-view-build'

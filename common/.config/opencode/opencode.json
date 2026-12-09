@@ -1,6 +1,44 @@
 {
   "$schema": "https://opencode.ai/config.json",
+  "plugins": [
+    "@hueyexe/opencode-ensemble@0.21.5",
+    "./plugins/ensemble-view"
+  ],
+  "mcp": {
+    "servers": {
+      "browse": {
+        "type": "local",
+        "command": [
+          "/bin/sh",
+          "-c",
+          "exec \"$HOME/.local/bin/opencode-browse\" mcp"
+        ]
+      }
+    }
+  },
+  "permissions": [
+    {
+      "action": "external_directory",
+      "resource": "~/.local/share/opencode/worktree/**",
+      "effect": "allow"
+    }
+  ],
   "websearch": {
     "provider": "tinyfish"
+  },
+  "tool_output": {
+    "max_lines": 1000,
+    "max_bytes": 24576
+  },
+  "compaction": {
+    "background": false
+  },
+  "agents": {
+    "title": {
+      "model": "neuralwatt/nw-small-flex"
+    }
+  },
+  "experimental": {
+    "mcp_apps": true
   }
 }

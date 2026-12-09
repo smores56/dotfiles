@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Agent Browser</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --base: #232136;
+    --surface: #2a273f;
+    --overlay: #393552;
+    --muted: #6e6a86;
+    --subtle: #908caa;
+    --text: #e0def4;
+    --love: #eb6f92;
+    --gold: #f6c177;
+    --rose: #ea9a97;
+    --pine: #3e8fb0;
+    --foam: #9ccfd8;
+    --iris: #c4a7e7;
+  }
+
+  * { box-sizing: border-box; }
+  html, body { min-height: 100%; }
+
+  body {
+    margin: 0;
+    display: grid;
+    place-items: center;
+    padding: 2rem;
+    background:
+      radial-gradient(60rem 40rem at 12% -12%, rgba(196, 167, 231, .11), transparent 60%),
+      radial-gradient(48rem 34rem at 112% 112%, rgba(235, 111, 146, .09), transparent 60%),
+      var(--base);
+    color: var(--text);
+    font: 16px/1.55 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+
+  main {
+    width: min(43rem, 100%);
+    padding: 2.5rem 2.7rem 2.1rem;
+    background: linear-gradient(180deg, rgba(57, 53, 82, .58), rgba(42, 39, 63, .94));
+    border: 1px solid var(--overlay);
+    border-left: 5px solid var(--love);
+    border-radius: 18px;
+    box-shadow:
+      0 26px 90px rgba(0, 0, 0, .5),
+      inset 0 1px 0 rgba(224, 222, 244, .07);
+  }
+
+  .eyebrow {
+    display: flex;
+    align-items: center;
+    gap: .65rem;
+    margin: 0 0 1.15rem;
+    color: var(--iris);
+    font-size: .7rem;
+    font-weight: 650;
+    letter-spacing: .17em;
+    text-transform: uppercase;
+  }
+
+  .pulse {
+    width: .5rem;
+    height: .5rem;
+    border-radius: 50%;
+    background: var(--pine);
+    box-shadow: 0 0 0 4px rgba(62, 143, 176, .16);
+  }
+
+  h1 {
+    margin: 0 0 .7rem;
+    font-size: clamp(2.1rem, 4.5vw, 2.75rem);
+    font-weight: 650;
+    letter-spacing: -.025em;
+    line-height: 1.08;
+  }
+
+  .lede {
+    max-width: 35rem;
+    margin: 0;
+    color: var(--subtle);
+  }
+
+  .rule {
+    height: 1px;
+    margin: 1.9rem 0 1.55rem;
+    background: linear-gradient(90deg, var(--overlay), transparent);
+  }
+
+  .shortcuts {
+    display: grid;
+    gap: 1rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .shortcut {
+    display: grid;
+    grid-template-columns: minmax(10rem, auto) 1fr;
+    gap: 1.1rem;
+    align-items: center;
+  }
+
+  kbd {
+    justify-self: start;
+    padding: .42rem .62rem;
+    border: 1px solid var(--overlay);
+    border-bottom-color: var(--muted);
+    border-radius: 8px;
+    background: rgba(35, 33, 54, .78);
+    color: var(--foam);
+    font: 500 .76rem/1.25 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    white-space: nowrap;
+  }
+
+  .shortcut span { color: var(--subtle); }
+
+  footer {
+    margin-top: 2.1rem;
+    color: var(--muted);
+    font-size: .77rem;
+  }
+
+  footer b {
+    color: var(--subtle);
+    font-weight: 550;
+  }
+
+  ::selection { background: rgba(196, 167, 231, .35); }
+
+  @media (max-width: 34rem) {
+    main { padding: 2rem 1.5rem 1.7rem; }
+    .shortcut { grid-template-columns: 1fr; gap: .35rem; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <p class="eyebrow"><span class="pulse"></span> OpenCode &middot; Browse</p>
+  <h1>Agent Browser</h1>
+  <p class="lede">This window belongs to OpenCode. Pages it opens appear in this window&rsquo;s tabs. The dedicated profile keeps its cookies, history and logins away from your daily browser.</p>
+  <div class="rule"></div>
+  <ul class="shortcuts" aria-label="Keyboard shortcuts">
+    <li class="shortcut"><kbd>Mod + Alt + B</kbd><span>Switch between this browser and your daily Waterfox</span></li>
+    <li class="shortcut"><kbd>Mod + Ctrl + Page Up / Down</kbd><span>Cycle the tabs in this group</span></li>
+  </ul>
+  <footer><b>Dedicated profile</b> &middot; no 1Password &middot; separate cookies and history</footer>
+</main>
+</body>
+</html>

@@ -1,0 +1,28 @@
+#!/bin/sh
+# Toggle between the agent-controlled Waterfox tab and the daily Waterfox tab
+# in the same tab group. Bound to Mod+Alt+B in Umbriel.
+set -eu
+
+[ "${XDG_CURRENT_DESKTOP:-}" = umbriel ] || exit 0
+command -v umbriel >/dev/null 2>&1 && command -v jq >/dev/null 2>&1 || exit 0
+
+windows=$(umbriel windows --json 2>/dev/null) || exit 0
+target=$(printf '%s\n' "$windows" | jq -r '
+  . as $w
+  | ($w | map(select(.app_id == "opencode-browse")) | first) as $agent
+  | if $agent == null then empty
+    elif ($w | map(select(.focused)) | first | .app_id) == "opencode-browse" then
+      ($w
+       | map(select((.app_id == "waterfox" or .app_id == "net.waterfox.waterfox")
+                    and .workspace == $agent.workspace
+                    and .column == $agent.column))
+       | sort_by(.tab_index)
+       | first
+       | .id) // $agent.id
+    else $agent.id
+    end')
+if [ -n "$target" ]; then
+    umbriel msg window-focus "$target" >/dev/null 2>&1 || true
+    exit 0
+fi
+notify-send "browse: no agent browser" "Run opencode-browse connect" 2>/dev/null || true

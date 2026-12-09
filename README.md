@@ -175,6 +175,29 @@ password above. `smortress` runs its local service, and `OPENCODE_LOCAL=1` or
 once from Settings → Servers → Add server; that state is the app's, not a
 dotfile. The work Mac has no remote route.
 
+OpenCode's browse MCP server is in the same `opencode.json`, but it never uses
+the daily Waterfox profile: `opencode-browse connect` starts a **dedicated**
+Waterfox profile with no extensions or logins, and `opencode-browse disconnect`
+lets it go. The profile is browse's own state, not a dotfile. OpenCode and
+Waterfox are both Flatpaks, so `opencode-browse mcp` runs the relay on the host
+through `flatpak-spawn`; the first full bootstrap installs the self-updating
+browse binary on a Linux desktop with the Waterfox Flatpak. The dedicated
+profile is the boundary: browse drives only tabs it opens, and its screenshots
+and recordings come from the browser's own page capture, so they never reach
+the daily profile, other apps or the desktop. Umbriel puts both Waterfox app ids
+in one tabbed `browsers` column: the daily browser opens it, and browse's
+`opencode-browse` app id joins below without taking focus. The existing daily
+window joins on its next open, not retroactively. The agent tab's title follows
+its active page; a tiny local extension in the dedicated profile prefixes every
+page title with `Agent — `, so the tab slot stays marked even while the daily
+tab is in front. The same extension supplies a Rose Pine Moon start page for the
+startup tab and every new tab, keeping the agent browser visually distinct from
+the daily one. The agent window carries a rose border when shown and does not
+reveal itself on activation. `Mod+Alt+B` toggles between the agent and daily
+tabs; `Mod+Alt+Page Up/Down` cycle the focused group's tabs. Browse tabs are
+opened with `keepVisible` so the agent's current page is the window title and
+content.
+
 Decrypting uses any enrolled YubiKey (`~/.config/sops/fido2-identity.txt`): sops
 asks the identity command for each stanza's recipient, so one matching key costs
 one touch and no PIN. With no key attached the passphrase-protected admin key
