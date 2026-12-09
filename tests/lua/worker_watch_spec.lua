@@ -849,6 +849,80 @@ test("the last-status map round-trips through disk", function()
     eq(watch.load("/state/agents", "S")["w"], nil)
 end)
 
+-- The worker's own watch: a dispatched lane runs one long turn, so Idle is the
+-- end of the work and the pane has to close for agents-collect to see the exit.
+-- NeedsYou is a question the orchestrator answers or closes, so it stays open.
+local function worker_step(prev, status, opts)
+    opts = opts or {}
+    local closes, messages = {}, {}
+    local n, next = watch.worker_tick({
+        worker = "build-fix",
+        pane = "80",
+        status = status,
+        text = opts.text,
+        orchestrator = "D8",
+        prev = prev,
+        close = function(action) closes[#closes + 1] = action; return opts.close_ok ~= false end,
+        enqueue = function(message)
+            messages[#messages + 1] = message
+            return opts.enqueue_ok ~= false
+        end,
+    })
+    return n, next, closes, messages
+end
+
+test("a worker's idle closes its own pane exactly once", function()
+    local _, working = worker_step(nil, "Working")
+    local n, idle, closes, messages = worker_step(working, "Idle")
+    eq(n, 1)
+    eq(#closes, 1)
+    eq(closes[1].pane, "80")
+    eq(#messages, 0, "idle is not a question")
+    local n2, next, closes2 = worker_step(idle, "Idle")
+    eq(n2, 0)
+    eq(#closes2, 0, "the next idle tick does not close again")
+    truthy(next.closed, "the episode is settled")
+end)
+
+test("a worker's NeedsYou messages the orchestrator once and stays open", function()
+    local _, working = worker_step(nil, "Working")
+    local n, asking, closes, messages = worker_step(working, "NeedsYou", { text = "permission: bash" })
+    eq(n, 1)
+    eq(#closes, 0, "a question is never closed")
+    eq(#messages, 1)
+    eq(messages[1].id, "D8", "addressed to the orchestrator")
+    eq(messages[1].from, "worker-watch")
+    eq(messages[1].text, "[worker-watch] build-fix (80) NeedsYou: permission: bash")
+    local n2, _, closes2, messages2 = worker_step(asking, "NeedsYou", { text = "permission: bash" })
+    eq(n2, 0)
+    eq(#messages2, 0, "one message per episode")
+    eq(#closes2, 0)
+end)
+
+test("a session without MAKI_WORKER keeps the existing bell and closes nothing", function()
+    local saved = maki
+    maki = { uv = { os_getenv = function() return nil end } }
+    eq(watch.worker_env(), nil)
+    maki = saved
+
+    local sent, events = {}, {}
+    local n = watch.tick({
+        prev = { w = { status = "Working", active_at = 100, slug = "lang-fix", pane = "80" } },
+        workers = { ["80"] = { id = "w", name = "Build", slug = "lang-fix" } },
+        panes = { pane(80, "NeedsYou", "permission: bash") },
+        dispatched = { w = "lang-fix" },
+        session = "D8",
+        reported = function() return nil end,
+        close = function() events[#events + 1] = "close" end,
+        enqueue = function() events[#events + 1] = "enqueue"; return true end,
+        notify = function(note) sent[#sent + 1] = note; return true end,
+    })
+    eq(n, 1, "the orchestrator still hears NeedsYou")
+    eq(#sent, 1)
+    eq(sent[1].kind, "attention")
+    eq(#events, 0, "no close and no worker message")
+end)
+
 test("a paused tick delivers its note without waking", function()
     local workers = { ["80"] = { id = "w", name = "Build" } }
     local got = {}

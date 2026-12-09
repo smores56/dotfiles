@@ -198,7 +198,7 @@ PY
         --goal "check why the build is slow" --accept "a short answer"
     assert_success
     id=$(printf '%s\n' "$output" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
-    assert_log "zellij --session main action new-pane --stacked --near-current-pane --name check-why-the-build --cwd $repo -- agents-worker $id"
+    assert_log "zellij --session main action new-pane --stacked --near-current-pane --name check-why-the-build --cwd $repo -- env MAKI_WORKER=check-why-the-build agents-worker $id"
     assert_log "action focus-pane-id terminal_5"
     refute_log "action focus-pane-id terminal_6"
     assert_log "action rename-pane -p terminal_9"
@@ -265,7 +265,7 @@ PY
         --goal "check why the build is slow" --accept "a short answer"
     assert_success
     assert_log "Progress: send_message session orch123 at each milestone"
-    assert_log "env MAKI_ORCHESTRATOR_SESSION=orch123 agents-worker"
+    assert_log "env MAKI_ORCHESTRATOR_SESSION=orch123 MAKI_WORKER=check-why-the-build agents-worker"
 }
 
 @test "the brief stops before unapproved scope" {

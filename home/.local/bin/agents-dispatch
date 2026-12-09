@@ -419,10 +419,14 @@ def main():
         # judge the commit and gate when the pane exits.
 
     worker_cmd = ["agents-worker", worker]
+    # new-pane does not inherit this process's environment, so the worker needs
+    # its flags on its own command line. MAKI_WORKER is what makes the session
+    # close its own pane when it goes Idle; it is independent of the
+    # orchestrator id, which is only known when this caller is the orchestrator.
+    env_flags = ["MAKI_WORKER=%s" % name]
     if orchestrator:
-        # new-pane does not inherit this process's environment, so the worker
-        # needs the orchestrator id on its own command line.
-        worker_cmd = ["env", "MAKI_ORCHESTRATOR_SESSION=%s" % orchestrator] + worker_cmd
+        env_flags.insert(0, "MAKI_ORCHESTRATOR_SESSION=%s" % orchestrator)
+    worker_cmd = ["env"] + env_flags + worker_cmd
     argv = worker_cmd + [text]
 
     tab, pane, error = open_pane(session, name, cwd, argv, orchestrator_tab(panes))

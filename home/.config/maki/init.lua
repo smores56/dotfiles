@@ -267,6 +267,20 @@ if orchestrator_session then
     end,
   })
 else
+  -- A dispatched worker carries MAKI_WORKER, so it closes its own pane when its
+  -- one long turn goes Idle and rings the orchestrator on NeedsYou. Any other
+  -- session has no flag and loads nothing, so its behaviour is exactly as
+  -- before.
+  local worker = maki.uv.os_getenv("MAKI_WORKER")
+  if type(worker) == "string" and worker ~= "" then
+    local wok, watch = pcall(require, "worker_watch")
+    if not wok then
+      maki.log.warn("worker_watch: load: " .. tostring(watch))
+    else
+      local wok2, werr = pcall(watch.setup, { state = state })
+      if not wok2 then maki.log.warn("worker_watch: setup: " .. tostring(werr)) end
+    end
+  end
   -- Every other maki keeps the auto-titler: it names the session from its
   -- transcript and sets "🍣 <slug>" as the window title, which the pane's OSC
   -- title follows now that agents-dispatch clears the spawn name. The

@@ -43,6 +43,18 @@ function M.rest(status)
   return REST[tostring(status or ""):lower()] == true
 end
 
+-- The worker flag is what makes this process care about its own pane. It is
+-- deliberately separate from MAKI_ORCHESTRATOR_SESSION, which a worker also
+-- carries: an orchestrator process never sets it, so every existing path stays
+-- the orchestrator's. A blank flag means no worker, not a worker named "".
+function M.worker_env()
+  local slug = maki.uv.os_getenv("MAKI_WORKER")
+  if type(slug) ~= "string" then return nil end
+  slug = slug:gsub("%s+$", "")
+  if slug == "" then return nil end
+  return slug
+end
+
 function M.root(state)
   return state .. "/agents"
 end
@@ -526,6 +538,66 @@ function M.tick(opts)
   return sent, next_prev
 end
 
+-- The worker's own tick: it watches only the pane this process owns, so there
+-- is no dispatch record, no tab scope, and no grace. A lane runs one long turn,
+-- so Idle is the end of the work; closing the pane is what lets agents-collect
+-- read the exit. NeedsYou is a question, so the pane stays open and the
+-- orchestrator gets the bell once per episode. The state map is the guard
+-- against a repeated close or a repeated message on the next tick.
+function M.worker_tick(opts)
+  opts = opts or {}
+  local slug = opts.worker
+  local pane = opts.pane ~= nil and M.normalize(opts.pane) or nil
+  local status = opts.status
+  local before = opts.prev or {}
+  local next_prev = {
+    status = status,
+    closed = before.closed == true,
+    messaged = before.messaged == true,
+  }
+  local actions = 0
+  if status == "Idle" then
+    if not next_prev.closed then
+      next_prev.closed = true
+      actions = actions + 1
+      -- A failed close is retried on the next tick, so the lane still exits
+      -- rather than waiting forever on one bad RPC.
+      if opts.close and pane and not opts.close({
+        id = slug,
+        slug = slug,
+        status = status,
+        pane = pane,
+      }) then
+        next_prev.closed = false
+      end
+    end
+  elseif status == "NeedsYou" then
+    if not next_prev.messaged then
+      next_prev.messaged = true
+      actions = actions + 1
+      local note = {
+        kind = "attention",
+        id = slug,
+        pane = pane,
+        status = status,
+        text = opts.text,
+        worker = { id = slug, name = slug, slug = slug },
+      }
+      if opts.enqueue and not opts.enqueue({
+        id = opts.orchestrator,
+        from = "worker-watch",
+        text = M.notice(note),
+      }) then
+        next_prev.messaged = false
+      end
+    end
+  else
+    -- A later question is a new episode and gets its own message.
+    next_prev.messaged = false
+  end
+  return actions, next_prev
+end
+
 -- The drain names a brief after the dispatch record's pane slug. Reading the
 -- record here keeps the filter on the same name agents-collect checks.
 function M.briefed(root, id, opts)
@@ -802,11 +874,86 @@ local function enqueue_inbox(message)
   return inbox.enqueue(message)
 end
 
+-- A worker's own loop: it polls the pane listing for its own pane because
+-- Zellij has no attention event, exactly like the orchestrator loop. {state}
+-- pins the state tree for the spec; the worker's identity comes from the
+-- environment the dispatcher wrote, not from a session record.
+function M.worker_setup(opts, worker)
+  opts = opts or {}
+  local state = opts.state or maki.uv.os_getenv("XDG_STATE_HOME")
+    or (maki.uv.os_homedir() .. "/.local/state")
+  local root = M.root(state)
+  local interval = opts.interval_ms or INTERVAL_MS
+  local prev = {}
+  local last_error
+
+  local function tick()
+    local host = maki.uv.os_getenv("ZELLIJ_SESSION_NAME")
+    local pane = maki.uv.os_getenv("ZELLIJ_PANE_ID")
+    pane = pane and M.normalize(pane) or nil
+    if type(host) ~= "string" or host == "" or not pane or pane == "" then return end
+    local panes, perr = list_panes(host)
+    if not panes then
+      if perr ~= last_error then
+        last_error = perr
+        maki.log.warn("worker_watch: " .. tostring(perr))
+      end
+      return
+    end
+    last_error = nil
+    local row
+    for _, candidate in ipairs(panes) do
+      if not candidate.is_plugin and M.normalize(candidate.id) == pane then row = candidate end
+    end
+    if not row then return end
+    local attention = row.attention or {}
+    if not attention.status then return end
+    local orchestrator = maki.uv.os_getenv("MAKI_ORCHESTRATOR_SESSION")
+    if type(orchestrator) == "string" then
+      orchestrator = orchestrator:gsub("%s+$", "")
+      if orchestrator == "" then orchestrator = nil end
+    else
+      orchestrator = nil
+    end
+    local _, next_prev = M.worker_tick({
+      worker = worker,
+      pane = pane,
+      status = attention.status,
+      text = attention.text,
+      orchestrator = orchestrator,
+      prev = prev,
+      close = function(action)
+        local ok, cerr = close_pane(root, host, action.pane)
+        if not ok then
+          maki.log.warn("worker_watch: close " .. tostring(worker) .. ": " .. tostring(cerr))
+        end
+        return ok
+      end,
+      enqueue = enqueue_inbox,
+    })
+    prev = next_prev
+  end
+
+  maki.async.spawn(function()
+    -- Let the TUI register the pane before the first look, and keep one bad
+    -- tick from ending the watch.
+    maki.async.sleep(interval)
+    while true do
+      local ok, err = pcall(tick)
+      if not ok then maki.log.warn("worker_watch: tick: " .. tostring(err)) end
+      maki.async.sleep(interval)
+    end
+  end)
+  return true, tick
+end
+
 -- {session} is the orchestrator id; {state} pins the state tree for the spec.
--- Called only from init.lua's identity-gated block, so a worker never starts
--- this loop.
+-- A process carrying MAKI_WORKER runs the worker loop instead: its job is its
+-- own pane, not the orchestrator's tab.
 function M.setup(opts)
   opts = opts or {}
+  local worker = M.worker_env()
+  if worker then return M.worker_setup(opts, worker) end
   local session = assert(opts.session, "worker_watch.setup needs the orchestrator session id")
   local env = {
     host = maki.uv.os_getenv("ZELLIJ_SESSION_NAME"),
