@@ -8,6 +8,7 @@ setup() {
     fake=$BATS_TEST_TMPDIR/bin
     mkdir -p "$fake"
     export HOME=$BATS_TEST_TMPDIR/home
+    mkdir -p "$HOME/Pictures/Screenshots"
     export CALLS=$BATS_TEST_TMPDIR/calls
     : >"$CALLS"
     cat >"$fake/aerospace" <<'SH'
@@ -42,7 +43,7 @@ saved() {
     run "$helper" region
     assert_success
     run saved
-    assert_output --regexp '^Screenshot from [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}-[0-9]{2}-[0-9]{2}\.png$'
+    assert_output --regexp '^Screenshot from [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}-[0-9]{2}-[0-9]{2}-region\.png$'
     file="$HOME/Pictures/Screenshots/$output"
     run cat "$CALLS"
     assert_output "screencapture -x -i $file
@@ -52,7 +53,7 @@ clipboard $file"
 @test "monitor captures the display AeroSpace has focused" {
     run "$helper" monitor
     assert_success
-    run grep -c '^screencapture -x -D 2 .*\.png$' "$CALLS"
+    run grep -c '^screencapture -x -D 2 .*-desktop\.png$' "$CALLS"
     assert_output 1
     run grep -qF "aerospace list-monitors --focused --format %{monitor-appkit-nsscreen-screens-id}" "$CALLS"
     assert_success
@@ -63,7 +64,7 @@ clipboard $file"
 @test "window captures the focused window without its shadow" {
     run "$helper" window
     assert_success
-    run grep -c '^screencapture -x -o -l 4242 .*\.png$' "$CALLS"
+    run grep -c '^screencapture -x -o -l 4242 .*-window\.png$' "$CALLS"
     assert_output 1
     run grep -qF "aerospace list-windows --focused --format %{window-id}" "$CALLS"
     assert_success

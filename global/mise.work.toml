@@ -63,6 +63,12 @@ initial_key_repeat = 13
 "com.apple.swipescrolldirection" = false
 "com.apple.scrollwheel.scaling" = 0.5
 
+# Native captures land beside the screenshot helper's, not on ~/Desktop.
+[bootstrap.settings.macos.defaults."com.apple.screencapture"]
+location = "~/Pictures/Screenshots"
+
+[bootstrap.directories."~/Pictures/Screenshots"]
+
 # The session caches shortcuts; without a reload they wait for the next login.
 [bootstrap.hooks.post-defaults]
 description = "reload the keyboard shortcuts"

@@ -169,6 +169,11 @@ setup() {
         run grep -qF "$entry" "$mise_work" || break
     done
     assert_success
+    # macOS's own captures land in the same folder; its stock one is ~/Desktop.
+    run grep -A1 -xF '[bootstrap.settings.macos.defaults."com.apple.screencapture"]' "$mise_work"
+    assert_output --partial 'location = "~/Pictures/Screenshots"'
+    run grep -qxF '[bootstrap.directories."~/Pictures/Screenshots"]' "$mise_work"
+    assert_success
     run grep -qF '| screenshot region / monitor / window | `Print` / `Ctrl+Print` / `Alt+Print` | `f13` / `ctrl-f13` / `alt-f13` |' "$dotfiles_root/desktop/KEYBINDS.md"
     assert_success
 }

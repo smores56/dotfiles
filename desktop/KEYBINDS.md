@@ -125,14 +125,17 @@ the session.
 
 `Print` opens Noctalia's region screenshot, `Ctrl+Print` captures the focused
 monitor, and `Alt+Print` the focused window. Captures save to
-`~/Pictures/Screenshots` as `Screenshot from <date> <time>.png` and copy to the
-clipboard; Umbriel exposes no screenshot action, so these spawn Noctalia's IPC
-instead of a compositor one.
+`~/Pictures/Screenshots` as `Screenshot from <date> <time>-<mode>.png` (mode
+`region`, `desktop` or `window`) and copy to the clipboard. Neither platform
+defaults to that folder (Noctalia's is `~/Pictures`, macOS's `~/Desktop`), so
+both set it. Umbriel exposes no screenshot action, so these spawn Noctalia's
+IPC instead of a compositor one.
 
 On macOS a PC keyboard's `Print` key arrives as F13, and AeroSpace binds the
 same three chords to `screenshot region|monitor|window`, which wraps
 `screencapture` with the same folder, name and clipboard copy. The built-in
-keyboard has no F13, so there `Shift+Cmd+3/4/5` stay macOS's own.
+keyboard has no F13, so there `Shift+Cmd+3/4/5` stay macOS's own; they save
+to the same folder under macOS's own name, without the clipboard copy.
 
 ## Deliberate exceptions
 
