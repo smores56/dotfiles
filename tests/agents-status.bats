@@ -174,6 +174,30 @@ JSON
     assert_output --regexp 'reported 1m[0-9][0-9]s ago'
 }
 
+@test "a collected lane renders its outcome and an absent gate as absence" {
+    cat >"$XDG_STATE_HOME/agents/status.json" <<JSON
+{"updated": $(date +%s),
+ "lanes": [{"name": "writer", "status": "idle",
+            "outcome": "closed", "gate": "absent"}]}
+JSON
+    run "$status" --once
+    assert_success
+    assert_output --partial "writer  idle  closed  gate absent"
+    refute_output --partial "gate closed"
+}
+
+@test "a lane with no outcome renders no outcome field" {
+    cat >"$XDG_STATE_HOME/agents/status.json" <<JSON
+{"updated": $(date +%s),
+ "lanes": [{"name": "writer", "status": "idle"}]}
+JSON
+    run "$status" --once
+    assert_success
+    assert_equal "$(printf '%s\n' "$output" | grep -c '^writer  idle$')" "1"
+    refute_output --partial "closed"
+    refute_output --partial "green"
+}
+
 @test "a lane missing a new field drops only that field" {
     cat >"$XDG_STATE_HOME/agents/status.json" <<JSON
 {"updated": $(date +%s),

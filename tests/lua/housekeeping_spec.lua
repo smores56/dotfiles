@@ -1032,8 +1032,8 @@ test("a dispatched record carries its task to the lane", function()
 end)
 
 -- The pane's new fields come from what agents-run already wrote: the task
--- status, the verdict's commit, and the report timestamp. A lane without a run
--- drops the fields it cannot know.
+-- status, the verdict's gate and commit, and the report timestamp. A lane
+-- without a run drops the fields it cannot know.
 test("the status document carries the tree and the run fields per lane", function()
     local decoded = { verdict = { diff = { head = "abcdef1234567890" } } }
     local files = {
@@ -1070,13 +1070,96 @@ test("the status document carries the tree and the run fields per lane", functio
     eq(body.tree.features[1].name, "edge")
     eq(body.queue.proposed, 1, "the tree is the queue source")
     eq(body.queue.approved, 1)
-    eq(body.lanes[1].gate, "green")
+    eq(body.lanes[1].outcome, "green", "the status file is the outcome fallback")
+    eq(body.lanes[1].gate, nil, "a verdict with no gate key omits the gate")
     eq(body.lanes[1].commit, "abcdef1234567890")
     eq(body.lanes[1].reported, 500)
-    eq(body.lanes[2].gate, "running")
+    eq(body.lanes[2].outcome, "running")
+    eq(body.lanes[2].gate, nil)
     eq(body.lanes[2].commit, nil, "no verdict omits the commit")
     eq(body.lanes[3].gate, nil, "an unknown run omits the gate")
     eq(body.lanes[3].reported, nil, "no report omits the timestamp")
+end)
+
+-- A lane's outcome is the verdict agents-run or agents-collect recorded, and
+-- its gate is the gate that actually ran: the string "absent" for a read-only
+-- investigation, omitted when the gate is an object or null. verdict.json's
+-- `verdict` wins over the status file, which is only a fallback.
+test("a lane's outcome is its verdict and its gate is the gate that ran", function()
+    local docs = {
+        closed = { verdict = "closed", gate = "absent", diff = { head = "abcdef1234567890" } },
+        tabled = { verdict = "green", gate = { exit_code = 0 } },
+    }
+    local files = {
+        ["/state/agents/runs/one/tasks/t1/status"] = "green\n",
+        ["/state/agents/runs/one/tasks/t1/verdict.json"] = "closed",
+        ["/state/agents/runs/two/tasks/t2/status"] = "green\n",
+        ["/state/agents/runs/two/tasks/t2/verdict.json"] = "tabled",
+    }
+    maki = {
+        fs = {
+            mkdir = function() return true end,
+            read = function(path) return files[path] end,
+        },
+        json = { decode = function(raw) return docs[raw] end },
+        log = { warn = function() end },
+    }
+    local body
+    house.publish(publish_opts({
+        workers = {
+            { id = "a", slug = "one", task = "t1", status = "Idle", pane = "1" },
+            { id = "b", slug = "two", task = "t2", status = "Idle", pane = "2" },
+        },
+        reported = {},
+        encode = function(d) body = d; return "{}" end,
+    }))
+    eq(body.lanes[1].outcome, "closed")
+    eq(body.lanes[1].gate, "absent")
+    eq(body.lanes[1].commit, "abcdef1234567890")
+    eq(body.lanes[2].outcome, "green")
+    eq(body.lanes[2].gate, nil, "a gate object is not drawn")
+end)
+
+test("a lane falls back to the status file when the verdict is unreadable", function()
+    local files = {
+        ["/state/agents/runs/run/tasks/t1/status"] = "failed\n",
+        ["/state/agents/runs/run/tasks/t1/verdict.json"] = "broken",
+    }
+    maki = {
+        fs = {
+            mkdir = function() return true end,
+            read = function(path) return files[path] end,
+        },
+        json = { decode = function() return nil end },
+        log = { warn = function() end },
+    }
+    local body
+    house.publish(publish_opts({
+        workers = { { id = "a", slug = "run", task = "t1", status = "Idle", pane = "1" } },
+        reported = {},
+        encode = function(d) body = d; return "{}" end,
+    }))
+    eq(body.lanes[1].outcome, "failed")
+    eq(body.lanes[1].gate, nil, "a run without a readable verdict has no gate")
+end)
+
+test("a lane with no verdict omits the outcome", function()
+    maki = {
+        fs = {
+            mkdir = function() return true end,
+            read = function() return nil end,
+        },
+        json = { decode = function() return nil end },
+        log = { warn = function() end },
+    }
+    local body
+    house.publish(publish_opts({
+        workers = { { id = "a", slug = "run", task = "t1", status = "Idle", pane = "1" } },
+        reported = {},
+        encode = function(d) body = d; return "{}" end,
+    }))
+    eq(body.lanes[1].outcome, nil, "no verdict omits the outcome")
+    eq(body.lanes[1].gate, nil, "no verdict omits the gate")
 end)
 
 print(string.format("%d passed, %d failed", passed, failed))

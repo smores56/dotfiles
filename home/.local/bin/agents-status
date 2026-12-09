@@ -60,6 +60,9 @@ def lane_detail(lane, now):
     becomes a placeholder and never drops the lane.
     """
     parts = []
+    outcome = lane.get("outcome")
+    if isinstance(outcome, str) and outcome.strip():
+        parts.append(one_line(outcome))
     gate = lane.get("gate")
     if isinstance(gate, str) and gate.strip():
         parts.append("gate " + one_line(gate))

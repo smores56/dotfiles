@@ -449,10 +449,11 @@ local function pane_number(pane)
   return (tostring(pane):gsub("^terminal_", ""))
 end
 
--- The run task behind a lane. agents-run already wrote the phase to
--- <root>/runs/<run>/tasks/<task>/status and the commit to verdict.json, and
--- sessions.lua wrote the report stamp beside the dispatch record. A field the
--- run has not produced yet stays absent instead of rendering as unknown.
+-- The run task behind a lane. agents-run writes the phase to
+-- <root>/runs/<run>/tasks/<task>/status and the verdict, gate, and commit to
+-- verdict.json; sessions.lua wrote the report stamp beside the dispatch record.
+-- A field the run has not produced yet stays absent instead of rendering as
+-- unknown.
 local function lane_run(root, worker, reported)
   local fields = {}
   if type(root) == "string" and root ~= "" then
@@ -469,10 +470,16 @@ local function lane_run(root, worker, reported)
       end
       if task_dir then
         local phase = maki.fs.read(task_dir .. "/status")
-        if type(phase) == "string" and trim(phase) ~= "" then
-          fields.gate = trim(phase)
-        end
         local verdict = read_json(task_dir .. "/verdict.json")
+        local outcome = type(verdict) == "table" and verdict.verdict or nil
+        if type(outcome) ~= "string" or trim(outcome) == "" then outcome = phase end
+        if type(outcome) == "string" and trim(outcome) ~= "" then
+          fields.outcome = trim(outcome)
+        end
+        local gate = type(verdict) == "table" and verdict.gate or nil
+        if type(gate) == "string" and trim(gate) ~= "" then
+          fields.gate = trim(gate)
+        end
         local diff = type(verdict) == "table" and verdict.diff or nil
         if type(diff) == "table" and type(diff.head) == "string" and diff.head ~= "" then
           fields.commit = diff.head
@@ -487,7 +494,8 @@ end
 
 -- The lanes array the status pane reads: the same workers the digest counted,
 -- in their sorted order. A worker with no status or pane omits that key, and a
--- run that has not produced a gate, commit, or report omits that field.
+-- run that has not produced an outcome, gate, commit, or report omits that
+-- field.
 local function lane_rows(workers, root, reported)
   local rows = {}
   for _, worker in ipairs(workers or {}) do
