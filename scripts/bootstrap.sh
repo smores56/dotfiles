@@ -11,7 +11,7 @@ ROOT=${BOOTSTRAP_ROOT:-$HOME/Repos}
 die() { printf 'bootstrap: %s\n' "$*" >&2; exit 1; }
 log() { printf 'bootstrap: %s\n' "$*"; }
 
-[ "$(uname -s)" = Darwin ] && die "macOS keeps its clone under ~/.local/state; run its scripts/install-mise.sh instead"
+[ "$(uname -s)" = Darwin ] && die "on macOS, clone to ~/Repos/github.com/smores56/dotfiles and run its scripts/install-mise.sh instead"
 
 case $REMOTE in
     https://*) path=${REMOTE#https://} ;;

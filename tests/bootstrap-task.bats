@@ -610,11 +610,7 @@ EOF
     run env -i HOME="$h" PATH="$fake:/usr/bin:/bin" DOTFILES_ENVS=identity \
         sh "$tree/scripts/install-mise.sh"
     assert_success
-    if [ "$os" = Darwin ]; then
-        want=$h/.local/state/dotfiles
-    else
-        want=$h/Repos/github.com/smores56/dotfiles
-    fi
+    want=$h/Repos/github.com/smores56/dotfiles
     run grep -qF -- "--from-dir $want --config-dir global" "$log"
     assert_success
 }
@@ -622,7 +618,6 @@ EOF
 # smortress reaches its checkout through ~/Repos -> /srv/git; mise's state and the
 # prune that reads it key records by the physical path, so the installer must too.
 @test "install-mise names a checkout behind a linked root by its physical path" {
-    [ "$os" != Darwin ] || skip "the Mac keeps its checkout under its state dir"
     h=$BATS_TEST_TMPDIR/home
     local fake=$BATS_TEST_TMPDIR/fake-bin
     local log=$BATS_TEST_TMPDIR/install-mise.log

@@ -9,8 +9,3 @@ home/.config/opencode/.env
 # environments in miserc.local.toml, the dotfile groups in config.local.toml.
 miserc.local.toml
 config.local.toml
-# The work Mac keeps this checkout in its state directory, where the scripts keep
-# their own stamps.
-/secrets.sha256
-/*.stamp
-/git-maintenance.version

@@ -41,8 +41,8 @@ The checkout is `~/Repos/github.com/smores56/dotfiles`. The only link into it is
 `~/.config/mise`, which points at its `global/` directory, so the machine config
 is mise's global config and every `mise` command works from any directory.
 
-On the work Mac, clone this repository to `~/.local/state/dotfiles` and run
-`~/.local/state/dotfiles/scripts/install-mise.sh`. `scripts/install-homebrew.sh`
+On the work Mac, clone this repository to `~/Repos/github.com/smores56/dotfiles`
+and run its `scripts/install-mise.sh`. `scripts/install-homebrew.sh`
 is the one step that asks for an admin password (it writes `/opt/homebrew`);
 everything else runs as the user. The work Mac installs none of the personal
 credentials in `secrets/dotfiles.json` and has no SOPS identity, tailnet route
@@ -63,7 +63,7 @@ that list deploys nothing and says to run `sh scripts/detect-envs.sh --save`.
 
 | If it fails with | Do this |
 | --- | --- |
-| `macOS keeps its clone under ~/.local/state` | run `~/.local/state/dotfiles/scripts/install-mise.sh` instead |
+| `on macOS, clone to ~/Repos/...` | run `~/Repos/github.com/smores56/dotfiles/scripts/install-mise.sh` instead |
 | `has no dotfile_groups` or `selects [...] but the environments need [...]` | run `sh scripts/detect-envs.sh --save` from the checkout, then re-run |
 | `conflicting dotfile declarations` | run `sh scripts/detect-envs.sh --save` from the checkout, then re-run |
 | `not a plain clone` | remove the old checkout and re-run |
@@ -118,7 +118,9 @@ Fedora, zsh on macOS) and only load `~/.config/shell/env.sh`, which fish
 imports too.
 
 Git commits as `Sam Mohr <sam@sammohr.dev>` on personal checkouts and
-`<smohr@blitzy.com>` on work ones; the work Mac is work everywhere. Each
+`<smohr@blitzy.com>` on work ones; the work Mac is work everywhere except its
+personal clones under `~/Repos`, which push with a hand-placed
+`~/.config/gh/personal-pat`. Each
 machine has one GitHub token, used by git over https through `gh`: on personal
 machines it is `~/.config/gh/token`, exported as `GH_TOKEN`; on the work Mac it
 is set by hand with `gh auth login` and never comes from the cipher.
