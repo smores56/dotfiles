@@ -12,6 +12,10 @@ session_serialization false
 web_sharing "on"
 show_startup_tips false
 
+// One bar instead of two: the compact bar holds the mode, the tabs, the inbox
+// symbols and the session name, and the pane gets the other line back.
+default_layout "minimal"
+
 theme "ansi"
 
 // One constant session per machine, so a bare zellij lands where the launchers do.
@@ -25,6 +29,9 @@ pane_frame_style "titles"
 ui {
     pane_frames {
         rounded_corners true
+        // The bars draw "Zellij (main)"; the name is noise once every machine
+        // runs one constant session. Keeps the branding, drops the parens.
+        hide_session_name true
     }
 }
 

@@ -1,0 +1,10 @@
+// One line of chrome: the compact bar carries the mode, the tabs, the inbox
+// symbols and the session name, so the tab bar and status bar are both gone.
+// It sits on top, where the tab bar used to be; swap the two `pane` lines to
+// put it back at the bottom.
+layout {
+    pane size=1 borderless=true {
+        plugin location="compact-bar"
+    }
+    pane
+}
