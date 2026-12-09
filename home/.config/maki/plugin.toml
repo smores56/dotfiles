@@ -5,9 +5,10 @@ min_maki_version = "0.7.4"
 [permissions]
 fs_read = true
 fs_write = true
-# The title completion and the read-only account status are the only egress.
+# Title completion and the read-only account status call neuralwatt; the
+# `search` tool calls TinySearch.
 net = true
-net_hosts = ["api.neuralwatt.com"]
+net_hosts = ["api.neuralwatt.com", "api.search.tinyfish.ai"]
 # Part of the tool.*.input layer's broad set, and the grant inbox delivery needs
 # to start an idle session for an observation (maki.session.notify wake).
 agent = true
