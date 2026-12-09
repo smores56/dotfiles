@@ -68,10 +68,22 @@ _env_f=${XDG_CONFIG_HOME:-$HOME/.config}/gh/token
 # read fails at a missing final newline, but the token is still read.
 [ -r "$_env_f" ] && { read -r GH_TOKEN <"$_env_f" || [ -n "$GH_TOKEN" ]; } && export GH_TOKEN
 
+# OpenCode's provider keys, decrypted to one mode-600 file. A shell gets them
+# for --standalone and one-off runs; the shared service is a separate process
+# and is given the same pair by `opencode service set env`.
+_env_f=${XDG_CONFIG_HOME:-$HOME/.config}/opencode/.env
+if [ -r "$_env_f" ]; then
+    while IFS='=' read -r _env_k _env_v; do
+        case $_env_k in
+            NEURALWATT_API_KEY|TINYFISH_API_KEY) export "$_env_k=$_env_v" ;;
+        esac
+    done <"$_env_f"
+fi
+
 for _env_f in "${XDG_CONFIG_HOME:-$HOME/.config}"/shell/env.d/*.sh; do
     # shellcheck source=/dev/null
     [ -r "$_env_f" ] && . "$_env_f"
 done
 
-unset _env_f _env_p _env_rest _env_ifs
+unset _env_f _env_p _env_rest _env_ifs _env_k _env_v
 unset -f _env_front

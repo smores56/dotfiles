@@ -67,6 +67,7 @@ EOF
 
     secrets_env=$home/.config/maki/.env
     auth_file=$home/.local/state/maki/auth/neuralwatt.json
+    opencode_env=$home/.config/opencode/.env
     token=$home/.config/gh/token
     ssh_key=$home/.ssh/id_smortress
     zellij_token=$home/.config/zellij/web-token
@@ -117,6 +118,12 @@ mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
     # The same shape `maki auth login neuralwatt` writes.
     assert_equal "$(cat "$auth_file" 2>/dev/null)" '{"api_key":"nw-test"}'
     assert_equal "$(mode_of "$auth_file" 2>/dev/null)" 600
+    # Both OpenCode provider keys, in one mode-600 env file.
+    run grep -qx 'NEURALWATT_API_KEY=nw-test' "$opencode_env"
+    assert_success
+    run grep -qx 'TINYFISH_API_KEY=tf-test' "$opencode_env"
+    assert_success
+    assert_equal "$(mode_of "$opencode_env" 2>/dev/null)" 600
     assert_equal "$(cat "$token" 2>/dev/null)" ghp_test
     assert_equal "$(mode_of "$token" 2>/dev/null)" 600
 }
@@ -274,6 +281,18 @@ mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
     assert_equal "$(decrypts)" "$((before + 1))"
 }
 
+@test "a deleted OpenCode env is restored without a changed file" {
+    run secrets
+    assert_success
+    rm "$opencode_env"
+    before=$(decrypts)
+    run secrets
+    assert_success
+    run grep -qx 'NEURALWATT_API_KEY=nw-test' "$opencode_env"
+    assert_success
+    assert_equal "$(decrypts)" "$((before + 1))"
+}
+
 @test "a loosened Neuralwatt auth is tightened without decrypting" {
     run secrets
     assert_success
@@ -299,6 +318,7 @@ mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
     assert_success
     assert [ -e "$secrets_env" ]
     assert [ -e "$auth_file" ]
+    assert [ -e "$opencode_env" ]
     assert [ -e "$ssh_key" ]
     assert [ -e "$token" ]
     mkdir -p "$(dirname "$zellij_token")" "$(dirname "$matcha_pass")"
@@ -310,7 +330,7 @@ mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
     mise_env=desktop,work
     run secrets
     assert_success
-    for f in "$secrets_env" "$auth_file" "$ssh_key" "$zellij_token" "$matcha_pass" "$state"; do
+    for f in "$secrets_env" "$auth_file" "$opencode_env" "$ssh_key" "$zellij_token" "$matcha_pass" "$state"; do
         refute [ -e "$f" ]
     done
     assert_equal "$(cat "$token")" ghp_hand

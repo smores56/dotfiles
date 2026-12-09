@@ -131,8 +131,8 @@ them into mode-600 files that only their one consumer reads.
 
 | Key | What it is | Lands in |
 | --- | --- | --- |
-| `NEURALWATT_API_KEY` | from 1Password | `~/.local/state/maki/auth/neuralwatt.json`, the same file `maki auth login neuralwatt` writes |
-| `TINYFISH_API_KEY` | from 1Password | `~/.config/maki/.env`, read by maki at startup |
+| `NEURALWATT_API_KEY` | from 1Password | `~/.local/state/maki/auth/neuralwatt.json`, the same file `maki auth login neuralwatt` writes, and `~/.config/opencode/.env` |
+| `TINYFISH_API_KEY` | from 1Password | `~/.config/maki/.env`, read by maki at startup, and `~/.config/opencode/.env` |
 | `GITHUB_PERSONAL_PAT` | fine-grained: Contents read/write on my repos, Issues read/write on `smores56/ai-sdlc-state` | `~/.config/gh/token` on personal machines |
 | `SMORTRESS_SSH_KEY` | one ECDSA P-384 private key for `ssh smortress` (the interim type until the fleet's sshd parses the ML-DSA hybrid); revoking a laptop is a tailnet change, rotating the key one sops edit | `~/.ssh/id_smortress`, mode 600 |
 | `ZELLIJ_WEB_TOKEN` | the smortress web terminal's login token (`zellij web --create-token`); it never expires, so this file is the one credential a machine keeps | `~/.config/zellij/web-token`, mode 600, read by `zellij-remote` |
@@ -145,6 +145,17 @@ On a personal machine, `NEURALWATT_API_KEY`, `TINYFISH_API_KEY` and
 `SMORTRESS_SSH_KEY` are required: a cipher without one of them fails the run
 and leaves the files alone. A work machine installs none of them, and
 `decrypt-secrets.sh` removes any copy an older run left behind.
+
+OpenCode gets both keys twice over: `~/.config/opencode/.env` (mode 600) is read
+by `/shell/env.sh` for shells and one-off runs, and the shared background
+service, which never inherits a shell, is given the same pair with
+`opencode service set env` (see `opencode service get env`). Neuralwatt is a
+built-in model provider and TinyFish a built-in web search provider, so
+`home/.config/opencode/opencode.json` only names TinyFish as the search provider;
+it sets no model, so `/models` picks one per session. Setting or unsetting the
+service env stops the service, and its next start reads the new values. The TUI
+settings live in `home/.config/opencode/cli.json` (theme, permissions, tabs); the
+machine-private `service.json` and the decrypted `.env` sit beside it, unmanaged.
 
 Decrypting uses any enrolled YubiKey (`~/.config/sops/fido2-identity.txt`): sops
 asks the identity command for each stanza's recipient, so one matching key costs
