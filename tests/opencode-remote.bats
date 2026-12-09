@@ -14,6 +14,11 @@ setup() {
     # split argument or a credential leak shows up.
     cat >"$home/.opencode/bin/opencode" <<'EOF'
 #!/bin/sh
+# The local-service probe is silent; FAKE_SERVICE_UP says whether it answers.
+if [ "$1" = "--server" ] && [ "$2" = "http://127.0.0.1:49374" ] && [ "$3" = "api" ] && [ "$4" = "server.info" ]; then
+    if [ "${FAKE_SERVICE_UP:-0}" = 1 ]; then exit 0; fi
+    exit 1
+fi
 {
     printf 'arg=%s\n' "$@"
     printf 'password=%s\n' "${OPENCODE_PASSWORD-}"
@@ -25,10 +30,11 @@ printf '%s\n' "${FAKE_HOSTNAME:-smorespro}"
 EOF
     chmod +x "$home/.opencode/bin/opencode" "$bin/uname"
     export PATH=$bin:$PATH HOME=$home XDG_CONFIG_HOME=$home/.config
-    unset OPENCODE_REMOTE_URL OPENCODE_LOCAL OPENCODE_PASSWORD FAKE_HOSTNAME
+    unset OPENCODE_REMOTE_URL OPENCODE_LOCAL OPENCODE_PASSWORD FAKE_HOSTNAME FAKE_SERVICE_UP
 }
 
 password_file() { printf '%s/.config/opencode/remote-password' "$home"; }
+local_service() { printf '{"password":"local-pw"}\n' >"$home/.config/opencode/service.json"; }
 
 @test "the default runs the installed binary against smortress" {
     printf 'pw-test\n' >"$(password_file)"
@@ -66,6 +72,39 @@ password_file() { printf '%s/.config/opencode/remote-password' "$home"; }
     assert_line 'arg=run'
     assert_line 'arg=hello'
     refute_line 'arg=--server'
+}
+
+@test "a running local service is reused instead of starting another" {
+    local_service
+    export FAKE_SERVICE_UP=1
+    run sh "$local_script" run hello
+    assert_success
+    run cat "$CALLS"
+    assert_line 'arg=--server'
+    assert_line 'arg=http://127.0.0.1:49374'
+    assert_line 'arg=run'
+    assert_line 'arg=hello'
+    assert_line 'password=local-pw'
+}
+
+@test "OPENCODE_LOCAL=1 reuses the running local service too" {
+    local_service
+    export FAKE_SERVICE_UP=1
+    run env OPENCODE_LOCAL=1 sh "$script" run hello
+    assert_success
+    run cat "$CALLS"
+    assert_line 'arg=--server'
+    assert_line 'arg=http://127.0.0.1:49374'
+    assert_line 'password=local-pw'
+}
+
+@test "a stopped local service falls back to the CLI's managed service" {
+    local_service
+    run sh "$local_script" run hello
+    assert_success
+    run cat "$CALLS"
+    refute_line 'arg=--server'
+    refute_line 'password=local-pw'
 }
 
 @test "an explicit server is the caller's, not stacked" {

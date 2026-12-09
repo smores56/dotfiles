@@ -2,4 +2,11 @@
 # The smorespro-local OpenCode service: the escape from the remote default.
 set -eu
 
-exec "${HOME:?}/.opencode/bin/opencode" "$@"
+case $0 in
+    */*) self=$0 ;;
+    *) self=$(command -v "$0" 2>/dev/null || printf '%s\n' "$0") ;;
+esac
+dir=$(CDPATH='' cd -- "$(dirname "$self")" && pwd -P)
+OPENCODE_LOCAL=1
+export OPENCODE_LOCAL
+exec "$dir/opencode" "$@"

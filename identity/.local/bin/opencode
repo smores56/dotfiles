@@ -15,6 +15,7 @@ real=$HOME/.opencode/bin/opencode
 config=${XDG_CONFIG_HOME:-$HOME/.config}
 url=${OPENCODE_REMOTE_URL:-https://opencode.stonecat-jazz.ts.net}
 password_file=$config/opencode/remote-password
+local_url=http://127.0.0.1:49374
 
 if [ ! -x "$real" ]; then
     printf 'opencode: no binary at %s\n' "$real" >&2
@@ -22,7 +23,8 @@ if [ ! -x "$real" ]; then
     exit 1
 fi
 
-if [ "$(uname -n)" = smortress ] || [ "${OPENCODE_LOCAL:-0}" = 1 ]; then
+# smortress serves the same endpoint locally; no shim or remote password needed.
+if [ "$(uname -n)" = smortress ]; then
     exec "$real" "$@"
 fi
 
@@ -40,6 +42,30 @@ case ${1:-} in
         exec "$real" "$@"
         ;;
 esac
+
+# The desktop app and the CLI share one local store. When the app's service
+# already owns the port, connect to it with the service password instead of
+# asking the CLI to start a second service on the same port. The host's own
+# service.json covers the case where the CLI started the service instead.
+use_local_service() {
+    for service in \
+        "$HOME/.var/app/ai.opencode.opencode/config/opencode/service.json" \
+        "$config/opencode/service.json"; do
+        [ -r "$service" ] || continue
+        password=$(sed -n 's/.*"password"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$service")
+        [ -n "$password" ] || continue
+        if OPENCODE_PASSWORD=$password "$real" --server "$local_url" api server.info >/dev/null 2>&1; then
+            OPENCODE_PASSWORD=$password
+            export OPENCODE_PASSWORD
+            exec "$real" --server "$local_url" "$@"
+        fi
+    done
+    exec "$real" "$@"
+}
+
+if [ "${OPENCODE_LOCAL:-0}" = 1 ]; then
+    use_local_service "$@"
+fi
 
 if [ ! -r "$password_file" ]; then
     printf 'opencode: no server password at %s\n' "$password_file" >&2
