@@ -342,6 +342,8 @@ exp_() { # exp_ <name>: an abbreviation's expansion, or nothing
     assert_output yazi
     run --separate-stderr exp_ g
     assert_output lazygit
+    run --separate-stderr exp_ o
+    assert_output opencode
     run --separate-stderr exp_ l
     assert_output 'eza --icons --group-directories-first -lh'
     run --separate-stderr exp_ m

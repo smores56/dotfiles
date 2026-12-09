@@ -288,6 +288,18 @@ setup_file() {
     assert_output "$h/.local/bin:$h/.local/share/mise/shims:/usr/bin:/bin"
 }
 
+# The opencode installer keeps its binary in ~/.opencode/bin and touches no rc
+# file; it queues behind the wrappers and mise shims.
+@test "opencode's installer directory joins PATH when it exists" {
+    use_home base-home
+    run in_h sh -c '. "$HOME/.config/shell/env.sh"; printf %s "$PATH"'
+    assert_output "$h/.local/bin:$h/.local/share/mise/shims:/usr/bin:/bin"
+    refute_output --partial "$h/.opencode/bin"
+    mkdir -p "$h/.opencode/bin"
+    run in_h sh -c '. "$HOME/.config/shell/env.sh"; printf %s "$PATH"'
+    assert_output "$h/.local/bin:$h/.local/share/mise/shims:$h/.opencode/bin:/usr/bin:/bin"
+}
+
 @test "every shell exports GH_TOKEN, the pager and its own ZDOTDIR" {
     [ -n "$zsh_bin" ] || skip "zsh not installed"
     use_home base-home
