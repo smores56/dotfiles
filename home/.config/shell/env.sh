@@ -25,8 +25,8 @@ _env_front "${XDG_DATA_HOME:-$HOME/.local/share}/mise/shims"
 _env_front "$HOME/.local/bin"
 export PATH
 
-export EDITOR=hx
-export VISUAL=hx
+export EDITOR=ms
+export VISUAL=ms
 export PAGER=bat
 export BAT_THEME=ansi
 export MANPAGER="sh -c 'col -bx | bat -l man -p'"

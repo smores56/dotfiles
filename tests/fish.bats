@@ -241,7 +241,7 @@ assert_no_fish_noise() {
 @test "non-interactive fish imports the shared env" {
     use_home personal-home
     run --separate-stderr fc_ 'echo $PATH[1] $PAGER $EDITOR'
-    assert_output "$h/.local/bin bat hx"
+    assert_output "$h/.local/bin bat ms"
     assert_no_fish_noise
 }
 

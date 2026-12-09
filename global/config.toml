@@ -40,6 +40,9 @@ shellcheck = "0.11.0"
 "github:Gobidev/pfetch-rs" = "3.1.1"
 "aqua:junegunn/fzf" = "0.75.0"
 "aqua:helix-editor/helix" = "25.07.1"
+# Mitos is Helix's selection-first successor; no aqua entry, so its GitHub
+# release assets are the source. The binary is `ms`.
+"github:mitos-editor/mitos" = "0.3.0"
 "aqua:jesseduffield/lazygit" = "0.66.3"
 # Upstream's 0.46.1 has no `zellij remote`; smores56/zellij-build publishes the
 # pinned commit from 0.47.0's line, plus the CLI switch-session, terminal
