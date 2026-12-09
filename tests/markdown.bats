@@ -141,12 +141,19 @@ PY
 
     run env HOME="$fake_home" XDG_CONFIG_HOME="$fake_home/.config" rumdl check "$prose_file"
     assert_output --partial "[MD013]"
-    assert_output --partial "exceeds 120"
+    # semantic-line-breaks reports the packing it would do, not the width.
+    assert_output --partial "semantic line breaks"
+
+    # 120 is the configured threshold, not a coincidence: the same paragraph
+    # sits inside a 400-column limit without complaint.
+    run env HOME="$fake_home" XDG_CONFIG_HOME="$fake_home/.config" \
+        rumdl check --config 'MD013.line-length=400' "$prose_file"
+    assert_success
 }
 
 @test "the rumdl LSP publishes MD013 at 120 from an arbitrary directory" {
     cd "$elsewhere" || return 1
     run lsp_diagnostic "$fake_home" "$prose_file"
     assert_success
-    assert_output "Line length exceeds 120 characters"
+    assert_output --partial "semantic line breaks"
 }

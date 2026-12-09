@@ -12,12 +12,16 @@ name = "json"
 auto-format = false
 
 # oxide first: Helix takes each feature from the first server offering it, and
-# oxide's backlinks, tags, and daily notes beat a pure linter's.
+# oxide's backlinks, tags, and daily notes beat a pure linter's. rumdl is a
+# formatter here, not a server: its MD013 reports every paragraph whose sentence
+# packing the reflow will change, which is every paragraph until it is written.
 [[language]]
 name = "markdown"
 auto-format = true
-language-servers = ["markdown-oxide", "harper", "rumdl"]
-formatter = { command = "rumdl", args = ["fmt", "-"] }
+language-servers = ["markdown-oxide", "harper"]
+# --silent keeps remaining diagnostics out of stdout: without it the formatter
+# prepends them to the formatted buffer Helix reads back.
+formatter = { command = "rumdl", args = ["fmt", "--silent", "-"] }
 
 [[language]]
 name = "toml"
@@ -32,12 +36,28 @@ args = ["server"]
 command = "taplo"
 args = ["lsp", "stdio"]
 
+# harper-ls defaults to a TCP listener; Helix speaks LSP over the process's
+# stdin/stdout, so --stdio is required for the server to answer at all.
 [language-server.harper]
 command = "harper-ls"
+args = ["--stdio"]
 
-[language-server.rumdl]
-command = "rumdl"
-args = ["server"]
+# Helix answers the server's workspace/configuration pull with this table, which
+# is why every key sits under the `harper-ls` root it insists on.
+[language-server.harper.config.harper-ls]
+dialect = "American"
+diagnosticSeverity = "hint"
+# Past the 120 kB default, a file goes unlinted. A novel kept in one document is
+# several times that.
+maxFileLength = 1048576
+
+[language-server.harper.config.harper-ls.linters]
+# "There are 2 spaces where there should be only one" fires on the trailing run
+# a hard break or a paused cursor leaves behind, and on the two spaces a typist
+# puts after a sentence.
+Spaces = false
+# Literary prose runs long on purpose.
+LongSentences = false
 
 [language-server.markdown-oxide]
 command = "markdown-oxide"
