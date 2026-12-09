@@ -73,10 +73,3 @@ location = "~/Pictures/Screenshots"
 [bootstrap.hooks.post-defaults]
 description = "reload the keyboard shortcuts"
 run = "/System/Library/PrivateFrameworks/SystemAdministration.framework/Resources/activateSettings -u || true"
-
-# Grid settings for grid-lane, written beside the tracked lane policy and never
-# into ~/.claude, so normal sessions stay on Claude with their connectors. The
-# primary route is DeepSeek V4.1 Flash 1017; `baseten grid sync` refreshes it.
-[tasks."grid:setup"]
-description = "Write the Baseten Grid settings grid-lane runs worker lanes on"
-run = "baseten grid setup --harness claude --team 'Internal Coding' --config-dir \"${XDG_CONFIG_HOME:-$HOME/.config}/claude-grid\" --primary-route-id 9P2EM0e --yes"
