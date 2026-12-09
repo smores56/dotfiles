@@ -1272,7 +1272,7 @@ mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
     base=$BATS_TEST_TMPDIR/fetch-script
     mkdir -p "$base"
     for name in one two; do
-        git init -q "$base/src-$name"
+        git init -q -b main "$base/src-$name"
         git -C "$base/src-$name" -c user.email=a@b -c user.name=a \
             commit -q --allow-empty -m init
         git clone -q --bare "$base/src-$name" "$base/$name.git"
