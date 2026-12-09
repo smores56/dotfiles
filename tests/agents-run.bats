@@ -131,6 +131,29 @@ start_thing() {
         --worktree "$worktree" --gate 'true' --goal 'make the thing'
 }
 
+# no_gate_contract <run> <task> [<worktree> <base>]: a read-only task's contract.
+# agents-run start requires a gate, so a task dispatched without one is written
+# the way the dispatcher will write it: no `gate` key, and maybe no worktree.
+no_gate_contract() {
+    local run=$1 task=$2 dir=$XDG_STATE_HOME/agents/runs/$1/tasks/$2
+    mkdir -p "$dir/inbox"
+    {
+        printf 'schema = 1\n'
+        printf 'run = "%s"\n' "$run"
+        printf 'task = "%s"\n' "$task"
+        printf 'goal = "inspect"\n'
+        printf 'repo = "%s"\n' "$repo"
+        if [ -n "${3-}" ]; then
+            printf 'base = "%s"\n' "$4"
+            printf 'worktree = "%s"\n' "$3"
+        fi
+        printf 'deadline_s = 3600\n'
+        printf 'interactive = true\n'
+        printf 'created = "2024-01-01T00:00:00Z"\n'
+    } >"$dir/task.toml"
+    printf 'pending\n' >"$dir/status"
+}
+
 @test "exec pipes the brief and records facts, never a verdict" {
     start_thing
     assert_success
@@ -311,4 +334,45 @@ CHILD
     assert_success
     run python3 -c 'import json,sys; d=json.load(open(sys.argv[1]))["diff"]; assert (d["files"], d["insertions"], d["deletions"]) == (1, 1, 0), d' "$run_dir/tasks/thing/verdict.json"
     assert_success
+}
+
+@test "collect closes a task whose contract has no gate" {
+    no_gate_contract run1 thing "$worktree" "$(git -C "$worktree" rev-parse HEAD)"
+    git -C "$worktree" commit -q --allow-empty -m "chore: inspect"
+
+    run "$agent" collect --task-dir "$run_dir/tasks/thing"
+    assert_success
+    run python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["verdict"] == "closed", d; assert d["gate"] == "absent", d; assert d["diff"]["head"] != d["diff"]["base"]' "$run_dir/tasks/thing/verdict.json"
+    assert_success
+    assert_equal "$(cat "$run_dir/tasks/thing/status")" closed
+}
+
+@test "collect closes a no-gate task that has no worktree" {
+    no_gate_contract run1 thing
+
+    run "$agent" collect --task-dir "$run_dir/tasks/thing"
+    assert_success
+    run python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["verdict"] == "closed", d; assert d["gate"] == "absent", d; assert d["diff"] is None, d' "$run_dir/tasks/thing/verdict.json"
+    assert_success
+    assert_equal "$(cat "$run_dir/tasks/thing/status")" closed
+}
+
+@test "collect fails a gated task whose gate produced no result" {
+    start_thing
+    assert_success
+    python3 - "$run_dir/tasks/thing/task.toml" <<'PY'
+import sys
+path = sys.argv[1]
+text = open(path, encoding="utf-8").read().replace('gate = "true"', 'gate = ""')
+open(path, "w", encoding="utf-8").write(text)
+PY
+    commit_child
+    run "$agent" exec --task-dir "$run_dir/tasks/thing" --child "$BATS_TEST_TMPDIR/child"
+    assert_success
+
+    run "$agent" collect --task-dir "$run_dir/tasks/thing"
+    assert_failure
+    run python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["verdict"] == "failed", d; assert d["gate"] is None, d; assert any("gate produced no result" in r for r in d["reasons"]), d' "$run_dir/tasks/thing/verdict.json"
+    assert_success
+    assert_equal "$(cat "$run_dir/tasks/thing/status")" failed
 }

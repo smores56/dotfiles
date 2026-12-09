@@ -64,6 +64,18 @@ json.dump({"run": run, "task": task, "tab": "agents", "name": ident, "pane": pan
 PY
 }
 
+# resting <name> <pane> <status>: one lane in the status pane's document.
+# The pane is the number housekeeping writes, not the terminal_ id a mapping has.
+resting() {
+    mkdir -p "$XDG_STATE_HOME/agents"
+    python3 - "$XDG_STATE_HOME/agents/status.json" "$1" "$2" "$3" <<'PY'
+import json, sys
+path, name, pane, status = sys.argv[1:]
+json.dump({"updated": 1, "lanes": [{"name": name, "pane": pane, "status": status}]},
+          open(path, "w"))
+PY
+}
+
 # age <path> <seconds>: move a mapping's mtime that many seconds into the past.
 age() {
     python3 - "$1" "$2" <<'PY'
@@ -621,4 +633,64 @@ PY
     verdict run1 task1 closed
     run test ! -d "$XDG_STATE_HOME/agents/queue"
     assert_success
+}
+
+@test "a resting lane with a live pane is reported once and not collected" {
+    worker w1 run1 task1 terminal_7
+    task_dir run1 task1
+    export AGENTS_COLLECT_SWEEP_S=0.1
+    resting w1 7 Idle
+    : >"$EVENTS"
+    watch_inbox
+    assert_equal "$daemon_status" 0
+    [ "$(inbox_count)" -eq 1 ]
+    assert_inbox 'lane w1'
+    assert_inbox 'terminal_7'
+    assert_inbox 'Idle'
+    refute_log 'agents-run collect'
+}
+
+@test "a resting lane that changes status is reported again" {
+    worker w1 run1 task1 terminal_7
+    task_dir run1 task1
+    export AGENTS_COLLECT_SWEEP_S=0.1
+    resting w1 7 Idle
+    : >"$EVENTS"
+    "$collector" --session host >"$OUT" 2>&1 &
+    pid=$!
+    i=0
+    while [ "$i" -lt 100 ]; do
+        [ "$(inbox_count)" -ge 1 ] && break
+        sleep 0.1
+        i=$((i + 1))
+    done
+    resting w1 7 NeedsYou
+    i=0
+    while [ "$i" -lt 100 ]; do
+        [ "$(inbox_count)" -ge 2 ] && break
+        sleep 0.1
+        i=$((i + 1))
+    done
+    sleep 0.3
+    kill -TERM "$pid" 2>/dev/null
+    wait "$pid"
+    daemon_status=$?
+    assert_equal "$daemon_status" 0
+    [ "$(inbox_count)" -eq 2 ]
+    assert_inbox 'NeedsYou'
+    refute_log 'agents-run collect'
+}
+
+@test "a lane whose pane is gone is not reported as resting" {
+    worker w1 run1 task1 terminal_7
+    task_dir run1 task1
+    printf '{"verdict": "green"}\n' >"$RUNS/run1/tasks/task1/verdict.json"
+    export AGENTS_COLLECT_SWEEP_S=0.1
+    resting w1 7 Idle
+    printf '[]\n' >"$PANES"
+    : >"$EVENTS"
+    watch
+    assert_equal "$daemon_status" 0
+    [ "$(inbox_count)" -eq 0 ]
+    refute_log 'agents-run collect'
 }

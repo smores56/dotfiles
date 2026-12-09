@@ -332,9 +332,11 @@ def cmd_collect(args):
     contract = read_contract(os.path.join(task_dir, "task.toml"))
     if not contract:
         fail("%s has no readable task.toml" % task_dir)
-    worktree = contract["worktree"]
-    base = contract["base"]
+    worktree = contract.get("worktree")
+    base = contract.get("base")
     interactive = bool(contract.get("interactive"))
+    # A read-only investigation has no worktree; its contract may omit both.
+    tree = worktree if isinstance(worktree, str) and worktree and is_work_tree(worktree) else None
 
     result_file = os.path.join(task_dir, "result.json")
     facts = None
@@ -354,10 +356,25 @@ def cmd_collect(args):
         except ValueError:
             question = {"unreadable": inbox}
 
-    head = rev(worktree)
-    dirty = git(worktree, "status", "--porcelain").stdout.strip()
-    diff = shortstat(base, head, worktree)
-    gate = None if args.no_gate else run_gate(contract["gate"], worktree, os.path.join(task_dir, "log"))
+    if tree is not None:
+        head = rev(tree)
+        dirty = git(tree, "status", "--porcelain").stdout.strip()
+        diff = shortstat(base, head, tree) if isinstance(base, str) and base else None
+    else:
+        head = None
+        dirty = ""
+        diff = None
+    # A contract with no `gate` key belongs to a read-only investigation: there
+    # is nothing to run, so it closes rather than pretending a gate passed. A
+    # declared gate that cannot run is failed, never green.
+    declared = "gate" in contract
+    command = contract.get("gate")
+    gate = None
+    gate_ran = False
+    if declared and not args.no_gate and tree is not None \
+            and isinstance(command, str) and command.strip():
+        gate = run_gate(command, tree, os.path.join(task_dir, "log"))
+        gate_ran = True
 
     reasons = []
     if question is not None:
@@ -369,17 +386,28 @@ def cmd_collect(args):
         reasons.append("result.json belongs to another task")
     elif facts.get("exit_code") != 0:
         reasons.append("the child exited %s" % facts.get("exit_code"))
-    if head == base:
-        reasons.append("no commit: HEAD is still the base commit")
-    if dirty:
-        reasons.append("uncommitted changes: %d paths" % len(dirty.splitlines()))
-    if gate is not None and gate["exit_code"] != 0:
-        reasons.append("gate exited %s" % gate["exit_code"])
+    if declared:
+        if tree is None:
+            reasons.append("no worktree: the gate has nowhere to run")
+        else:
+            if head == base:
+                reasons.append("no commit: HEAD is still the base commit")
+            if dirty:
+                reasons.append("uncommitted changes: %d paths" % len(dirty.splitlines()))
+        if not args.no_gate:
+            if not gate_ran:
+                reasons.append("gate produced no result")
+            elif gate["exit_code"] != 0:
+                reasons.append("gate exited %s" % gate["exit_code"])
 
     if question is not None:
         verdict = "blocked"
     elif facts is None and not interactive:
         verdict = "killed"
+    elif not declared:
+        verdict = "closed"
+    elif not args.no_gate and not gate_ran:
+        verdict = "failed"
     elif reasons:
         verdict = "red"
     elif gate is None:
@@ -388,7 +416,8 @@ def cmd_collect(args):
         verdict = "green"
 
     elapsed = facts.get("seconds") if facts else None
-    over = elapsed is not None and elapsed > contract["deadline_s"]
+    deadline = contract.get("deadline_s")
+    over = elapsed is not None and isinstance(deadline, (int, float)) and elapsed > deadline
     verdict_file = os.path.join(task_dir, "verdict.json")
     write_atomic(
         verdict_file,
@@ -399,7 +428,7 @@ def cmd_collect(args):
                 "task": contract["task"],
                 "verdict": verdict,
                 "reasons": reasons,
-                "gate": gate,
+                "gate": gate if declared else "absent",
                 "diff": diff,
                 "dirty": dirty,
                 "question": question,
@@ -412,7 +441,7 @@ def cmd_collect(args):
     )
     write_atomic(os.path.join(task_dir, "status"), verdict + "\n")
     print(json.dumps({"task": contract["task"], "verdict": verdict, "reasons": reasons, "verdict_file": verdict_file}))
-    return 0 if verdict == "green" else 1
+    return 0 if verdict in ("green", "closed") else 1
 
 
 def main(argv=None):

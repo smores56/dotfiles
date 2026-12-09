@@ -40,6 +40,8 @@ SESSIONS = agents_zellij.agents_state() / "sessions"
 SID_MAP = agents_zellij.agents_state() / "sid-map.json"
 SID_LOCK = agents_zellij.agents_state() / "sid-map.lock"
 QUEUE = agents_zellij.agents_state() / "queue"
+# Housekeeping rewrites this snapshot of every lane's current status.
+STATUS = agents_zellij.agents_state() / "status.json"
 
 # The shape agents-run accepts: a component that does not match it, or one that
 # is only dots, would escape the runs directory this path is built from.
@@ -47,7 +49,7 @@ ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 # What agents-run records in `status` once the parent has read the task, plus
 # the states this collector settles itself. A `pending`/`running`/`exited` task
 # is still owed a collect.
-VERDICTS = ("green", "red", "blocked", "killed", "unverified", "merged", "closed")
+VERDICTS = ("green", "red", "blocked", "killed", "unverified", "merged", "closed", "failed")
 # The orchestrator cannot see a lane end unless this process tells it; a fixed
 # trailing token lets it grep its inbox for exactly these notices.
 END_MARKER = "[lane-end]"
@@ -62,6 +64,13 @@ RETRY_MAX_S = float(os.environ.get("AGENTS_COLLECT_RETRY_MAX_S", "60"))
 # that closed before its marker could be recorded; the sweep retires it. The
 # knob lets the suites age a record instead of waiting a day.
 RECORD_TTL_S = float(os.environ.get("AGENTS_RECORD_TTL_SECONDS") or "86400")
+# A resting lane still has a live pane, so no exit event will ever collect it.
+# The timer is only a reporting loop; the suite shrinks it to watch one tick.
+SWEEP_INTERVAL_S = float(os.environ.get("AGENTS_COLLECT_SWEEP_S") or "60")
+# The pane statuses that mean the lane is waiting on the orchestrator, not
+# working: it needs an answer or a deliberate close, and either way the
+# orchestrator must hear about it while the pane is still open.
+RESTING = {"idle", "needsyou"}
 
 # Set by the signal handler; the loop and its sleeps read it.
 running = [True]
@@ -77,6 +86,13 @@ retry = {}
 notified = set()
 notify_seq = [0]
 notify_lock = threading.Lock()
+# The last status each lane reported, so a sweep that finds it still resting
+# stays quiet; only a transition speaks.
+last_status = {}
+resting_lock = threading.Lock()
+# The event loop and the timer both sweep; two sweeps can see the same retire
+# before either unlinks it, so only one may run at a time.
+sweep_lock = threading.Lock()
 
 
 def log(message):
@@ -439,11 +455,14 @@ def collect(path, record, done, live=None):
         return False
     key = (record["run"], record["task"])
     task_dir = RUNS / record["run"] / "tasks" / record["task"]
-    if parked(record):
-        retire_parked(path, record, live)
-        return False
     with worker_lock:
+        # A concurrent collect may have just retired this mapping.
+        if not path.exists():
+            return False
         if key in done or key in active:
+            return False
+        if parked(record):
+            retire_parked(path, record, live)
             return False
         if collected(task_dir):
             done.add(key)
@@ -509,6 +528,13 @@ def retry_loop(done):
         time.sleep(0.5)
 
 
+def sweep_loop(session, done):
+    """Sweep on a timer, so a resting lane is seen while the stream is quiet."""
+    while running[0]:
+        sweep(session, done)
+        pause(SWEEP_INTERVAL_S)
+
+
 def live_panes(session):
     """The panes that can still report, or None when list-panes cannot answer.
 
@@ -529,16 +555,117 @@ def stale(path, now):
         return False
 
 
+def status_lanes():
+    """`{lane name: (pane, status)}` from the status pane's last document.
+
+    Housekeeping rewrites the file, so a missing or partial one is no news, not
+    an empty board; a lane it does not name is simply not tracked.
+    """
+    try:
+        document = json.loads(STATUS.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    lanes = document.get("lanes") if isinstance(document, dict) else None
+    rows = {}
+    for entry in lanes if isinstance(lanes, list) else []:
+        if not isinstance(entry, dict):
+            continue
+        name, status = entry.get("name"), entry.get("status")
+        if not safe_id(name) or not isinstance(status, str) or not status.strip():
+            continue
+        pane = entry.get("pane")
+        rows[name] = (pane if isinstance(pane, str) else None, status.strip())
+    return rows
+
+
+def lane_rest(record, lanes):
+    """The status the board gives this mapping: by name, then by pane number."""
+    row = lanes.get(lane_label(record))
+    if row is not None:
+        return row[1]
+    pane = record.get("pane")
+    if not isinstance(pane, str) or not pane:
+        return None
+    number = pane[len("terminal_"):] if pane.startswith("terminal_") else pane
+    for entry_pane, status in lanes.values():
+        if entry_pane == number:
+            return status
+    return None
+
+
+def orchestrator_session():
+    session = (os.environ.get("MAKI_ORCHESTRATOR_SESSION") or "").strip()
+    if not session or ".." in session or not re.match(r"^[A-Za-z0-9][A-Za-z0-9._-]*$", session):
+        return None
+    return session
+
+
+def queue_prompt(session, text):
+    """Queue one prompt for the orchestrator; best-effort like every notice."""
+    with notify_lock:
+        notify_seq[0] += 1
+        stamp = int(time.time() * 1000) + (notify_seq[0] % 1000)
+    try:
+        directory = QUEUE / session / "inbox"
+        directory.mkdir(parents=True, exist_ok=True)
+        body = json.dumps({"op": "prompt", "text": text}, separators=(",", ":"))
+        write_atomic(directory / ("%d.json" % stamp), body)
+    except OSError as error:
+        log("cannot queue resting notice for %s: %s" % (session, error))
+
+
+def notify_rest(record, status):
+    """Tell the orchestrator a live lane is waiting, with its pane and status."""
+    session = orchestrator_session()
+    if session is None:
+        return
+    text = "lane %s is resting (%s) in pane %s; answer it or close the pane" % (
+        lane_label(record), status, record.get("pane"))
+    queue_prompt(session, text)
+
+
+def watch_rest(path, record, lanes):
+    """Report a live lane's rest once per transition; never collect it.
+
+    A collect waits for the pane to exit, and the lane exits itself once the
+    orchestrator answers; until then the only useful act is the notice. The key
+    is the mapping id, so a later dispatch that reuses the slug speaks afresh.
+    """
+    status = lane_rest(record, lanes)
+    if status is None:
+        return
+    key = path.stem
+    normalized = status.lower()
+    with resting_lock:
+        if normalized not in RESTING:
+            # A return to work re-arms the next rest, so it speaks again.
+            last_status[key] = normalized
+            return
+        if last_status.get(key) == normalized:
+            return
+        last_status[key] = normalized
+    notify_rest(record, status)
+
+
 def sweep(session, done):
+    """One sweep at a time: the event loop and the timer both call it."""
+    with sweep_lock:
+        _sweep(session, done)
+
+
+def _sweep(session, done):
     """Collect every worker whose pane is gone, and retire ancient residue."""
     live = live_panes(session)
     if live is None:
         log("cannot read the pane table; skipping the sweep")
         return
     now = time.time()
+    lanes = status_lanes()
     for path, record in mappings():
         pane = record.get("pane")
         if isinstance(pane, str) and pane and pane in live:
+            # A live pane is never collected; the timer only reports its rest.
+            watch_rest(path, record, lanes)
             continue
         if stale(path, now):
             log("retired stale worker %s (%s)" % (record.get("name") or path.stem, path.stem))
@@ -617,6 +744,7 @@ def main(argv=None):
 
     done = set()
     threading.Thread(target=retry_loop, args=(done,), daemon=True).start()
+    threading.Thread(target=sweep_loop, args=(session, done), daemon=True).start()
     backoff = BACKOFF_FIRST_S
     while running[0]:
         sweep(session, done)
