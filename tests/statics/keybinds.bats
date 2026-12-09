@@ -124,9 +124,29 @@ setup() {
     assert_failure
     run grep -qF '"Mod+Shift+Page_Down" = { action = "column-move-to-workspace secondary", repeat = false }' "$umbriel"
     assert_success
-    # niri-only surface: screenshots, layout presets, centre-visible-columns.
-    run sh -c "grep -v '^#' '$umbriel' | grep -qE 'Print|screenshot|switch-layout|center-visible-columns'"
+    # niri-only surface: layout presets, centre-visible-columns.
+    run sh -c "grep -v '^#' '$umbriel' | grep -qE 'switch-layout|center-visible-columns'"
     assert_failure
+}
+
+@test "screenshots return through Noctalia from the niri chords" {
+    for pair in Print:screenshot-region Ctrl+Print:screenshot-fullscreen \
+        Alt+Print:screenshot-window; do
+        key=${pair%%:*}
+        cmd=${pair##*:}
+        run grep -qF "\"$key\" = { action = \"spawn noctalia msg $cmd\", repeat = false }" "$umbriel" || break
+    done
+    assert_success
+    # niri's screenshot-path moved to Noctalia's output policy.
+    noctalia=$dotfiles_root/desktop/.config/noctalia/config.toml
+    for line in '[shell.screenshot]' 'directory = "~/Pictures/Screenshots"' \
+        'filename_pattern = "Screenshot from %Y-%m-%d %H-%M-%S"' \
+        'save_to_file = true' 'copy_to_clipboard = true'; do
+        run grep -qxF "$line" "$noctalia" || break
+    done
+    assert_success
+    run grep -qF '`Print` opens Noctalia' "$dotfiles_root/desktop/KEYBINDS.md"
+    assert_success
 }
 
 @test "the orchestrator chord runs the one helper from both desktops and a pane" {

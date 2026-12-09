@@ -10,6 +10,15 @@ time_format = "{:%-I:%M %p}"
 font_family = "Google Sans Code"
 avatar_path = "~/.config/noctalia/avatar.png"
 
+# The niri session saved Print captures to one folder with a readable name.
+# Keep that layout, and also put the PNG on the clipboard (the default), so a
+# screenshot can be pasted straight into chat.
+[shell.screenshot]
+directory = "~/Pictures/Screenshots"
+filename_pattern = "Screenshot from %Y-%m-%d %H-%M-%S"
+save_to_file = true
+copy_to_clipboard = true
+
 # The Tailnet plugin's management actions need Tailscale operator access;
 # smorespro's image grants it at boot, and the README has the one-off command.
 [plugins]

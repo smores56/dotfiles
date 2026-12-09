@@ -118,8 +118,10 @@ Calendar left of Slack on `secondary`. Other windows stay, to the right.
 
 `Mod+Ctrl`: `R` previous width preset, `F` expand column, `V` floating/tiling
 focus, `C` center column. Bare `Mod+R` is the next width preset, `Mod+M` maximize-to-edges, `Mod+BracketLeft/Right` consume/expel. `Ctrl+Alt+Delete` quits
-the session. Screenshots have no compositor bind: Umbriel exposes no screenshot
-action, so Noctalia's portal-backed commands or `grim` are the way.
+the session. `Print` opens Noctalia's region screenshot, `Ctrl+Print` captures
+the focused monitor, and `Alt+Print` the focused window. Captures save to
+`~/Pictures/Screenshots` and copy to the clipboard; Umbriel exposes no
+screenshot action, so these spawn Noctalia's IPC instead of a compositor one.
 
 ## Deliberate exceptions
 
@@ -163,6 +165,6 @@ action, so Noctalia's portal-backed commands or `grim` are the way.
   still untested on the Mac.
 - `tests/statics/keybinds.bats` checks the invariants: named workspaces, no old
   `Mod+Ctrl` move layer, Shift only on movement/escalation keys, no bare
-  `ctrl+letter` on macOS, the shared action letters, the `Cmd+Q` exception, and
-  the absence of the three niri-only chords (screenshots, layout presets,
-  centre-visible-columns).
+  `ctrl+letter` on macOS, the shared action letters, the `Cmd+Q` exception, the
+  Noctalia-backed screenshot chords and save policy, and the absence of the two
+  niri-only chords (layout presets, centre-visible-columns).

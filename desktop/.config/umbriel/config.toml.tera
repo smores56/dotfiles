@@ -7,10 +7,11 @@
 # Mod+1..9 / Mod+Shift+1..9 workspace positions). Mod+L is lock below, so the
 # vim right-focus default is the one built-in this table takes over.
 #
-# Translated from the niri session. Three niri binds have no drop-in Umbriel
-# action and are deliberately absent: the Print screenshots (and
-# screenshot-path), Mod+Alt+Space switch-layout prev (only the partial
-# workspace-set-layout toggle exists), and Mod+Ctrl+C center-visible-columns.
+# Translated from the niri session. Two niri binds have no drop-in Umbriel
+# action and are deliberately absent: Mod+Alt+Space switch-layout prev (only
+# the partial workspace-set-layout toggle exists) and Mod+Ctrl+C
+# center-visible-columns. The Print screenshots come back through Noctalia's
+# IPC below, and niri's screenshot-path moves to its [shell.screenshot] block.
 
 [general]
 autostart = ["noctalia"]
@@ -138,6 +139,13 @@ lid_open = "umbriel msg output-enable eDP-1"
 "Mod+Escape" = "spawn noctalia msg panel-toggle session"
 "Mod+L" = "spawn noctalia msg session lock"
 "Mod+Alt+S" = "spawn pkill orca || exec orca"
+
+# Screenshots: area, whole screen, focused window, the niri chords. Umbriel has
+# no screenshot action, so each runs Noctalia's IPC; its [shell.screenshot]
+# block owns the save folder, name and clipboard/pipe policy.
+"Print" = { action = "spawn noctalia msg screenshot-region", repeat = false }
+"Ctrl+Print" = { action = "spawn noctalia msg screenshot-fullscreen", repeat = false }
+"Alt+Print" = { action = "spawn noctalia msg screenshot-window", repeat = false }
 
 # Applications. Same letters as macOS; Act is Mod.
 "Mod+T" = { action = "spawn zellij-terminal main", repeat = false }
