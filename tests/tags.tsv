@@ -59,6 +59,7 @@ bootstrap-script	scripts/bootstrap.sh
 decrypt-secrets	scripts/decrypt-secrets.sh
 matcha-pass	desktop/.local/bin/matcha-pass desktop/.config/matcha/* tests/matcha-pass.bats
 zellij-remote	identity/.local/bin/zellij-remote
+opencode-remote	identity/.local/bin/opencode identity/.local/bin/opencode-local
 zellij-terminal	home/.local/bin/zellij-terminal desktop/.local/share/applications/dev.zellij.Zellij.desktop.tera tests/zellij-terminal.bats
 wallpapers	desktop/.local/bin/wallpapers tests/wallpapers.bats
 desktop-theme	desktop/.config/gtk-4.0/* desktop/.config/gtk-3.0/* desktop/.config/kdeglobals* desktop/.config/thunderbird/* desktop/.config/glance/* desktop/.config/containers/systemd/* desktop/.local/share/color-schemes/* desktop/.local/share/kio/servicemenus/* scripts/install-desktop-theme.sh

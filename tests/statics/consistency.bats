@@ -68,6 +68,14 @@ load ../helpers
     assert_success
 }
 
+@test "the OpenCode server URL is the tailnet on personal machines" {
+    run grep -qxF 'export OPENCODE_REMOTE_URL=https://opencode.stonecat-jazz.ts.net' \
+        "$dotfiles_root/identity/.config/shell/env.d/20-identity.sh"
+    assert_success
+    run grep -q OPENCODE_REMOTE_URL "$dotfiles_root/work/.config/shell/env.d/30-work.sh"
+    assert_failure
+}
+
 # The terminal URL is a personal-machine route; the work Mac has no remote
 # terminal at all.
 @test "the terminal URL is the tailnet on personal machines" {

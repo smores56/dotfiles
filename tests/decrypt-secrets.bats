@@ -22,6 +22,7 @@ printf 'TINYFISH_API_KEY=%s\n' "$FAKE_TINYFISH"
 [ -n "$FAKE_WORK_PAT" ] && printf 'GITHUB_WORK_PAT=%s\n' "$FAKE_WORK_PAT"
 [ -n "$FAKE_SMORTRESS_SSH_KEY" ] && printf 'SMORTRESS_SSH_KEY=%s\n' "$FAKE_SMORTRESS_SSH_KEY"
 [ -n "$FAKE_ZELLIJ_TOKEN" ] && printf 'ZELLIJ_WEB_TOKEN=%s\n' "$FAKE_ZELLIJ_TOKEN"
+[ -n "$FAKE_OPENCODE_PASSWORD" ] && printf 'OPENCODE_SERVICE_PASSWORD=%s\n' "$FAKE_OPENCODE_PASSWORD"
 [ -n "$FAKE_MATCHA_PASS" ] && printf 'MATCHA_PASS_THUNDERMAIL=%s\n' "$FAKE_MATCHA_PASS"
 exit 0
 EOF
@@ -60,6 +61,7 @@ EOF
     fake_work_pat=ghp_work
     fake_key=ssh-key-test
     fake_zellij=
+    fake_opencode_password=
     fake_matcha=
     # A personal machine unless a test says otherwise: the script treats every
     # Darwin host as the work Mac, so the real uname would decide on macOS.
@@ -68,6 +70,7 @@ EOF
     secrets_env=$home/.config/maki/.env
     auth_file=$home/.local/state/maki/auth/neuralwatt.json
     opencode_env=$home/.config/opencode/.env
+    opencode_remote=$home/.config/opencode/remote-password
     token=$home/.config/gh/token
     ssh_key=$home/.ssh/id_smortress
     zellij_token=$home/.config/zellij/web-token
@@ -86,6 +89,7 @@ secrets() {
         FAKE_NEURALWATT="$fake_neuralwatt" FAKE_TINYFISH="$fake_tinyfish" \
         FAKE_PAT="$fake_pat" FAKE_WORK_PAT="$fake_work_pat" \
         FAKE_SMORTRESS_SSH_KEY="$fake_key" FAKE_ZELLIJ_TOKEN="$fake_zellij" \
+        FAKE_OPENCODE_PASSWORD="$fake_opencode_password" \
         FAKE_MATCHA_PASS="$fake_matcha" FAKE_UNAME="$fake_uname" \
         DOTFILES_SECRETS="$cipher" \
         sh "$dotfiles_root/scripts/decrypt-secrets.sh" "$@"
@@ -98,6 +102,7 @@ secrets_default() {
         FAKE_NEURALWATT="$fake_neuralwatt" FAKE_TINYFISH="$fake_tinyfish" \
         FAKE_PAT="$fake_pat" FAKE_WORK_PAT="$fake_work_pat" \
         FAKE_SMORTRESS_SSH_KEY="$fake_key" FAKE_ZELLIJ_TOKEN="$fake_zellij" \
+        FAKE_OPENCODE_PASSWORD="$fake_opencode_password" \
         FAKE_MATCHA_PASS="$fake_matcha" FAKE_UNAME="$fake_uname" \
         sh "$dotfiles_root/scripts/decrypt-secrets.sh" "$@"
 }
@@ -293,6 +298,33 @@ mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
     assert_equal "$(decrypts)" "$((before + 1))"
 }
 
+@test "the OpenCode service password is written for the remote shim, mode 600" {
+    fake_opencode_password=sk-test
+    run secrets
+    assert_success
+    assert_equal "$(cat "$opencode_remote" 2>/dev/null)" sk-test
+    assert_equal "$(mode_of "$opencode_remote" 2>/dev/null)" 600
+}
+
+@test "a cipher without the OpenCode service password leaves no file, and is not an error" {
+    run secrets
+    assert_success
+    run test -e "$opencode_remote"
+    assert_failure
+}
+
+@test "a deleted OpenCode service password is restored without a changed file" {
+    fake_opencode_password=sk-test
+    run secrets
+    assert_success
+    rm "$opencode_remote"
+    before=$(decrypts)
+    run secrets
+    assert_success
+    assert_equal "$(cat "$opencode_remote" 2>/dev/null)" sk-test
+    assert_equal "$(decrypts)" "$((before + 1))"
+}
+
 @test "a loosened Neuralwatt auth is tightened without decrypting" {
     run secrets
     assert_success
@@ -314,11 +346,13 @@ mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
 }
 
 @test "a work machine removes every cipher-owned file" {
+    fake_opencode_password=sk-test
     run secrets
     assert_success
     assert [ -e "$secrets_env" ]
     assert [ -e "$auth_file" ]
     assert [ -e "$opencode_env" ]
+    assert [ -e "$opencode_remote" ]
     assert [ -e "$ssh_key" ]
     assert [ -e "$token" ]
     mkdir -p "$(dirname "$zellij_token")" "$(dirname "$matcha_pass")"
@@ -330,7 +364,7 @@ mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
     mise_env=desktop,work
     run secrets
     assert_success
-    for f in "$secrets_env" "$auth_file" "$opencode_env" "$ssh_key" "$zellij_token" "$matcha_pass" "$state"; do
+    for f in "$secrets_env" "$auth_file" "$opencode_env" "$opencode_remote" "$ssh_key" "$zellij_token" "$matcha_pass" "$state"; do
         refute [ -e "$f" ]
     done
     assert_equal "$(cat "$token")" ghp_hand
@@ -347,6 +381,7 @@ mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
     refute [ -e "$secrets_env" ]
     refute [ -e "$auth_file" ]
     refute [ -e "$ssh_key" ]
+    refute [ -e "$opencode_remote" ]
 }
 
 @test "a work machine keeps a token set by hand" {

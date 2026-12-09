@@ -738,7 +738,7 @@ EOF
         run test -e "$h/$target"
         assert_failure
     done
-    run grep -nE 'SSH_AUTH_SOCK|SSH_SK_PROVIDER|ZELLIJ_REMOTE_URL' \
+    run grep -nE 'SSH_AUTH_SOCK|SSH_SK_PROVIDER|ZELLIJ_REMOTE_URL|OPENCODE_REMOTE_URL' \
         "$h/.config/shell/env.d/30-work.sh" "$h/.config/fish/conf.d/90-work.fish"
     assert_failure
     run links_into_repo "$h/.config/shell/env.d/30-work.sh"

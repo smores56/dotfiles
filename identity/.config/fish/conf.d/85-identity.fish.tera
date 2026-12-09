@@ -6,6 +6,8 @@ abbr -a r 'for d in {{ vars.repos_root }}/*/*/*/; set d (path normalize $d); pri
 abbr -a td tuxedo ~/Sync/todos/todo.txt
 abbr -a sm ssh smortress -t fish
 abbr -a sn ssh root@smoresnet -t fish
+# ol keeps the machine-local OpenCode service, the escape from the remote default.
+abbr -a ol opencode-local
 
 function gc --description 'clone a repository under the repositories root'
     if test (count $argv) -ne 1

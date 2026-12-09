@@ -19,6 +19,9 @@ neuralwatt_auth=$state_dir/maki/auth/neuralwatt.json
 # process and never inherits a shell. Neuralwatt is a catalog provider and
 # TinyFish a websearch provider, so neither needs a providers block.
 opencode_env=$config/opencode/.env
+# The remote shim authenticates as the owner against smortress's service; the
+# password is the one in that host's ~/.config/opencode/service.json.
+opencode_remote=$config/opencode/remote-password
 token=$config/gh/token
 ssh_key=$HOME/.ssh/id_smortress
 # One decrypt at bootstrap rather than one YubiKey touch per attach: the token
@@ -65,7 +68,7 @@ case ",${MISE_ENV-}," in
 esac
 if [ "$(uname -s)" = Darwin ]; then work=1; fi
 if [ -n "$work" ]; then
-    rm -f "$secrets" "$neuralwatt_auth" "$opencode_env" "$ssh_key" "$zellij_token" "$matcha_pass" "$state"
+    rm -f "$secrets" "$neuralwatt_auth" "$opencode_env" "$opencode_remote" "$ssh_key" "$zellij_token" "$matcha_pass" "$state"
     rm -f "$config/sops/fido2-identity.txt" "$config/sops/keys.age" "$config/sops/age/keys.txt"
     rm -f "$HOME"/.ssh/id_smortress_sudo*
     log "work machine: removed the cipher's secrets and installed none"
@@ -99,11 +102,13 @@ zellij_marker=
 matcha_marker=
 auth_marker=
 opencode_marker=
+opencode_remote_marker=
 if [ -n "$state_line" ]; then
     # <cipher sha> <token marker> <ssh key marker> <zellij marker> <matcha
-    # marker> <auth marker> <opencode marker>; a missing marker forces a decrypt,
-    # so a state from an older script still settles.
-    read -r have token_marker ssh_key_marker zellij_marker matcha_marker auth_marker opencode_marker _rest <<EOF
+    # marker> <auth marker> <opencode marker> <opencode remote marker>; a
+    # missing marker forces a decrypt, so a state from an older script still
+    # settles.
+    read -r have token_marker ssh_key_marker zellij_marker matcha_marker auth_marker opencode_marker opencode_remote_marker _rest <<EOF
 $state_line
 EOF
 fi
@@ -125,6 +130,11 @@ if ! $prune && [ "$want" = "$have" ] && [ -s "$secrets" ]; then
     case $opencode_marker in
         yes) [ -s "$opencode_env" ] && { chmod 600 "$opencode_env"; opencode_ok=yes; } ;;
     esac
+    opencode_remote_ok=no
+    case $opencode_remote_marker in
+        none) opencode_remote_ok=yes ;;
+        yes) [ -s "$opencode_remote" ] && { chmod 600 "$opencode_remote"; opencode_remote_ok=yes; } ;;
+    esac
     ssh_key_ok=no
     case $ssh_key_marker in
         yes) [ -s "$ssh_key" ] && { chmod 600 "$ssh_key"; ssh_key_ok=yes; } ;;
@@ -142,7 +152,8 @@ if ! $prune && [ "$want" = "$have" ] && [ -s "$secrets" ]; then
         yes) [ -s "$matcha_pass" ] && { chmod 600 "$matcha_pass"; matcha_ok=yes; } ;;
     esac
     if [ "$token_ok" = yes ] && [ "$auth_ok" = yes ] && [ "$ssh_key_ok" = yes ] \
-            && [ "$zellij_ok" = yes ] && [ "$matcha_ok" = yes ] && [ "$opencode_ok" = yes ]; then
+            && [ "$zellij_ok" = yes ] && [ "$matcha_ok" = yes ] && [ "$opencode_ok" = yes ] \
+            && [ "$opencode_remote_ok" = yes ]; then
         exit 0
     fi
 fi
@@ -173,6 +184,7 @@ tinyfish=$(value_of TINYFISH_API_KEY)
 ssh_key_value=$(printf '%b' "$(value_of SMORTRESS_SSH_KEY)")
 zellij_value=$(value_of ZELLIJ_WEB_TOKEN)
 pat=$(value_of "$pat_name")
+opencode_password=$(value_of OPENCODE_SERVICE_PASSWORD)
 
 if [ -z "$neuralwatt" ] || [ -z "$tinyfish" ] || [ -z "$ssh_key_value" ]; then
     log "$cipher needs NEURALWATT_API_KEY, TINYFISH_API_KEY and SMORTRESS_SSH_KEY; leaving the secrets alone"
@@ -202,6 +214,16 @@ auth_marker=yes
 # the shared service gets them from `opencode service set env`.
 write_private "$opencode_env" "NEURALWATT_API_KEY=$neuralwatt" "TINYFISH_API_KEY=$tinyfish"
 opencode_marker=yes
+# The remote default authenticates as the owner; the wrapper reads this file and
+# hands it to the CLI as OPENCODE_PASSWORD.
+opencode_remote_marker=none
+if [ -n "$opencode_password" ]; then
+    write_private "$opencode_remote" "$opencode_password"
+    opencode_remote_marker=yes
+elif $prune; then
+    rm -f "$opencode_remote"
+    log "$cipher has no OPENCODE_SERVICE_PASSWORD; removed $opencode_remote"
+fi
 write_private "$ssh_key" "$ssh_key_value"
 ssh_key_marker=yes
 zellij_marker=none
@@ -254,5 +276,5 @@ else
 fi
 
 mkdir -p "$(dirname "$state")"
-printf '%s %s %s %s %s %s %s\n' "$want" "$token_marker" "$ssh_key_marker" "$zellij_marker" "$matcha_marker" "$auth_marker" "$opencode_marker" >"$state"
-log "wrote $secrets, the Neuralwatt auth, and the OpenCode provider keys"
+printf '%s %s %s %s %s %s %s %s\n' "$want" "$token_marker" "$ssh_key_marker" "$zellij_marker" "$matcha_marker" "$auth_marker" "$opencode_marker" "$opencode_remote_marker" >"$state"
+log "wrote $secrets, the Neuralwatt auth, the OpenCode provider keys, and the remote server password"

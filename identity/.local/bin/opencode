@@ -1,0 +1,53 @@
+#!/bin/sh
+# Default the owner's OpenCode client at smortress, with a local escape.
+#
+# The server is the same one the phone pairs with: `opencode --server` selects
+# it and OPENCODE_PASSWORD authenticates as the owner. The password is the
+# decrypted file scripts/decrypt-secrets.sh writes, not a value in this script.
+#
+# smortress is the server: its Service name does not resolve from the host, and
+# the local service is the same endpoint. `OPENCODE_LOCAL=1` and the
+# `opencode-local` command keep smorespro's local service. An explicit
+# `--server` or `--standalone` is the caller's endpoint, not ours.
+set -eu
+
+real=$HOME/.opencode/bin/opencode
+config=${XDG_CONFIG_HOME:-$HOME/.config}
+url=${OPENCODE_REMOTE_URL:-https://opencode.stonecat-jazz.ts.net}
+password_file=$config/opencode/remote-password
+
+if [ ! -x "$real" ]; then
+    printf 'opencode: no binary at %s\n' "$real" >&2
+    printf 'opencode: install it with the curl installer, or use OPENCODE_LOCAL=1\n' >&2
+    exit 1
+fi
+
+if [ "$(uname -n)" = smortress ] || [ "${OPENCODE_LOCAL:-0}" = 1 ]; then
+    exec "$real" "$@"
+fi
+
+# An endpoint the caller names is theirs; do not stack --server on --standalone.
+for arg in "$@"; do
+    case $arg in
+        --server | --server=* | --standalone) exec "$real" "$@" ;;
+    esac
+done
+
+# These manage this machine's install, service, config or one-time pairing, not
+# the remote session. A pair for a remote app runs on the server host.
+case ${1:-} in
+    service | upgrade | uninstall | completions | debug | auth | mcp | plugin | pair | serve | acp | reload | --help | -h | --version | -v)
+        exec "$real" "$@"
+        ;;
+esac
+
+if [ ! -r "$password_file" ]; then
+    printf 'opencode: no server password at %s\n' "$password_file" >&2
+    printf 'opencode: add OPENCODE_SERVICE_PASSWORD to secrets/dotfiles.json, then run scripts/decrypt-secrets.sh\n' >&2
+    printf 'opencode: or use OPENCODE_LOCAL=1 to keep the local service\n' >&2
+    exit 1
+fi
+
+OPENCODE_PASSWORD=$(cat "$password_file")
+export OPENCODE_PASSWORD
+exec "$real" --server "$url" "$@"

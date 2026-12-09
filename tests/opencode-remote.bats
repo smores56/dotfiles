@@ -1,0 +1,132 @@
+#!/usr/bin/env bats
+# opencode: the personal-machine default points at smortress, and the local
+# service is one environment variable or one command away.
+load helpers
+
+setup() {
+    script=$dotfiles_root/identity/.local/bin/opencode
+    local_script=$dotfiles_root/identity/.local/bin/opencode-local
+    bin=$BATS_TEST_TMPDIR/bin
+    home=$BATS_TEST_TMPDIR/home
+    export CALLS=$BATS_TEST_TMPDIR/calls
+    mkdir -p "$bin" "$home/.opencode/bin" "$home/.config/opencode"
+    # One argument per line, plus the password the wrapper exported, so a
+    # split argument or a credential leak shows up.
+    cat >"$home/.opencode/bin/opencode" <<'EOF'
+#!/bin/sh
+{
+    printf 'arg=%s\n' "$@"
+    printf 'password=%s\n' "${OPENCODE_PASSWORD-}"
+} >>"$CALLS"
+EOF
+    cat >"$bin/uname" <<'EOF'
+#!/bin/sh
+printf '%s\n' "${FAKE_HOSTNAME:-smorespro}"
+EOF
+    chmod +x "$home/.opencode/bin/opencode" "$bin/uname"
+    export PATH=$bin:$PATH HOME=$home XDG_CONFIG_HOME=$home/.config
+    unset OPENCODE_REMOTE_URL OPENCODE_LOCAL OPENCODE_PASSWORD FAKE_HOSTNAME
+}
+
+password_file() { printf '%s/.config/opencode/remote-password' "$home"; }
+
+@test "the default runs the installed binary against smortress" {
+    printf 'pw-test\n' >"$(password_file)"
+    run sh "$script" run hello
+    assert_success
+    run cat "$CALLS"
+    assert_line 'arg=--server'
+    assert_line 'arg=https://opencode.stonecat-jazz.ts.net'
+    assert_line 'arg=run'
+    assert_line 'arg=hello'
+    assert_line 'password=pw-test'
+}
+
+@test "smortress uses its local service and needs no password file" {
+    run env FAKE_HOSTNAME=smortress sh "$script" run hello
+    assert_success
+    run cat "$CALLS"
+    assert_line 'arg=run'
+    assert_line 'arg=hello'
+    refute_line 'arg=--server'
+    refute_line 'password=pw-test'
+}
+
+@test "OPENCODE_LOCAL=1 uses the local service" {
+    run env OPENCODE_LOCAL=1 sh "$script" run hello
+    assert_success
+    run cat "$CALLS"
+    refute_line 'arg=--server'
+}
+
+@test "opencode-local uses the local service" {
+    run sh "$local_script" run hello
+    assert_success
+    run cat "$CALLS"
+    assert_line 'arg=run'
+    assert_line 'arg=hello'
+    refute_line 'arg=--server'
+}
+
+@test "an explicit server is the caller's, not stacked" {
+    run sh "$script" --server https://example.test api server.info
+    assert_success
+    run cat "$CALLS"
+    assert_line 'arg=--server'
+    assert_line 'arg=https://example.test'
+    run grep -c '^arg=--server$' "$CALLS"
+    assert_output 1
+    refute_line 'arg=https://opencode.stonecat-jazz.ts.net'
+}
+
+@test "--standalone is the caller's private server" {
+    run sh "$script" --standalone run hello
+    assert_success
+    run cat "$CALLS"
+    assert_line 'arg=--standalone'
+    refute_line 'arg=--server'
+}
+
+@test "a local-management command stays on this machine" {
+    run sh "$script" service status
+    assert_success
+    run cat "$CALLS"
+    assert_line 'arg=service'
+    assert_line 'arg=status'
+    refute_line 'arg=--server'
+    refute_line 'password=pw-test'
+}
+
+@test "--help needs no server password" {
+    run sh "$script" --help
+    assert_success
+    run cat "$CALLS"
+    assert_line 'arg=--help'
+}
+
+@test "the URL can be overridden without editing the script" {
+    printf 'pw-test\n' >"$(password_file)"
+    run env OPENCODE_REMOTE_URL=https://example.test sh "$script" run hello
+    assert_success
+    run cat "$CALLS"
+    assert_line 'arg=https://example.test'
+}
+
+@test "a missing password names the file and runs nothing" {
+    run sh "$script" run hello
+    assert_failure
+    assert_output --partial "no server password at $home/.config/opencode/remote-password"
+    assert_output --partial "OPENCODE_SERVICE_PASSWORD"
+    run test -e "$CALLS"
+    assert_failure
+}
+
+@test "a missing binary is named and runs nothing" {
+    rm "$home/.opencode/bin/opencode"
+    printf 'pw-test\n' >"$(password_file)"
+    run sh "$script" run hello
+    assert_failure
+    assert_output --partial "no binary at $home/.opencode/bin/opencode"
+    run test -e "$CALLS"
+    assert_failure
+}

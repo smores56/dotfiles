@@ -1,0 +1,5 @@
+#!/bin/sh
+# The smorespro-local OpenCode service: the escape from the remote default.
+set -eu
+
+exec "${HOME:?}/.opencode/bin/opencode" "$@"
