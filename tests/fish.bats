@@ -337,7 +337,7 @@ exp_() { # exp_ <name>: an abbreviation's expansion, or nothing
 @test "the tool and sdlc abbreviations expand to what they name" {
     use_home personal-home
     run --separate-stderr exp_ e
-    assert_output hx
+    assert_output '$EDITOR'
     run --separate-stderr exp_ f
     assert_output yazi
     run --separate-stderr exp_ g

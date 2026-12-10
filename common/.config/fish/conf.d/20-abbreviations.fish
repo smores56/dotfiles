@@ -2,7 +2,7 @@
 # or replace one.
 status is-interactive; or return
 
-abbr -a e hx
+abbr -a e '$EDITOR'
 abbr -a f yazi
 abbr -a g lazygit
 abbr -a o opencode
