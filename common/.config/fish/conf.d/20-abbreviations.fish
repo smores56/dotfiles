@@ -26,7 +26,7 @@ abbr -a copy fish_clipboard_copy
 abbr -a paste fish_clipboard_paste
 
 # Pickers. Cancelling fzf prints nothing, so read fails and nothing runs.
-abbr -a ef 'fd -t f | fzf | read f; and hx $f'
-abbr -a et 'rg -n . | fzf -d : --nth 3.. | string replace -r \'^([^:]+:\d+):.*\' \'$1\' | read f; and hx $f'
+abbr -a ef 'fd -t f | fzf | read f; and $EDITOR $f'
+abbr -a et 'rg -n . | fzf -d : --nth 3.. | string replace -r \'^([^:]+:\d+):.*\' \'$1\' | read f; and $EDITOR $f'
 # Worktrees live under .worktrees; the current checkout is offered as "root".
 abbr -a w 'printf "%s\n" root (path basename .worktrees/* 2>/dev/null) | fzf | read -l w; and c (test "$w" = root; and echo .; or echo .worktrees/$w)'

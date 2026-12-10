@@ -508,7 +508,7 @@ EOF
     fi
 }
 
-# --- pickers: fzf filters instead of prompting, hx and c report the pick ------
+# --- pickers: fzf filters instead of prompting, the editor and c report the pick -----
 
 # pick_ <abbr> <query> <dir> [from] [to]: run the picker non-interactively.
 # stdin is /dev/null throughout: at a prompt it is the terminal, and rg with no
@@ -519,8 +519,8 @@ pick_() {
     if [ -n "${4:-}" ]; then
         exp=${exp//"$4"/"$5"}
     fi
-    (cd "$3" && env -i HOME="$h" PATH="$base_path" TERM=xterm-256color "$h/.local/bin/fish" -i -c "
-        function hx; echo OPEN \$argv; end
+    (cd "$3" && env -i HOME="$h" PATH="$base_path" TERM=xterm-256color EDITOR=ms "$h/.local/bin/fish" -i -c "
+        function ms; echo OPEN \$argv; end
         function c; echo JUMP \$argv; end
         function cd; echo JUMP \$argv; end
         $(printf '%s' "$exp" | sed "s/fzf/fzf --filter=$2/")" </dev/null) 2>"$BATS_TEST_TMPDIR/pick.err"
