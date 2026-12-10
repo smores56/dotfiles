@@ -26,7 +26,6 @@ common/.config/user-dirs.conf
 common/.config/user-dirs.dirs
 common/.config/yazi/yazi.toml
 scripts/build-cbonsai.sh
-scripts/build-ensemble-view.sh
 scripts/build-yubikey-touch-detector.sh
 scripts/cbonsai-printstdscr.patch
 scripts/yubikey-touch-detector-nogpg.patch

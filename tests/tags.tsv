@@ -38,8 +38,6 @@ none	common/.config/user-dirs.dirs
 none	common/.config/yazi/yazi.toml
 # scripts/build-cbonsai.sh: build script, syntax-checked by the statics
 none	scripts/build-cbonsai.sh
-# scripts/build-ensemble-view.sh: build script, syntax-checked by the statics
-none	scripts/build-ensemble-view.sh
 # scripts/build-yubikey-touch-detector.sh: build script, syntax-checked by the statics
 none	scripts/build-yubikey-touch-detector.sh
 # scripts/cbonsai-printstdscr.patch: build patch, checked by the statics

@@ -20,6 +20,3 @@ file = "scripts/build-cbonsai.sh"
 description = "Build the pinned YubiKey touch detector"
 file = "scripts/build-yubikey-touch-detector.sh"
 
-[tasks.ensemble-view-build]
-description = "Build the local Ensemble dashboard GUI plugin"
-file = "scripts/build-ensemble-view.sh"

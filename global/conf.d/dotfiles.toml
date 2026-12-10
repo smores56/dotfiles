@@ -8,7 +8,7 @@
 # Every machine.
 [dotfile_groups.common]
 root = "common"
-exclude = ["__pycache__", ".config/sops/**", "/fonts", ".config/opencode/plugins/ensemble-view/node_modules/**"]
+exclude = ["__pycache__", ".config/sops/**", "/fonts"]
 
 [dotfile_groups.common.entries]
 # SOPS is a personal-machine reader; the work Mac has neither the tools nor the
