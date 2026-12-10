@@ -44,10 +44,16 @@ hide_when_typing = true
 
 [layout]
 gap = 6
-extent_presets = [0.33333, 0.5, 0.66667]
+# Extent presets stay unset: Umbriel's native presets are exactly 1.0/3, 0.5
+# and 2.0/3, so Mod+R steps through the same one-third value as the default
+# below instead of a separately rounded copy.
 
 [layout.scrolling]
-default_extent_fraction = 0.5
+# Umbriel has no fraction literal; this is the exact double for 1.0/3, matching
+# its native first extent preset. External monitors fit three readable
+# columns, and the laptop panel overrides this to full width below; every other
+# output inherits the third.
+default_extent_fraction = 0.3333333333333333
 # niri leaves an underfull strip at the left edge rather than centering it.
 center_underfull_strip = false
 
@@ -134,6 +140,12 @@ workspaces = ["secondary"]
 # half its intended physical size and the text is unreadable. 2.0 is the crisp
 # integer scale (1440x960 logical); fractional scaling would blur the UI.
 scale = 2.0
+
+# At 1440x960 logical the panel has no room for a second column, so a new
+# window takes the whole width. This is the column extent, not fullscreen:
+# the bar, gaps and borders stay, and the window still scrolls away normally.
+[output.eDP-1.layout.scrolling]
+default_extent_fraction = 1.0
 
 [[workspace]]
 name = "primary"

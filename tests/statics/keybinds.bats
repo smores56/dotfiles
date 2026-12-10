@@ -31,6 +31,26 @@ setup() {
     assert_failure
 }
 
+# Every external monitor gets three columns; the laptop panel is too narrow
+# for two, so its columns open at full width. Both are column extents, not
+# compositor fullscreen.
+@test "new columns are a third wide externally and full width on the panel" {
+    command -v python3 >/dev/null || skip "python3 missing"
+    run python3 - "$umbriel" <<'PY'
+import sys, tomllib
+
+umbriel = tomllib.load(open(sys.argv[1], "rb"))
+
+assert umbriel["layout"]["scrolling"]["default_extent_fraction"] == 1.0 / 3
+# Leaving the presets unset keeps Mod+R on Umbriel's native exact thirds.
+assert "extent_presets" not in umbriel["layout"]
+assert umbriel["output"]["eDP-1"]["layout"]["scrolling"]["default_extent_fraction"] == 1.0
+# The external monitor must inherit the global third, even on another port.
+assert "layout" not in umbriel["output"]["DP-1"]
+PY
+    assert_success
+}
+
 # niri's natural-scroll and dwt are opt-in flags and its config left them off;
 # libinput defaults both on for a touchpad, so the config pins them off.
 @test "input and layout keep niri's opt-in defaults off" {
