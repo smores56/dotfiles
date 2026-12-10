@@ -179,7 +179,7 @@ lid_open = "umbriel msg output-enable eDP-1"
 # Applications. Same letters as macOS; Act is Mod.
 "Mod+T" = { action = "spawn zellij-terminal main", repeat = false }
 # The machine's AI client: OpenCode's desktop app here, Claude on macOS.
-"Mod+A" = { action = "spawn flatpak run ai.opencode.opencode", repeat = false }
+"Mod+A" = { action = "spawn opencode-desktop", repeat = false }
 # The inbox is the agents' dashboard: one panel window over the session, which
 # the helper maximizes when the toggle opened it.
 "Mod+I" = { action = "spawn zellij-inbox", repeat = false }
