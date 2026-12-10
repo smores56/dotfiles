@@ -96,6 +96,16 @@ load ../helpers
     assert_success
 }
 
+# `ssh -A` forwards the IdentityAgent socket, not SSH_AUTH_SOCK, so a global
+# IdentityAgent (1Password's) silently ships an agent with no sk credentials:
+# pam_rssh sees no usable key and sudo asks for the password. The route has to
+# name the dedicated agent that holds the sudo handles.
+@test "smortress forwards the sudo agent, not 1Password's" {
+    run grep -qxF '    IdentityAgent ~/.ssh/agent.sock' \
+        "$dotfiles_root/personal/.ssh/smortress.conf"
+    assert_success
+}
+
 # A session that joins an existing ControlMaster cannot add agent forwarding, and
 # the forwarded socket is what pam_rssh authenticates against, so multiplexing
 # here fails as a silent password prompt.

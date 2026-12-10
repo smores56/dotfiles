@@ -263,7 +263,11 @@ A few things are set once per host, outside the repository:
   nothing, and a pin no handle answers leaves a retired key authorized, so
   drift is a bootstrap line naming the key: fetch a resident handle with
   `ssh-keygen -K` and rename it `id_smortress_sudo_<n>`, or pin or retire it in
-  that file (fetch that checkout first)
+  that file (fetch that checkout first). The tap rides on
+  `personal/.ssh/smortress.conf` overriding the global 1Password
+  `IdentityAgent` with `~/.ssh/agent.sock`: `ssh -A` forwards the
+  `IdentityAgent` socket, not `SSH_AUTH_SOCK`, and 1Password's agent holds no
+  `sk-ssh-ed25519` credential.
 
 ## Maintenance
 
