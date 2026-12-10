@@ -83,7 +83,7 @@ one.
 1Password extension carry over from the old Flatpak. `cmd-ctrl-b` opens Firefox
 Developer Edition. `Mod+C` runs Thunderbird with `-calendar`, which opens or
 switches to its Calendar tab; `cmd-ctrl-c` opens Calendar.app.
-`Mod+A` opens the OpenCode desktop app from its Flatpak.
+`Mod+A` opens the OpenCode desktop app from its self-updating AppImage.
 `cmd-ctrl-a` opens the Claude desktop app.
 `Mod+Alt+Page_Up` / `Mod+Alt+Page_Down` cycle the focused group's tabs.
 
