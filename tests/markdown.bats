@@ -47,8 +47,12 @@ PY
 
 lsp_diagnostic() {  # lsp_diagnostic <home> <file>: print the MD013 message
     env HOME="$1" XDG_CONFIG_HOME="$1/.config" python3 - "$2" <<'PY'
-import json, os, select, subprocess, sys
+import json, os, select, subprocess, sys, time
 
+# One deadline for the whole exchange: a server that stays up but stops
+# answering, or a pipe that reports readable forever, must fail the suite.
+DEADLINE_SECONDS = 60
+deadline = time.monotonic() + DEADLINE_SECONDS
 path = sys.argv[1]
 server = subprocess.Popen(
     ["rumdl", "server"],
@@ -57,19 +61,34 @@ server = subprocess.Popen(
     stderr=subprocess.DEVNULL,
 )
 
+def remaining():
+    left = deadline - time.monotonic()
+    if left <= 0:
+        raise SystemExit(f"the LSP exchange exceeded its {DEADLINE_SECONDS}s deadline")
+    return left
+
 def send(message):
     body = json.dumps(message).encode()
-    server.stdin.write(b"Content-Length: %d\r\n\r\n" % len(body) + body)
-    server.stdin.flush()
+    try:
+        server.stdin.write(b"Content-Length: %d\r\n\r\n" % len(body) + body)
+        server.stdin.flush()
+    except BrokenPipeError:
+        raise SystemExit("the LSP server exited before its request was sent") from None
+
+def read(size, part):
+    descriptor = server.stdout.fileno()
+    ready, _, _ = select.select([descriptor], [], [], remaining())
+    if not ready:
+        raise SystemExit("timed out waiting for the LSP")
+    chunk = os.read(descriptor, size)
+    if not chunk:
+        raise SystemExit(f"the LSP server exited before its {part} was complete")
+    return chunk
 
 def receive():
-    descriptor = server.stdout.fileno()
     header = b""
     while b"\r\n\r\n" not in header:
-        ready, _, _ = select.select([descriptor], [], [], 20)
-        if not ready:
-            raise SystemExit("timed out waiting for the LSP")
-        header += os.read(descriptor, 1)
+        header += read(1, "header")
     length = int(next(
         line.split(b":", 1)[1]
         for line in header.split(b"\r\n")
@@ -77,10 +96,7 @@ def receive():
     ))
     body = b""
     while len(body) < length:
-        chunk = os.read(descriptor, length - len(body))
-        if not chunk:
-            raise SystemExit("the LSP closed its output")
-        body += chunk
+        body += read(length - len(body), "body")
     return json.loads(body)
 
 try:
@@ -111,8 +127,13 @@ try:
         raise SystemExit("MD013 was not in the published diagnostics")
     raise SystemExit("no diagnostics were published")
 finally:
-    server.terminate()
-    server.wait()
+    if server.poll() is None:
+        server.terminate()
+        try:
+            server.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            server.kill()
+            server.wait()
 PY
 }
 
@@ -156,4 +177,18 @@ PY
     run lsp_diagnostic "$fake_home" "$prose_file"
     assert_success
     assert_output --partial "semantic line breaks"
+}
+
+@test "the LSP helper fails fast when the server exits before replying" {
+    fake_bin=$BATS_TEST_TMPDIR/bin
+    mkdir -p "$fake_bin"
+    printf '#!/bin/sh\nexit 1\n' >"$fake_bin/rumdl"
+    chmod +x "$fake_bin/rumdl"
+
+    export PATH="$fake_bin:$PATH"
+    SECONDS=0
+    run lsp_diagnostic "$fake_home" "$prose_file"
+    assert_failure
+    assert_output --partial "the LSP server exited"
+    [ "$SECONDS" -lt 10 ]
 }
