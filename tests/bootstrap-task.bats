@@ -150,7 +150,7 @@ setup_file() {
     mkdir -p "$h/.ssh"
     build_fixture personal-home personal
 
-    # Each OS has its own desktop profile; the checks below branch on the OS.
+    # Each desktop OS has its own profile; the checks below branch on the OS.
     if [ "$(uname -s)" = Darwin ]; then
         build_fixture desktop-home macos
     else
@@ -395,7 +395,7 @@ setup_file() {
     run links_into_repo "$h/.ssh/smortress.conf"
     assert_success
     # The terminal URL is per-environment, so personal's link has to land.
-    run links_into_repo "$h/.config/shell/env.d/20-identity.sh"
+    run links_into_repo "$h/.config/shell/env.d/20-personal.sh"
     assert_success
     # personal is an overlay: the base links stay.
     run links_into_repo "$h/.config/helix/config.toml"
@@ -408,9 +408,9 @@ setup_file() {
     assert_success
     # The fish identity is a rendered template too, and no other test reads it:
     # the path the repo root var feeds has to have interpolated.
-    run grep -qF 'for d in ~/Repos/*/*/*/' "$h/.config/fish/conf.d/85-identity.fish"
+    run grep -qF 'for d in ~/Repos/*/*/*/' "$h/.config/fish/conf.d/85-personal.fish"
     assert_success
-    # The shared maki config comes from home; the identity lane adds only its
+    # The shared maki config comes from common; the personal profile adds only its
     # model policy, and AGENTS.md ships everywhere.
     run links_into_repo "$h/.config/maki/init.lua"
     assert_success
@@ -552,7 +552,7 @@ setup_file() {
         assert_success
         run links_into_repo "$h/.local/share/fonts/GoogleSansCode-Italic-MONO-VF.ttf"
         assert_success
-        run links_into_repo "$h/.config/fish/conf.d/80-desktop.fish"
+        run links_into_repo "$h/.config/fish/conf.d/80-linux.fish"
         assert_success
         run test -e "$h/.config/aerospace/aerospace.toml"
         assert_failure
@@ -649,7 +649,7 @@ EOF
 }
 
 # Linking the config dir makes mise load the dotfiles config, and with no group
-# list it refuses the identity and work groups' shared machine.inc, so the list
+# list it refuses the personal and work groups' shared machine.inc, so the list
 # has to be saved before the pass that links.
 @test "install-mise saves the group list before mise links the config" {
     h=$BATS_TEST_TMPDIR/home

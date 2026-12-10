@@ -2,7 +2,7 @@
 # Music, and Videos are deliberately absent: Fedora's /etc/xdg/user-dirs.defaults
 # adds them, and user-dirs.conf disables the update service that would put them
 # back. REPOS and SYNC are this repo's own keys, which `xdg-user-dir` reads like
-# any other; REPOS matches the identity lane's repos_root.
+# any other; REPOS is the personal clone root, the personal profile's repos_root.
 # Format is the spec's own: XDG_<name>_DIR="$HOME/<path>".
 XDG_DOWNLOAD_DIR="$HOME/Downloads"
 XDG_DOCUMENTS_DIR="$HOME/Documents"

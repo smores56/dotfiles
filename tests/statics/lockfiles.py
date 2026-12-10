@@ -56,13 +56,17 @@ def uncovered(root):
             if not entries:
                 missing.append(f"{config.name}: {name} = {pin} is not in {lock_path.name} (stale lock?)")
                 continue
-            # mise records only the version for pipx tools; a uv lock pins them by hash.
+            # mise records only the version for pipx tools; the uv lock it writes
+            # under .mise/locks pins them by hash. The entry names that path, so
+            # a relocation in mise does not silently check a stale directory.
             if name.startswith("pipx:"):
-                uv_lock = lock_path.parent / "locks" / name.replace(":", "-") / pin / "uv.lock"
-                text = uv_lock.read_text() if uv_lock.exists() else ""
+                paths = [e["uv"]["path"] for e in entries if isinstance(e.get("uv"), dict)]
+                uv_lock = lock_path.parent / paths[0] / "uv.lock" if paths else None
+                text = uv_lock.read_text() if uv_lock and uv_lock.exists() else ""
                 if f'version = "{pin}"' not in text or "sha256:" not in text:
+                    where = paths[0] if paths else f".mise/locks/{name.replace(':', '-')}/{pin}"
                     missing.append(
-                        f"{config.name}: {name} = {pin} has no hashed uv lock at {uv_lock.relative_to(lock_path.parent)}"
+                        f"{config.name}: {name} = {pin} has no hashed uv lock at {where}"
                     )
                 continue
             # An npm tool is one JS package for every platform; its aube lock

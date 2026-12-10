@@ -11,7 +11,7 @@ login_shell = "/bin/zsh"
 # to evaluate, so it is by hand: brew install --cask nikitabobko/tap/aerospace
 # (HOMEBREW_CASK_OPTS in 25-macos.sh puts it in ~/Applications).
 [bootstrap.packages]
-"brew-cask:caffeine" ={ version = "latest", appdir = "~/Applications" }
+"brew-cask:caffeine" = { version = "latest", appdir = "~/Applications" }
 "brew-cask:steam" = { version = "latest", appdir = "~/Applications" }
 "brew-cask:nvidia-geforce-now" = { version = "latest", appdir = "~/Applications" }
 

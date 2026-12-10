@@ -3,7 +3,7 @@
 # skills live in smores56/ai-sdlc; the dotfiles only carry the launcher and this
 # link step.
 #
-# `~/.agents/skills` is every machine's; `~/.claude/skills` is the work group's
+# `~/.agents/skills` is every machine's; `~/.claude/skills` is the work profile's
 # alone (Claude Code runs only there), so the script follows MISE_ENV.
 #
 # The checkout is optional on a fresh machine: without it the script says where

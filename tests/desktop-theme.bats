@@ -310,7 +310,7 @@ EOF
     assert_success
 }
 
-@test "the flatpaks are declared in the desktop lane" {
+@test "the flatpaks are declared in the linux profile" {
     run grep -q '^"flatpak-user:org.kde.dolphin"' "$dotfiles_root/global/mise.linux.toml"
     assert_success
     run grep -q '^"flatpak-user:org.gnome.NautilusPreviewer"' "$dotfiles_root/global/mise.linux.toml"

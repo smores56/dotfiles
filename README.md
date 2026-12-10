@@ -111,7 +111,7 @@ and personal share only `common`.
 
 | Environment | Machines | Adds |
 | --- | --- | --- |
-| `common` | all | fish, helix, mitos, zellij, yazi, lazygit, gh, maki, `sdlc`, the shared env, global mise config, the terminal fonts (deployed only with a desktop profile) |
+| `common` | all | fish, helix, mitos, zellij, yazi, lazygit, gh, maki, `sdlc`, the shared env, global mise config, the terminal fonts (deployed only on the linux and macos profiles) |
 | `personal` | smortress, smorespro | personal git identity, the tailnet `smortress` route, and the `r`/`gc`/`td`/`sm`/`sn` helpers |
 | `linux` | smorespro | clipboard and trash helpers, the desktop Flatpaks (Waterfox and 1Password are native image packages because the password app needs the host), wallpapers, the Rosé Pine Moon GTK/KDE theme and the flatpak file manager with its Sushi preview |
 | `macos` | smoreswork | AeroSpace, the screenshot helper, Zellij.app, macOS defaults, the zsh login shell and the non-work casks |

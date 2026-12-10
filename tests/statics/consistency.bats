@@ -42,7 +42,7 @@ load ../helpers
     assert_failure
     run grep -q '{{ vars.repos_root }}' "$dotfiles_root/personal/.config/git/machine.inc.tera"
     assert_success
-    # The work lane renders its own root and depth: its clones are flat in
+    # The work profile renders its own root and depth: its clones are flat in
     # ~/Blitzy, one level below, not <host>/<owner>/<repo>.
     run grep -qF 'reposRoot = "{{ vars.repos_root }}"' "$dotfiles_root/work/.config/git/machine.inc.tera"
     assert_success
@@ -70,7 +70,7 @@ load ../helpers
 
 @test "the OpenCode server URL is the tailnet on personal machines" {
     run grep -qxF 'export OPENCODE_REMOTE_URL=https://opencode.stonecat-jazz.ts.net' \
-        "$dotfiles_root/personal/.config/shell/env.d/20-identity.sh"
+        "$dotfiles_root/personal/.config/shell/env.d/20-personal.sh"
     assert_success
     run grep -q OPENCODE_REMOTE_URL "$dotfiles_root/work/.config/shell/env.d/30-work.sh"
     assert_failure
@@ -80,7 +80,7 @@ load ../helpers
 # terminal at all.
 @test "the terminal URL is the tailnet on personal machines" {
     run grep -qxF 'export ZELLIJ_REMOTE_URL=https://terminal.stonecat-jazz.ts.net/smortress' \
-        "$dotfiles_root/personal/.config/shell/env.d/20-identity.sh"
+        "$dotfiles_root/personal/.config/shell/env.d/20-personal.sh"
     assert_success
     run grep -q ZELLIJ_REMOTE_URL "$dotfiles_root/work/.config/shell/env.d/30-work.sh"
     assert_failure

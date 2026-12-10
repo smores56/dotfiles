@@ -46,7 +46,7 @@ PATH=$HOME/.local/bin:$PATH
 export PATH
 
 # Linking ~/.config/mise to the checkout's global/ makes mise load
-# conf.d/dotfiles.toml, where the identity and work groups both deploy
+# conf.d/dotfiles.toml, where the personal and work groups both deploy
 # ~/.config/git/machine.inc; with no dotfile_groups list choosing between them
 # mise refuses that load. mise loads the config again after it clones, within
 # the same run, so no single invocation can link after the list exists: the

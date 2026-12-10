@@ -503,7 +503,7 @@ EOF
     if [ "$os" = Linux ]; then
         assert_output 'gtrash find --rm --force'
     else
-        # ct is Linux-only: the desktop lane defines it there and nowhere else.
+        # ct is Linux-only: the linux profile defines it there and nowhere else.
         assert_output ""
     fi
 }

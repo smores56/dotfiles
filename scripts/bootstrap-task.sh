@@ -351,7 +351,7 @@ if [ "$(uname -s)" = Linux ]; then
         || log "the sudo pin check needs attention; see the lines above"
 fi
 # After dotfiles: the server is a symlink into the checkout by now. Skips when
-# Claude is not installed, so the home machine needs nothing.
+# Claude is not installed, so the personal machines need nothing.
 sh "$(dirname "$0")/install-claude-mcp.sh" \
     || log "the agents MCP server was not registered with Claude"
 # Last, and fatal: mise bootstrap exits 0 with dotfiles left unapplied. The
