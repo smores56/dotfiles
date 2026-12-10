@@ -28,27 +28,30 @@ rp_iris = "196,167,231"
 "flatpak-user:org.videolan.VLC" = { version = "latest", os = ["linux"] }
 "flatpak-user:org.gimp.GIMP" = { version = "latest", os = ["linux"] }
 "flatpak-user:org.gnome.Evince" = { version = "latest", os = ["linux"] }
-"flatpak-user:com.transmissionbt.Transmission" = { version = "latest", os = ["linux"] }
+"flatpak-user:com.transmissionbt.Transmission" = { version = "latest", os = [
+    "linux",
+] }
 "flatpak-user:com.discordapp.Discord" = { version = "latest", os = ["linux"] }
 "flatpak-user:org.kde.krita" = { version = "latest", os = ["linux"] }
 "flatpak-user:com.valvesoftware.Steam" = { version = "latest", os = ["linux"] }
 # Flathub's org.mozilla.Thunderbird is end-of-life-rebased to the ESR app id.
-"flatpak-user:org.mozilla.thunderbird_esr" = { version = "latest", os = ["linux"] }
-# Waterfox is not here: the image ships the native browser, because 1Password's
-# browser extension cannot talk to the native app from a Flatpak. The same
-# ~/.waterfox profile carries over.
-# The nym VPN GUI only; its CLI needs sudo and no abbreviation drives it now.
-"flatpak-user:net.nymtech.NymVPN" = { version = "latest", os = ["linux"] }
+"flatpak-user:org.mozilla.thunderbird_esr" = { version = "latest", os = [
+    "linux",
+] }
 # Flathub's own store front-end (GTK4/libadwaita): browses and installs user
 # Flatpaks without PackageKit or root.
 "flatpak-user:io.github.kolunmi.Bazaar" = { version = "latest", os = ["linux"] }
 # The file manager and its Quick Look previewer. The image ships neither; the
 # leaner-base rule keeps desktop apps here.
 "flatpak-user:org.kde.dolphin" = { version = "latest", os = ["linux"] }
-"flatpak-user:org.gnome.NautilusPreviewer" = { version = "latest", os = ["linux"] }
+"flatpak-user:org.gnome.NautilusPreviewer" = { version = "latest", os = [
+    "linux",
+] }
 # The GTK3 dark base the GTK3 CSS recolors; as a Flatpak extension it is also
 # visible inside GTK3 sandboxes.
-"flatpak-user:org.gtk.Gtk3theme.adw-gtk3-dark" = { version = "latest", os = ["linux"] }
+"flatpak-user:org.gtk.Gtk3theme.adw-gtk3-dark" = { version = "latest", os = [
+    "linux",
+] }
 # 1Password is not here either: its native image package is the only install
 # that supports system authentication (the YubiKey unlock), the browser link and
 # the SSH agent. A Flatpak would be a second, less capable app.

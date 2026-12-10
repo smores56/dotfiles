@@ -21,11 +21,11 @@ load ../helpers
     assert_failure
 }
 
-# nym is provisioned as the Flathub GUI alone: the sudo-wrapped CLI it replaced
-# is not installed any more, so an abbreviation that drove it would fail.
-@test "nym is a Flathub app and no CLI wrapper comes back" {
+# nym is gone: neither its Flathub GUI nor the sudo-wrapped CLI it replaced may
+# come back, so no abbreviation that drove that CLI comes back either.
+@test "nym is not provisioned and no CLI wrapper comes back" {
     run grep -q '^"flatpak-user:net.nymtech.NymVPN" =' "$dotfiles_root/global/mise.linux.toml"
-    assert_success
+    assert_failure
     run grep -rn 'nym-vpnc' "$dotfiles_root"/common "$dotfiles_root"/linux
     assert_failure
 }

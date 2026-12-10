@@ -106,7 +106,7 @@ assert cfg["plugins"]["enabled"] == ["rylos/tailnet"], cfg["plugins"]["enabled"]
     assert_success
 }
 
-@test "1Password and Waterfox are native image packages, not Flatpaks" {
+@test "1Password, Waterfox and nym are not Flatpaks" {
     python3 -c 'import tomllib' >/dev/null 2>&1 || skip "python3 tomllib missing"
     run python3 -c '
 import sys, tomllib
@@ -114,6 +114,7 @@ cfg = tomllib.load(open(sys.argv[1], "rb"))
 packages = cfg["bootstrap"]["packages"]
 assert "flatpak-user:com.onepassword.OnePassword" not in packages
 assert "flatpak-user:net.waterfox.waterfox" not in packages
+assert "flatpak-user:net.nymtech.NymVPN" not in packages
 hook = cfg["bootstrap"]["hooks"]["post-packages"]["run"]
 assert "flatpak override" not in hook, hook
 ' "$dotfiles_root/global/mise.linux.toml"
