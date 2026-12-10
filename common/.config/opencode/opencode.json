@@ -20,7 +20,7 @@
   },
   "agents": {
     "title": {
-      "model": "neuralwatt/nw-small-flex"
+      "model": "neuralwatt/nw-small"
     }
   },
   "experimental": {
