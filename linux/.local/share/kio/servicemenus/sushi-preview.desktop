@@ -9,4 +9,4 @@ X-KDE-RequiredNumberOfUrls=1
 [Desktop Action Preview]
 Name=Preview
 Icon=view-preview
-Exec=/usr/bin/flatpak-spawn --host /usr/bin/flatpak run org.gnome.NautilusPreviewer %f
+Exec=/usr/bin/sushi %f
