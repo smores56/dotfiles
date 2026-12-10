@@ -77,8 +77,8 @@ done
 # the loader's own logged failure, so it is one line here, not a second failure.
 served=$tmp/served
 : >"$served"
-if [ -S "$HOME/.local/state/ssh/agent.sock" ]; then
-    if out=$(SSH_AUTH_SOCK=$HOME/.local/state/ssh/agent.sock ssh-add -L 2>"$tmp/add.err"); then
+if [ -S "$HOME/.ssh/agent.sock" ]; then
+    if out=$(SSH_AUTH_SOCK=$HOME/.ssh/agent.sock ssh-add -L 2>"$tmp/add.err"); then
         printf '%s\n' "$out" |
             awk 'NF >= 2 { print $1 " " $2 "\t" (NF >= 3 ? $3 : "key " substr($2, 1, 20)) }' >"$served"
     elif [ "$?" -le 1 ]; then

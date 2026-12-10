@@ -17,7 +17,9 @@ set -eu
 
 log() { printf 'bootstrap: %s\n' "$*" >&2; }
 
-sock=$HOME/.local/state/ssh/agent.sock
+# The unit binds the socket beside the handles, not under XDG_STATE_HOME: a
+# state reset would unlink it and leave the agent holding keys nothing can reach.
+sock=$HOME/.ssh/agent.sock
 # The service manager returns before ssh-agent has bound the socket. The unit
 # allows it longer than a bootstrap does, since systemd returns from ExecStart as
 # soon as the agent is forked.

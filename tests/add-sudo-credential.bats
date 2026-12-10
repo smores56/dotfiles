@@ -30,9 +30,9 @@ EOF
 # new_home <name>: a HOME with a bound agent socket
 new_home() {
     home=$BATS_TEST_TMPDIR/$1
-    mkdir -p "$home/.local/state/ssh" "$home/.ssh"
+    mkdir -p "$home/.ssh"
     python3 -c 'import socket,sys; socket.socket(socket.AF_UNIX).bind(sys.argv[1])' \
-        "$home/.local/state/ssh/agent.sock"
+        "$home/.ssh/agent.sock"
 }
 
 # handle <file>: a private handle and its public half, in $home

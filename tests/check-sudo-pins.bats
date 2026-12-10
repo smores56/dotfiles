@@ -35,9 +35,9 @@ new_home() {  # new_home <name>: a HOME with an empty ~/.ssh
 }
 
 bind_agent() {  # bind_agent <home>: the loader's socket, bound by python3
-    mkdir -p "$1/.local/state/ssh"
+    mkdir -p "$1/.ssh"
     python3 -c 'import socket,sys; socket.socket(socket.AF_UNIX).bind(sys.argv[1])' \
-        "$1/.local/state/ssh/agent.sock"
+        "$1/.ssh/agent.sock"
 }
 
 # Enrollment mints one resident handle per YubiKey. The key material is what a

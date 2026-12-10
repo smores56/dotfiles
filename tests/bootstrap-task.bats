@@ -530,11 +530,11 @@ setup_file() {
         # included, so this unit is the one that notifies for local and SSH sudo.
         run links_into_repo "$h/.config/systemd/user/yubikey-touch-detector.service"
         assert_success
-        run grep -qF -- '-a %h/.local/state/ssh/agent.sock' "$h/.config/systemd/user/ssh-agent.service"
+        run grep -qF -- '-a %h/.ssh/agent.sock' "$h/.config/systemd/user/ssh-agent.service"
         assert_success
         # A socket file outlives the boot that made it, and ssh-agent will not
         # bind over one: without the cleanup every start after a reboot fails.
-        run grep -qF 'rm -f %h/.local/state/ssh/agent.sock' "$h/.config/systemd/user/ssh-agent.service"
+        run grep -qF 'rm -f %h/.ssh/agent.sock' "$h/.config/systemd/user/ssh-agent.service"
         assert_success
         # A resident handle loads without a touch, so the agent can come up
         # holding the credentials: without this every reboot leaves it empty and
@@ -1767,9 +1767,9 @@ push_dotfiles_files() {
 @test "the bootstrap loads the sudo handles and reports pin drift" {
     command -v python3 >/dev/null 2>&1 || skip "python3 is not installed to make an agent socket"
     task_home sudo Linux
-    mkdir -p "$h/.local/state/ssh"
+    mkdir -p "$h/.ssh"
     python3 -c 'import socket,sys; socket.socket(socket.AF_UNIX).bind(sys.argv[1])' \
-        "$h/.local/state/ssh/agent.sock"
+        "$h/.ssh/agent.sock"
     : >"$h/.ssh/id_smortress_sudo_1"
     printf 'sk-ssh-ed25519@openssh.com AAAAone smores-sudo-key1\n' \
         >"$h/.ssh/id_smortress_sudo_1.pub"
