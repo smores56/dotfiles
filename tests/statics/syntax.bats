@@ -62,7 +62,8 @@ noctalia_config_ok() {
             "$dotfiles_root"/linux/.config/umbriel/config.toml.tera \
             "$dotfiles_root"/common/.config/maki/*.toml \
             "$dotfiles_root"/personal/.config/maki/*.toml \
-            "$dotfiles_root"/common/.config/helix/*.toml; do
+            "$dotfiles_root"/common/.config/helix/*.toml \
+            "$dotfiles_root"/common/.config/mitos/*.toml; do
         [ -f "$cfg" ] || continue
         run python3 -c 'import sys, tomllib; tomllib.load(open(sys.argv[1], "rb"))' "$cfg"
         assert_success

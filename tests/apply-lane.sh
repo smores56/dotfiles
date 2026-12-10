@@ -78,6 +78,7 @@ absent() { [ ! -e "$1" ] || fail "$1 should not exist"; }
 
 link "$HOME/.config/fish/config.fish"
 link "$HOME/.config/helix/config.toml"
+link "$HOME/.config/mitos/config.toml"
 present "$HOME/.config/mimeapps.list"
 present "$HOME/.local/share/applications/dev.zellij.Zellij.desktop"
 link "$HOME/.local/bin/sdlc"

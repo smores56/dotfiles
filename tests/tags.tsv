@@ -20,6 +20,10 @@ none	common/.config/git/ignore
 none	common/.config/git/template/hooks/post-checkout
 # common/.config/helix/config.toml: helix config, parsed by syntax.bats
 none	common/.config/helix/config.toml
+# common/.config/mitos/config.toml: mitos config, parsed by syntax.bats
+none	common/.config/mitos/config.toml
+# common/.config/mitos/languages.toml: parsed by syntax.bats, servers checked by mitos.bats
+none	common/.config/mitos/languages.toml
 # common/.config/lazygit/config.yml: lazygit config, checked by the statics
 none	common/.config/lazygit/config.yml
 # common/.config/maki/permissions.toml: maki permissions, parsed by syntax.bats
