@@ -354,8 +354,6 @@ fi
 # Claude is not installed, so the home machine needs nothing.
 sh "$(dirname "$0")/install-claude-mcp.sh" \
     || log "the agents MCP server was not registered with Claude"
-sh "$(dirname "$0")/install-opencode-browse.sh" \
-    || log "browse was not installed; OpenCode's browse MCP server will be unavailable"
 # Last, and fatal: mise bootstrap exits 0 with dotfiles left unapplied. The
 # --json probe keeps a clean run silent; only drift prints the table.
 mise dot status --missing --json >/dev/null 2>&1 || {

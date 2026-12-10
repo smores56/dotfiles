@@ -51,43 +51,27 @@ default_extent_fraction = 0.5
 # niri leaves an underfull strip at the left edge rather than centering it.
 center_underfull_strip = false
 
-# The flatpak reports the client-set app_id com.onepassword.OnePassword
-# (observed with `umbriel windows --json` on 2026-12-07), so one rule covers the
-# app's windows: Quick Access gets 875x600 centered, and the vault window floats
-# too. Wayland clients cannot place themselves, so the numbers live here; the
-# Quick Access title is unverified until the app is first unlocked.
+# The native app's desktop entry sets StartupWMClass to
+# com.onepassword.OnePassword, so one rule covers its windows: Quick Access gets
+# 875x600 centered, and the vault window floats too. Wayland clients cannot
+# place themselves, so the numbers live here; the Quick Access title is
+# unverified until the app is first unlocked.
 [[window_rule]]
 match.app_id = "^com\\.onepassword\\.OnePassword$"
 default_floating = true
 default_floating_size_px = { width = 875, height = 600 }
 default_position = { x = 0, y = 0, anchor = "center" }
 
-# Waterfox windows share one tabbed column: the daily browser opens it, and
-# browse's dedicated profile (app id from the wrapper's --name) joins below
-# without taking focus. The existing daily window joins on its next open;
-# placement rules do not move windows retroactively.
+# Waterfox opens in one tabbed column. A link handed to it by another app
+# (xdg-open, mail, a chat) activates the existing window, but the global
+# focus_on_activate is false, so without this the tab opens behind the current
+# window.
 [[window_rule]]
-match.app_id = ["^waterfox$", "^net[.]waterfox[.]waterfox$"]
+match.app_id = "^waterfox$"
 default_scrolling_column = "browsers"
 default_scrolling_column_order = 10
 default_column_display = "tabbed"
-# A link handed to Waterfox by another app (xdg-open, mail, a chat) activates
-# the existing window, but the global focus_on_activate is false, so without
-# this the tab opens behind the current window.
 focus_on_activate = true
-
-[[window_rule]]
-match.app_id = "^opencode-browse$"
-default_scrolling_column = "browsers"
-default_scrolling_column_order = 20
-default_column_display = "tabbed"
-default_focused = false
-focus_on_activate = false
-# The agent window is the only rose-bordered window in the group; its tab
-# title follows whichever browser tab is active.
-border_color_focused = "#eb6f92FF"
-border_color_unfocused = "#eb6f92AA"
-border_width = 5
 
 [appearance]
 prefer_no_csd = true
@@ -103,9 +87,8 @@ softness = 12
 offset_x = 2
 offset_y = 3
 
-# A lone Waterfox in the shared browsers column needs no one-tab bar; the bar
-# appears when browse's tab joins. The agent tab's title follows its active
-# page; the daily tabs keep their own page titles.
+# A lone Waterfox in the shared browser column needs no one-tab bar; the bar
+# appears when a second browser window joins it.
 [appearance.tab_bar]
 hide_when_single = true
 
@@ -181,7 +164,7 @@ lid_open = "umbriel msg output-enable eDP-1"
 # Quick Access opens on Wayland through the CLI flag; the app's own global
 # shortcut cannot reach it. This deliberately overrides the packaged
 # window-move-to-scratchpad default on this chord.
-"Mod+Shift+Space" = { action = "spawn flatpak run com.onepassword.OnePassword --quick-access", repeat = false }
+"Mod+Shift+Space" = { action = "spawn 1password --quick-access", repeat = false }
 "Mod+Escape" = "spawn noctalia msg panel-toggle session"
 "Mod+L" = "spawn noctalia msg session lock"
 "Mod+Alt+S" = "spawn pkill orca || exec orca"
@@ -200,10 +183,8 @@ lid_open = "umbriel msg output-enable eDP-1"
 # The inbox is the agents' dashboard: one panel window over the session, which
 # the helper maximizes when the toggle opened it.
 "Mod+I" = { action = "spawn zellij-inbox", repeat = false }
-"Mod+B" = "spawn flatpak run net.waterfox.waterfox"
-# Summon the agent-controlled Waterfox tab; pressing it again returns to the
-# daily tab in the same group. Page Up/Down cycle the focused group's tabs.
-"Mod+Alt+B" = { action = "spawn opencode-browse-focus", repeat = false }
+"Mod+B" = "spawn waterfox"
+# Page Up/Down cycle the focused group's tabs.
 "Mod+Alt+Page_Down" = "column-focus-tab-next"
 "Mod+Alt+Page_Up" = "column-focus-tab-previous"
 "Mod+E" = "spawn flatpak run org.mozilla.thunderbird_esr"

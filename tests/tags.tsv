@@ -75,9 +75,6 @@ agents-zellij-rpc	common/.local/bin/agents-zellij-rpc common/.local/bin/agents_d
 agents-env	common/.local/bin/agents_zellij.py common/.local/bin/agents-mcp common/.local/bin/agents-collect common/.local/bin/agents-session common/.local/bin/agents-tab common/.local/bin/agents-run common/.local/bin/agents-dispatch tests/agents-env.bats
 agents-lookups	common/.local/bin/agents_zellij.py common/.local/bin/agents-mcp common/.local/bin/agents-collect common/.local/bin/agents-session common/.local/bin/agents-tab common/.local/bin/agents-run common/.local/bin/agents-dispatch tests/agents-lookups.bats
 install-claude-mcp	scripts/install-claude-mcp.sh tests/install-claude-mcp.bats common/.local/bin/agents-mcp
-install-opencode-browse	scripts/install-opencode-browse.sh
-opencode-browse	common/.local/bin/opencode-browse common/.local/share/opencode-browse/*
-opencode-browse-focus	common/.local/bin/opencode-browse-focus linux/.config/umbriel/config.toml.tera
 maki-orchestrator	common/.config/maki/lua/orchestrator.lua common/.config/maki/init.lua tests/lua/orchestrator_spec.lua tests/lua/identity_spec.lua tests/maki-orchestrator.bats
 maki-worker-watch	common/.config/maki/lua/worker_watch.lua common/.config/maki/init.lua tests/lua/worker_watch_spec.lua tests/maki-worker-watch.bats
 maki-reload	common/.config/maki/lua/reload.lua common/.config/maki/init.lua tests/lua/reload_spec.lua tests/maki-reload.bats

@@ -106,29 +106,16 @@ assert cfg["plugins"]["enabled"] == ["rylos/tailnet"], cfg["plugins"]["enabled"]
     assert_success
 }
 
-@test "the 1Password flatpak is declared" {
+@test "1Password and Waterfox are native image packages, not Flatpaks" {
     python3 -c 'import tomllib' >/dev/null 2>&1 || skip "python3 tomllib missing"
     run python3 -c '
 import sys, tomllib
 cfg = tomllib.load(open(sys.argv[1], "rb"))
-assert cfg["bootstrap"]["packages"]["flatpak-user:com.onepassword.OnePassword"] == {
-    "version": "latest",
-    "os": ["linux"],
-}
-' "$dotfiles_root/global/mise.linux.toml"
-    assert_success
-}
-
-@test "the 1Password sandbox sees the host wayland socket" {
-    python3 -c 'import tomllib' >/dev/null 2>&1 || skip "python3 tomllib missing"
-    run python3 -c '
-import sys, tomllib
-cfg = tomllib.load(open(sys.argv[1], "rb"))
+packages = cfg["bootstrap"]["packages"]
+assert "flatpak-user:com.onepassword.OnePassword" not in packages
+assert "flatpak-user:net.waterfox.waterfox" not in packages
 hook = cfg["bootstrap"]["hooks"]["post-packages"]["run"]
-line = [l for l in hook.splitlines()
-        if "flatpak override" in l and "com.onepassword.OnePassword" in l]
-assert len(line) == 1, line
-assert "--filesystem=\"/run/user/$(id -u)\"" in line[0], line[0]
+assert "flatpak override" not in hook, hook
 ' "$dotfiles_root/global/mise.linux.toml"
     assert_success
 }

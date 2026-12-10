@@ -138,14 +138,14 @@ assert rule["default_position"] == {"x": 0, "y": 0, "anchor": "center"}, rule
 
 bind = umbriel["keybinds"]["Mod+Shift+Space"]
 assert bind == {
-    "action": "spawn flatpak run com.onepassword.OnePassword --quick-access",
+    "action": "spawn 1password --quick-access",
     "repeat": False,
 }, bind
 PY
     assert_success
 }
 
-@test "Waterfox and browse share one tabbed column" {
+@test "Waterfox opens in its own tabbed column and is the default browser" {
     command -v python3 >/dev/null || skip "python3 missing"
     run python3 - "$dotfiles_root/linux/.config/umbriel/config.toml.tera" <<'PY'
 import sys, tomllib
@@ -158,19 +158,15 @@ def matches(rule, app_id):
 
 rules = umbriel["window_rule"]
 daily = next(r for r in rules if matches(r, "^waterfox$"))
-agent = next(r for r in rules if matches(r, "^opencode-browse$"))
 assert daily["default_scrolling_column"] == "browsers", daily
 assert daily["default_scrolling_column_order"] == 10, daily
 assert daily["default_column_display"] == "tabbed", daily
 assert daily["focus_on_activate"] is True, daily
-assert agent["default_scrolling_column"] == "browsers", agent
-assert agent["default_scrolling_column_order"] == 20, agent
-assert agent["default_column_display"] == "tabbed", agent
-assert agent["default_focused"] is False, agent
-assert agent["focus_on_activate"] is False, agent
-assert agent["border_color_focused"] == "#eb6f92FF", agent
-assert agent["border_color_unfocused"] == "#eb6f92AA", agent
-assert agent["border_width"] == 5, agent
+assert not any(matches(r, "^opencode-browse$") for r in rules), rules
+assert "Mod+Alt+B" not in umbriel["keybinds"], umbriel["keybinds"]
+assert umbriel["keybinds"]["Mod+B"] == "spawn waterfox"
+assert umbriel["keybinds"]["Mod+Alt+Page_Down"] == "column-focus-tab-next"
+assert umbriel["keybinds"]["Mod+Alt+Page_Up"] == "column-focus-tab-previous"
 assert umbriel["appearance"]["tab_bar"]["hide_when_single"] is True
 assert "title_format" not in umbriel["appearance"]["tab_bar"]
 tab = umbriel["colors"]["tab_bar"]
@@ -179,12 +175,10 @@ assert tab["active"] == "#c4a7e7FF", tab
 assert tab["active_text"] == "#232136FF", tab
 assert tab["active_unfocused"] == "#393552FF", tab
 assert tab["urgent"] == "#eb6f92FF", tab
-assert umbriel["keybinds"]["Mod+Alt+B"] == {
-    "action": "spawn opencode-browse-focus",
-    "repeat": False,
-}
-assert umbriel["keybinds"]["Mod+Alt+Page_Down"] == "column-focus-tab-next"
-assert umbriel["keybinds"]["Mod+Alt+Page_Up"] == "column-focus-tab-previous"
 PY
+    assert_success
+    run grep -qx 'text/html=waterfox.desktop' "$dotfiles_root/linux/.config/mimeapps.list"
+    assert_success
+    run grep -qx 'x-scheme-handler/https=waterfox.desktop' "$dotfiles_root/linux/.config/mimeapps.list"
     assert_success
 }

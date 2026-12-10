@@ -4,10 +4,10 @@
 # the checkout.
 [Default Applications]
 inode/directory=org.kde.dolphin.desktop
-text/html=net.waterfox.waterfox.desktop
-x-scheme-handler/http=net.waterfox.waterfox.desktop
-x-scheme-handler/https=net.waterfox.waterfox.desktop
-x-scheme-handler/about=net.waterfox.waterfox.desktop
+text/html=waterfox.desktop
+x-scheme-handler/http=waterfox.desktop
+x-scheme-handler/https=waterfox.desktop
+x-scheme-handler/about=waterfox.desktop
 application/x-terminal-emulator=dev.zellij.Zellij.desktop
 x-scheme-handler/terminal=dev.zellij.Zellij.desktop
 x-scheme-handler/mailto=matcha.desktop

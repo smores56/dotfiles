@@ -34,7 +34,9 @@ rp_iris = "196,167,231"
 "flatpak-user:com.valvesoftware.Steam" = { version = "latest", os = ["linux"] }
 # Flathub's org.mozilla.Thunderbird is end-of-life-rebased to the ESR app id.
 "flatpak-user:org.mozilla.thunderbird_esr" = { version = "latest", os = ["linux"] }
-"flatpak-user:net.waterfox.waterfox" = { version = "latest", os = ["linux"] }
+# Waterfox is not here: the image ships the native browser, because 1Password's
+# browser extension cannot talk to the native app from a Flatpak. The same
+# ~/.waterfox profile carries over.
 # The nym VPN GUI only; its CLI needs sudo and no abbreviation drives it now.
 "flatpak-user:net.nymtech.NymVPN" = { version = "latest", os = ["linux"] }
 # Flathub's own store front-end (GTK4/libadwaita): browses and installs user
@@ -47,7 +49,9 @@ rp_iris = "196,167,231"
 # The GTK3 dark base the GTK3 CSS recolors; as a Flatpak extension it is also
 # visible inside GTK3 sandboxes.
 "flatpak-user:org.gtk.Gtk3theme.adw-gtk3-dark" = { version = "latest", os = ["linux"] }
-"flatpak-user:com.onepassword.OnePassword" = { version = "latest", os = ["linux"] }
+# 1Password is not here either: its native image package is the only install
+# that supports system authentication (the YubiKey unlock), the browser link and
+# the SSH agent. A Flatpak would be a second, less capable app.
 
 [bootstrap.hooks.pre-packages]
 description = "add the user Flathub remote"
@@ -74,44 +78,14 @@ if [ "$(uname -s)" = Linux ] && command -v systemctl >/dev/null 2>&1; then
 fi
 sh "$checkout/scripts/link-sdlc-skills.sh"'''
 
-# Two host hand-offs after packages: the desktop's flatpak wiring (theme mounts
-# and gsettings, in scripts/install-desktop-theme.sh) and the Waterfox speech
-# library. The script runs first, so a host without Waterfox still gets the
-# theme. On a first bootstrap it runs before the dotfiles, so the mounted paths
-# do not exist yet; flatpak skips absent export paths and resolves them at
-# launch.
-#
-# Flatpak reserves /usr, so the Waterfox sandbox cannot see the host's
-# libspeechd even though its metadata bind-mounts the daemon's socket directory
-# (the image ships the daemon; homelab-platform hosts/laptop). Stage that one
-# library into a directory of our own and put it on the sandbox's loader path.
-# The soname is stable, and a host package bump only changes the file the link
-# points at, so the copy is refreshed on every bootstrap.
+# The desktop hand-off after packages: scripts/install-desktop-theme.sh writes
+# the GTK/KDE config, the gsettings and the Flatpak mounts that let sandboxes
+# read the host's theme. On a first bootstrap it runs after the packages so the
+# Flatpaks exist for its `flatpak info` guards, and before the dotfiles, so the
+# mounted paths do not exist yet; flatpak skips absent export paths and resolves
+# them at launch.
 [bootstrap.hooks.post-packages]
-description = "wire the desktop flatpaks; lend the host's speech-dispatcher to Waterfox"
+description = "install the desktop theme and its Flatpak mounts"
 run = '''[ "$(uname -s)" = Linux ] || exit 0
 checkout="{{ mise_config_dir | canonicalize | dirname }}"
-sh "$checkout/scripts/install-desktop-theme.sh"
-# 1Password's Rust clipboard (arboard 3.6) prefers Wayland data-control and
-# only falls back to X11 when the protocol is missing. Flatpak's Wayland proxy
-# filters out zwlr_data_control_manager_v1 and ext_data_control_manager_v1, so
-# inside the sandbox arboard always took the X11 path: an unmapped owner window
-# whose selection Xwayland never publishes, so a copy reached no clipboard at
-# all. Binding the host runtime directory hands the sandbox the real wayland-0
-# socket (a narrower wayland-0 path still resolves to the proxy). This
-# deliberately widens this one sandbox to the host's user sockets; the X11
-# socket stays as arboard's fallback if Wayland initialisation ever fails.
-if flatpak info com.onepassword.OnePassword >/dev/null 2>&1; then
-    flatpak override --user --socket=x11 --filesystem="/run/user/$(id -u)" com.onepassword.OnePassword
-fi
-flatpak info net.waterfox.waterfox >/dev/null 2>&1 || exit 0
-lib=$(ls -1 /usr/lib64/libspeechd.so.2.* 2>/dev/null | head -1)
-if [ -z "$lib" ]; then
-    printf '%s\n' "no speech-dispatcher client library on the host; Waterfox speech synthesis stays off" >&2
-    exit 0
-fi
-dir=$HOME/.local/lib/flatpak-speechd
-install -d -m 0755 "$dir"
-install -m 0644 "$lib" "$dir/"
-ln -sfn "$(basename "$lib")" "$dir/libspeechd.so.2"
-flatpak override --user --filesystem="$dir:ro" --env=LD_LIBRARY_PATH="$dir" net.waterfox.waterfox'''
+sh "$checkout/scripts/install-desktop-theme.sh"'''
