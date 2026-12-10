@@ -11,3 +11,4 @@ x-scheme-handler/about=waterfox.desktop
 application/x-terminal-emulator=dev.zellij.Zellij.desktop
 x-scheme-handler/terminal=dev.zellij.Zellij.desktop
 x-scheme-handler/mailto=matcha.desktop
+x-scheme-handler/opencode=ai.opencode.desktop

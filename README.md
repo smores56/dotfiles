@@ -175,6 +175,11 @@ password above. `smortress` runs its local service, and `OPENCODE_LOCAL=1` or
 once from Settings → Servers → Add server; that state is the app's, not a
 dotfile. The work Mac has no remote route.
 
+The desktop app is the self-updating AppImage in `~/Applications`, started by
+`opencode-desktop` from the `linux` group. The app owns its updates, so mise
+never installs or pins it; the launcher downloads it from the same feed on first
+use. The laptop image carries FUSE 2 for its mount.
+
 OpenCode's desktop app provides its own browser control, so the dotfiles no
 longer start a dedicated agent Waterfox profile or register a local browse MCP
 server. Waterfox and 1Password are native image packages on Linux: the browser

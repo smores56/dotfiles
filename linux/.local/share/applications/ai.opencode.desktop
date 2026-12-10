@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=OpenCode
+Comment=Open source AI coding agent
+Exec=opencode-desktop %U
+TryExec=opencode-desktop
+Icon=ai.opencode
+Terminal=false
+Categories=Development;
+Keywords=AI;coding;agent;
+StartupWMClass=ai.opencode.desktop
+MimeType=x-scheme-handler/opencode;

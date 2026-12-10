@@ -95,6 +95,13 @@ exclude = ["/*"]
 # The mailto handler; a copy, unlike the zellij entry, because matcha's own
 # setup-mailto rewrites it with a versioned install path.
 "~/.local/share/applications/matcha.desktop" = { mode = "copy", variants = [{ os = "linux" }] }
+# OpenCode Desktop is a self-updating AppImage: the launcher installs the file
+# on first use, so mise owns the entry, icons and wrapper rather than the app.
+"~/.local/bin/opencode-desktop" = { variants = [{ os = "linux" }] }
+"~/.local/share/applications/ai.opencode.desktop" = { variants = [{ os = "linux" }] }
+"~/.local/share/icons/hicolor/32x32/apps/ai.opencode.png" = { variants = [{ os = "linux" }] }
+"~/.local/share/icons/hicolor/64x64/apps/ai.opencode.png" = { variants = [{ os = "linux" }] }
+"~/.local/share/icons/hicolor/128x128/apps/ai.opencode.png" = { variants = [{ os = "linux" }] }
 "~/.config/noctalia" = { mode = "symlink-each", variants = [{ os = "linux" }] }
 # Dolphin's Quick Look: Sushi on the selected file, from inside the sandbox.
 "~/.local/share/kio/servicemenus/sushi-preview.desktop" = { variants = [{ os = "linux" }] }
