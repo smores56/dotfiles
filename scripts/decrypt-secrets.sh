@@ -164,6 +164,13 @@ if [ -x "$HOME/.local/bin/sops-age-key" ]; then
     export SOPS_AGE_KEY_CMD
 fi
 
+# Every reader in the cipher is a post-quantum recipient (sops-policy.py renders
+# age1pq...), so the fido2 plugin has to derive that identity. Without this it
+# asks on a TTY and defaults to X25519 when there is none, and the bootstrap's
+# non-interactive decrypt fails with "incorrect identity for recipient block".
+: "${FIDO2_HMAC_PQ:=1}"
+export FIDO2_HMAC_PQ
+
 tmp=$(mktemp) || { log "cannot create a temporary file"; exit 1; }
 trap 'rm -f "$tmp"' EXIT HUP INT TERM
 sops --decrypt --output-type dotenv "$cipher" >"$tmp" \
