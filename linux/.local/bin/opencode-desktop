@@ -1,0 +1,83 @@
+#!/bin/sh
+# OpenCode Desktop runs from a self-updating AppImage, outside Flatpak.
+#
+# The AppImage is user state, not a mise tool: electron-updater replaces the
+# file in place, so a package manager that pinned or reinstalled it would fight
+# the app. The first launch installs it from the same update feed the updater
+# reads; later launches just exec it.
+#
+# Fedora's base ships FUSE 3 only. The laptop image installs FUSE 2 for the
+# AppImage runtime; a machine that has not rebooted into that image yet falls
+# back to the runtime's extraction mode, which needs no libfuse but unpacks the
+# app under the cache on every launch.
+#
+# --no-sandbox is upstream's own flag for the AppImage: the squashfs mount is
+# nosuid, so Chromium's setuid sandbox helper cannot run from it.
+set -eu
+
+case $(uname -m) in
+    x86_64) asset=opencode-desktop-linux-x86_64.AppImage ;;
+    aarch64 | arm64) asset=opencode-desktop-linux-arm64.AppImage ;;
+    *) printf 'opencode-desktop: unsupported architecture %s\n' "$(uname -m)" >&2; exit 1 ;;
+esac
+appimage=${OPENCODE_DESKTOP_APPIMAGE:-$HOME/Applications/$asset}
+feed=https://opencode.ai/update/api/latest/desktop/opencode/latest-linux.yml
+
+note() {
+    command -v notify-send >/dev/null 2>&1 \
+        && notify-send --app-name=OpenCode OpenCode "$1" 2>/dev/null || true
+}
+
+if [ ! -x "$appimage" ]; then
+    note "Downloading the desktop app..."
+    dir=$(dirname "$appimage")
+    mkdir -p "$dir"
+    yml=$(curl -fsSL --proto '=https' --retry 3 "$feed") || {
+        note "Could not read OpenCode's update feed"
+        printf 'opencode-desktop: could not read %s\n' "$feed" >&2
+        exit 1
+    }
+    url=$(printf '%s\n' "$yml" | awk -v asset="$asset" '
+        $1 == "-" && $2 == "url:" { want = ($3 ~ (asset "$")) }
+        want && $1 == "sha512:" { print url; exit }
+        $1 == "-" && $2 == "url:" && $3 ~ (asset "$") { url = $3 }')
+    sha=$(printf '%s\n' "$yml" | awk -v asset="$asset" '
+        $1 == "-" && $2 == "url:" { want = ($3 ~ (asset "$")) }
+        want && $1 == "sha512:" { print $2; exit }')
+    if [ -z "${url:-}" ] || [ -z "${sha:-}" ]; then
+        note "OpenCode's update feed has no $asset"
+        printf 'opencode-desktop: no %s in %s\n' "$asset" "$feed" >&2
+        exit 1
+    fi
+    tmp=$(mktemp "$dir/.opencode-desktop.XXXXXX")
+    trap 'rm -f "$tmp"' EXIT HUP INT TERM
+    curl -fsSL --proto '=https' --retry 3 -o "$tmp" "$url" || {
+        note "Could not download the desktop app"
+        printf 'opencode-desktop: could not download %s\n' "$url" >&2
+        exit 1
+    }
+    actual=$(openssl dgst -sha512 -binary "$tmp" | base64 -w0)
+    if [ "$actual" != "$sha" ]; then
+        note "The desktop app's checksum did not match"
+        printf 'opencode-desktop: checksum mismatch for %s\n' "$url" >&2
+        exit 1
+    fi
+    chmod 755 "$tmp"
+    mv -f "$tmp" "$appimage"
+    trap - EXIT HUP INT TERM
+fi
+
+# The laptop image's FUSE 2, or a machine still on the FUSE 3-only base.
+fuse_lib=${OPENCODE_FUSE_LIB:-/usr/lib64/libfuse.so.2}
+if [ -e "$fuse_lib" ] && command -v fusermount >/dev/null 2>&1; then
+    exec "$appimage" --no-sandbox "$@"
+fi
+
+cache=${XDG_CACHE_HOME:-$HOME/.cache}/opencode-desktop
+mkdir -p "$cache"
+find "$cache" -mindepth 1 -maxdepth 1 -name 'appimage_extracted_*' -mtime +7 \
+    -exec rm -rf {} + 2>/dev/null || true
+TMPDIR=$cache
+APPIMAGE_EXTRACT_AND_RUN=1
+export TMPDIR APPIMAGE_EXTRACT_AND_RUN
+exec "$appimage" --no-sandbox "$@"

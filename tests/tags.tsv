@@ -64,6 +64,7 @@ decrypt-secrets	scripts/decrypt-secrets.sh
 matcha-pass	linux/.local/bin/matcha-pass linux/.config/matcha/* tests/matcha-pass.bats
 zellij-remote	personal/.local/bin/zellij-remote
 opencode-remote	personal/.local/bin/opencode personal/.local/bin/opencode-local
+opencode-desktop	tests/opencode-desktop.bats linux/.local/bin/opencode-desktop linux/.local/share/applications/ai.opencode.desktop linux/.local/share/icons/hicolor/*/apps/ai.opencode.png linux/.config/mimeapps.list
 zellij-terminal	common/.local/bin/zellij-terminal linux/.local/share/applications/dev.zellij.Zellij.desktop.tera tests/zellij-terminal.bats
 wallpapers	linux/.local/bin/wallpapers tests/wallpapers.bats
 desktop-theme	linux/.config/gtk-4.0/* linux/.config/gtk-3.0/* linux/.config/kdeglobals* linux/.config/thunderbird/* linux/.config/glance/* linux/.config/containers/systemd/* linux/.local/share/color-schemes/* linux/.local/share/kio/servicemenus/* scripts/install-desktop-theme.sh
