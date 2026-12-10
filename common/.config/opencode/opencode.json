@@ -24,6 +24,10 @@
     }
   },
   "experimental": {
-    "mcp_apps": true
-  }
+    "mcp_apps": true,
+    "home_memory": true
+  },
+  "plugins": [
+    "git+https://github.com/khatriafaz/opencode-scratchpad.git#v0.1.0"
+  ]
 }
