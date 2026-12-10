@@ -7,7 +7,7 @@ load ../shell-scripts-lib
 
 # The verbs scripts/ starts with. A new operation reuses one, so the same act
 # reads the same in scripts/ and tests/; a new verb is a deliberate addition.
-verbs='add bootstrap build check decrypt detect install link prune'
+verbs='add bootstrap build check decrypt detect install link migrate prune'
 
 # A script's suite is tests/<name>.bats. These are the declared exceptions: the
 # suites that cover a script under another name, and the scripts another layer

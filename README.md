@@ -113,7 +113,7 @@ and personal share only `common`.
 | --- | --- | --- |
 | `common` | all | fish, helix, mitos, zellij, yazi, lazygit, gh, maki, `sdlc`, the shared env, global mise config, the terminal fonts (deployed only on the linux and macos profiles) |
 | `personal` | smortress, smorespro | personal git identity, the tailnet `smortress` route, and the `r`/`gc`/`td`/`sm`/`sn` helpers |
-| `linux` | smorespro | clipboard and trash helpers, the desktop Flatpaks (Waterfox and 1Password are native image packages because the password app needs the host), wallpapers, the Rosé Pine Moon GTK/KDE theme and the flatpak file manager with its Sushi preview |
+| `linux` | smorespro | clipboard and trash helpers, the native desktop apps (Dolphin, Thunderbird, Waterfox, 1Password, and the OpenCode, Obsidian and GIMP AppImages) with the file-preview stack, wallpapers, and the Rosé Pine Moon GTK/KDE theme |
 | `macos` | smoreswork | AeroSpace, the screenshot helper, Zellij.app, macOS defaults, the zsh login shell and the non-work casks |
 | `work` | smoreswork | work env and git identity, work remotes over https, Claude Code (rules, settings, skills, `ccstatusline`), Docker Desktop; no personal secrets |
 

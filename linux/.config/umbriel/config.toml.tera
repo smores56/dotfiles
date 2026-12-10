@@ -199,9 +199,9 @@ lid_open = "umbriel msg output-enable eDP-1"
 # Page Up/Down cycle the focused group's tabs.
 "Mod+Alt+Page_Down" = "column-focus-tab-next"
 "Mod+Alt+Page_Up" = "column-focus-tab-previous"
-"Mod+E" = "spawn flatpak run org.mozilla.thunderbird_esr"
-"Mod+C" = "spawn flatpak run org.mozilla.thunderbird_esr -calendar"
-"Mod+O" = "spawn flatpak run org.kde.dolphin"
+"Mod+E" = "spawn thunderbird"
+"Mod+C" = "spawn thunderbird -calendar"
+"Mod+O" = "spawn dolphin"
 
 # Umbriel itself. The overview and utility chords live on Mod+Alt.
 "Mod+Alt+Slash" = "cheatsheet-open"

@@ -21,6 +21,9 @@ exclude = ["__pycache__", ".config/sops/**", "/fonts"]
 ] }
 # Rendered so an environment can size the standalone window's font.
 "~/.config/zellij/config.kdl" = { mode = "template" }
+# The backup terminal, rendered to match Zellij's terminal block: same font,
+# palette and opacity, and the same per-machine font size.
+"~/.config/ghostty/config" = { mode = "template" }
 # git's prefetch prunes only its own shadow refs; this is the hourly leg that
 # moves origin/*, as one timer on Linux and one LaunchAgent on macOS. Per-file
 # because the linux group also places files in ~/.config/systemd/user.
@@ -95,15 +98,29 @@ exclude = ["/*"]
 # The mailto handler; a copy, unlike the zellij entry, because matcha's own
 # setup-mailto rewrites it with a versioned install path.
 "~/.local/share/applications/matcha.desktop" = { mode = "copy", variants = [{ os = "linux" }] }
-# OpenCode Desktop is a self-updating AppImage: the launcher installs the file
-# on first use, so mise owns the entry, icons and wrapper rather than the app.
+# OpenCode Desktop, Obsidian and GIMP are AppImages: each launcher installs
+# the file on first use, so mise owns the entry, icons and wrapper rather than
+# the app.
 "~/.local/bin/opencode-desktop" = { variants = [{ os = "linux" }] }
 "~/.local/share/applications/ai.opencode.desktop" = { variants = [{ os = "linux" }] }
 "~/.local/share/icons/hicolor/32x32/apps/ai.opencode.png" = { variants = [{ os = "linux" }] }
 "~/.local/share/icons/hicolor/64x64/apps/ai.opencode.png" = { variants = [{ os = "linux" }] }
 "~/.local/share/icons/hicolor/128x128/apps/ai.opencode.png" = { variants = [{ os = "linux" }] }
+"~/.local/bin/obsidian" = { variants = [{ os = "linux" }] }
+"~/.local/share/applications/obsidian.desktop" = { variants = [{ os = "linux" }] }
+"~/.local/share/icons/hicolor/32x32/apps/obsidian.png" = { variants = [{ os = "linux" }] }
+"~/.local/share/icons/hicolor/64x64/apps/obsidian.png" = { variants = [{ os = "linux" }] }
+"~/.local/share/icons/hicolor/128x128/apps/obsidian.png" = { variants = [{ os = "linux" }] }
+"~/.local/share/icons/hicolor/512x512/apps/obsidian.png" = { variants = [{ os = "linux" }] }
+"~/.local/bin/gimp" = { variants = [{ os = "linux" }] }
+"~/.local/share/applications/gimp.desktop" = { variants = [{ os = "linux" }] }
+"~/.local/share/icons/hicolor/32x32/apps/gimp.png" = { variants = [{ os = "linux" }] }
+"~/.local/share/icons/hicolor/64x64/apps/gimp.png" = { variants = [{ os = "linux" }] }
+"~/.local/share/icons/hicolor/128x128/apps/gimp.png" = { variants = [{ os = "linux" }] }
+"~/.local/share/icons/hicolor/256x256/apps/gimp.png" = { variants = [{ os = "linux" }] }
+"~/.local/share/icons/hicolor/512x512/apps/gimp.png" = { variants = [{ os = "linux" }] }
 "~/.config/noctalia" = { mode = "symlink-each", variants = [{ os = "linux" }] }
-# Dolphin's Quick Look: Sushi on the selected file, from inside the sandbox.
+# Dolphin's Quick Look: Sushi on the selected file, natively.
 "~/.local/share/kio/servicemenus/sushi-preview.desktop" = { variants = [{ os = "linux" }] }
 # Rosé Pine Moon, rendered from the linux profile's palette vars. libadwaita and
 # GTK3 take user CSS; KDE takes the scheme file and kdeglobals.

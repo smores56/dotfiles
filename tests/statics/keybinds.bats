@@ -229,7 +229,7 @@ PY
 }
 
 @test "Calendar is Mod+C on Umbriel; column-center moved to the Mod+Ctrl layer" {
-    run grep -qxF '"Mod+C" = "spawn flatpak run org.mozilla.thunderbird_esr -calendar"' "$umbriel"
+    run grep -qxF '"Mod+C" = "spawn thunderbird -calendar"' "$umbriel"
     assert_success
     run grep -qxF '"Mod+Ctrl+C" = "column-center"' "$umbriel"
     assert_success
@@ -242,7 +242,7 @@ PY
     assert_success
     run grep -qxF 'cmd-ctrl-a = "exec-and-forget /usr/bin/open -b com.anthropic.claudefordesktop"' "$aero"
     assert_success
-    run grep -qxF '"Mod+O" = "spawn flatpak run org.kde.dolphin"' "$umbriel"
+    run grep -qxF '"Mod+O" = "spawn dolphin"' "$umbriel"
     assert_success
     run grep -qxF 'cmd-ctrl-o = "exec-and-forget /usr/bin/open -b com.apple.finder"' "$aero"
     assert_success

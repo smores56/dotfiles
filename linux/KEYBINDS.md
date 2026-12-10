@@ -81,18 +81,25 @@ one.
 
 `Mod+B` opens the native Waterfox the image installs; the same profile and
 1Password extension carry over from the old Flatpak. `cmd-ctrl-b` opens Firefox
-Developer Edition. `Mod+C` runs Thunderbird with `-calendar`, which opens or
-switches to its Calendar tab; `cmd-ctrl-c` opens Calendar.app.
+Developer Edition. `Mod+C` runs native Thunderbird with `-calendar`, which opens
+or switches to its Calendar tab; `cmd-ctrl-c` opens Calendar.app.
 `Mod+A` opens the OpenCode desktop app from its self-updating AppImage.
 `cmd-ctrl-a` opens the Claude desktop app.
+`Mod+O` opens native Dolphin, whose previews and Space Quick Look come from the
+runtime extension.
 `Mod+Alt+Page_Up` / `Mod+Alt+Page_Down` cycle the focused group's tabs.
 
 ## Terminal window
 
-`Mod+T` and the app-menu Zellij entry run `zellij-terminal main`: it
-attaches the machine's one session, whose window the desktop app reuses, or
-creates it when it is absent. `Mod+I` runs `zellij-inbox`: it toggles the inbox
-panel over that session and maximizes it when the toggle opened it.
+`Mod+T` and the app-menu Zellij entry run `zellij-terminal main`: it attaches
+the machine's one session, whose window the desktop app reuses, or creates it
+when it is absent. `Mod+I` runs `zellij-inbox`: it toggles the inbox panel over
+that session and maximizes it when the toggle opened it. Ghostty is the
+fallback: its desktop entry is the `x-terminal-emulator` and
+`x-scheme-handler/terminal` handler, so a program that asks for a terminal gets
+a standalone Ghostty window with Zellij's palette, font and opacity. Zellij
+remains the `Mod+T` session.
+
 Closing a window keeps the session running; the tray or `zellij terminal
 --sessions` reopens it. `Ctrl Alt i` toggles the same panel from inside a pane.
 `Ctrl Alt A` runs `agents-focus-orchestrator`: it raises the machine's session,

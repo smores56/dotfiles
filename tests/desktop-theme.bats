@@ -94,7 +94,9 @@ setup_file() {
 fakes() {
     fake=$BATS_TEST_TMPDIR/bin
     mkdir -p "$fake"
-    printf '#!/bin/sh\nprintf "flatpak %%s\\n" "$*" >>"$FAKE_LOG"\nif [ "$1" = info ]; then for id in ${FAKE_ABSENT:-}; do [ "$2" = "$id" ] && exit 1; done; fi\nexit 0\n' >"$fake/flatpak"
+    # The desktop is native now. Keep a logging flatpak on PATH so a returning
+    # call shows up as a failure rather than being silently unavailable.
+    printf '#!/bin/sh\nprintf "flatpak %%s\\n" "$*" >>"$FAKE_LOG"\nexit 0\n' >"$fake/flatpak"
     printf '#!/bin/sh\nprintf "gsettings %%s\\n" "$*" >>"$FAKE_LOG"\n' >"$fake/gsettings"
     printf '#!/bin/sh\nprintf "Linux\\n"\n' >"$fake/uname"
     printf '#!/bin/sh\nprintf "sha256sum\\n" >>"$FAKE_LOG"\ncat >/dev/null\n[ "${FAKE_DIGEST_BAD:-}" = 1 ] && exit 1\nexit 0\n' >"$fake/sha256sum"
@@ -110,26 +112,22 @@ run_theme() {
     run env HOME="$home" PATH="$fake:$PATH" /bin/sh "$dotfiles_root/scripts/install-desktop-theme.sh"
 }
 
-@test "the script mounts the GTK CSS and icons into every flatpak" {
+@test "the theme script no longer talks to flatpak" {
     fakes
     run_theme
     assert_success
-    run grep -qx 'flatpak override --user --filesystem=xdg-config/gtk-3.0:ro' "$FAKE_LOG"
-    assert_success
-    run grep -qx 'flatpak override --user --filesystem=xdg-config/gtk-4.0:ro' "$FAKE_LOG"
-    assert_success
-    run grep -qx 'flatpak override --user --filesystem=xdg-data/icons:ro' "$FAKE_LOG"
-    assert_success
+    run grep -q '^flatpak ' "$FAKE_LOG"
+    assert_failure
+    run grep -q -i flatpak "$dotfiles_root/scripts/install-desktop-theme.sh"
+    assert_failure
 }
 
 @test "the script links the theme into every Thunderbird profile" {
     fakes
-    tb=$BATS_TEST_TMPDIR/home/.var/app/org.mozilla.thunderbird_esr/.thunderbird
+    tb=$BATS_TEST_TMPDIR/home/.thunderbird
     mkdir -p "$tb"
     printf '[Profile0]\nPath=abc.default-esr\n\n[Profile1]\nPath=def.default\n' >"$tb/profiles.ini"
     run_theme
-    assert_success
-    run grep -qx 'flatpak override --user --filesystem=xdg-config/thunderbird:ro org.mozilla.thunderbird_esr' "$FAKE_LOG"
     assert_success
     for profile in abc.default-esr def.default; do
         [ -L "$tb/$profile/chrome/userChrome.css" ]
@@ -144,18 +142,16 @@ run_theme() {
     done
 }
 
-@test "the mount lands before Thunderbird has created a profile" {
+@test "the wiring waits for Thunderbird's first launch" {
     fakes
     run_theme
     assert_success
-    run grep -qx 'flatpak override --user --filesystem=xdg-config/thunderbird:ro org.mozilla.thunderbird_esr' "$FAKE_LOG"
-    assert_success
-    [ ! -e "$home/.var/app/org.mozilla.thunderbird_esr/.thunderbird" ]
+    [ ! -e "$home/.thunderbird" ]
 }
 
 @test "the Thunderbird wiring leaves a hand-written user.js and chrome alone" {
     fakes
-    tb=$BATS_TEST_TMPDIR/home/.var/app/org.mozilla.thunderbird_esr/.thunderbird
+    tb=$BATS_TEST_TMPDIR/home/.thunderbird
     mkdir -p "$tb/abc.default-esr/chrome"
     printf '[Profile0]\nPath=abc.default-esr\n' >"$tb/profiles.ini"
     printf 'user_pref("mail.server.server1.hostname", "mail.example");\n' \
@@ -174,7 +170,7 @@ run_theme() {
 
 @test "a second run does not duplicate the Thunderbird user.js block" {
     fakes
-    tb=$BATS_TEST_TMPDIR/home/.var/app/org.mozilla.thunderbird_esr/.thunderbird
+    tb=$BATS_TEST_TMPDIR/home/.thunderbird
     mkdir -p "$tb"
     printf '[Profile0]\nPath=abc.default-esr\n' >"$tb/profiles.ini"
     run_theme
@@ -197,7 +193,7 @@ run_theme() {
 
 @test "an existing Thunderbird block gets the Glance start page URL" {
     fakes
-    tb=$BATS_TEST_TMPDIR/home/.var/app/org.mozilla.thunderbird_esr/.thunderbird
+    tb=$BATS_TEST_TMPDIR/home/.thunderbird
     mkdir -p "$tb/abc.default-esr/chrome"
     printf '[Profile0]\nPath=abc.default-esr\n' >"$tb/profiles.ini"
     cat >"$tb/abc.default-esr/user.js" <<'EOF'
@@ -259,22 +255,6 @@ EOF
     assert_failure
 }
 
-@test "the script gives Dolphin its KDE files and the checkouts" {
-    fakes
-    run_theme
-    assert_success
-    run grep -qx 'flatpak override --user --filesystem=xdg-config/kdeglobals:ro --filesystem=xdg-data/color-schemes:ro --filesystem=xdg-data/kio/servicemenus:ro --nofilesystem=/srv --filesystem=~/Repos:rw --filesystem=~/Sync:rw org.kde.dolphin' "$FAKE_LOG"
-    assert_success
-}
-
-@test "the script gives Sushi read-only access to what Dolphin shows" {
-    fakes
-    run_theme
-    assert_success
-    run grep -qx 'flatpak override --user --nofilesystem=/srv --filesystem=~/Repos:ro --filesystem=~/Sync:ro --filesystem=/media:ro --filesystem=/run/media:ro org.gnome.NautilusPreviewer' "$FAKE_LOG"
-    assert_success
-}
-
 @test "the script selects the GTK3 dark base" {
     fakes
     run_theme
@@ -289,20 +269,11 @@ EOF
     assert_success
     run_theme
     assert_success
-    run grep -cx 'flatpak override --user --filesystem=xdg-config/gtk-4.0:ro' "$FAKE_LOG"
+    run grep -cx 'gsettings set org.gnome.desktop.interface gtk-theme adw-gtk3-dark' "$FAKE_LOG"
     assert_output 2
-    run grep -cx 'flatpak override --user --nofilesystem=/srv --filesystem=~/Repos:ro --filesystem=~/Sync:ro --filesystem=/media:ro --filesystem=/run/media:ro org.gnome.NautilusPreviewer' "$FAKE_LOG"
-    assert_output 2
-}
-
-@test "the script is silent without flatpak" {
-    fakes
-    rm "$fake/flatpak"
-    mkdir -p "$BATS_TEST_TMPDIR/home"
-    run env HOME="$BATS_TEST_TMPDIR/home" PATH="$fake" \
-        /bin/sh "$dotfiles_root/scripts/install-desktop-theme.sh"
-    assert_success
-    [ ! -s "$FAKE_LOG" ]
+    xrc=$home/.local/share/kxmlgui5/dolphin/dolphinui.rc
+    run grep -c "name=\"$(preview_key)\"" "$xrc"
+    assert_output 1
 }
 
 @test "the post-packages hook runs the script" {
@@ -310,18 +281,18 @@ EOF
     assert_success
 }
 
-@test "the flatpaks are declared in the linux profile" {
-    run grep -q '^"flatpak-user:org.kde.dolphin"' "$dotfiles_root/global/mise.linux.toml"
-    assert_success
-    run grep -q '^"flatpak-user:org.gnome.NautilusPreviewer"' "$dotfiles_root/global/mise.linux.toml"
-    assert_success
+@test "no Flatpak is declared in the linux profile" {
+    run grep -q 'flatpak-user:' "$dotfiles_root/global/mise.linux.toml"
+    assert_failure
+    run grep -q 'flathub' "$dotfiles_root/global/mise.linux.toml"
+    assert_failure
 }
 
-@test "the service menu drives Sushi from inside the sandbox" {
+@test "the service menu drives native Sushi" {
     menu=$dotfiles_root/linux/.local/share/kio/servicemenus/sushi-preview.desktop
     run grep -qx 'Actions=Preview;' "$menu"
     assert_success
-    run grep -qx 'Exec=/usr/bin/flatpak-spawn --host /usr/bin/flatpak run org.gnome.NautilusPreviewer %f' "$menu"
+    run grep -qx 'Exec=/usr/bin/sushi %f' "$menu"
     assert_success
     [ -L "$home/.local/share/kio/servicemenus/sushi-preview.desktop" ]
 }
@@ -338,7 +309,7 @@ preview_key() {
     fakes
     run_theme
     assert_success
-    xrc=$home/.var/app/org.kde.dolphin/data/kxmlgui5/dolphin/dolphinui.rc
+    xrc=$home/.local/share/kxmlgui5/dolphin/dolphinui.rc
     [ -f "$xrc" ]
     run grep -q "<Action name=\"$(preview_key)\" shortcut=\"Space\"/>" "$xrc"
     assert_success
@@ -349,13 +320,13 @@ preview_key() {
     run_theme
     assert_success
     run grep -q '<Action name="toggle_selection_mode" shortcut="Shift+Space"/>' \
-        "$home/.var/app/org.kde.dolphin/data/kxmlgui5/dolphin/dolphinui.rc"
+        "$home/.local/share/kxmlgui5/dolphin/dolphinui.rc"
     assert_success
 }
 
 @test "an existing kxmlgui document keeps its actions" {
     fakes
-    xrc=$BATS_TEST_TMPDIR/home/.var/app/org.kde.dolphin/data/kxmlgui5/dolphin/dolphinui.rc
+    xrc=$BATS_TEST_TMPDIR/home/.local/share/kxmlgui5/dolphin/dolphinui.rc
     mkdir -p "${xrc%/*}"
     printf '<gui version="202" name="dolphin">\n  <ActionProperties scheme="Default">\n    <Action name="other" shortcut="Ctrl+O"/>\n  </ActionProperties>\n</gui>\n' >"$xrc"
     run_theme
@@ -374,7 +345,7 @@ preview_key() {
     assert_success
     run_theme
     assert_success
-    xrc=$home/.var/app/org.kde.dolphin/data/kxmlgui5/dolphin/dolphinui.rc
+    xrc=$home/.local/share/kxmlgui5/dolphin/dolphinui.rc
     run grep -c "name=\"$(preview_key)\"" "$xrc"
     assert_output 1
 
@@ -443,20 +414,8 @@ icon_fixture() {
     assert_failure
 }
 
-@test "an uninstalled Dolphin gets no overrides and no binding" {
-    fakes
-    export FAKE_ABSENT=org.kde.dolphin
-    run_theme
-    assert_success
-    run grep -q 'override.*org.kde.dolphin' "$FAKE_LOG"
-    assert_failure
-    [ ! -e "$home/.var/app/org.kde.dolphin/data/kxmlgui5" ]
-    run grep -q 'override.*org.gnome.NautilusPreviewer' "$FAKE_LOG"
-    assert_success
-}
-
-@test "the Umbriel bind launches the flatpak" {
-    run grep -qxF '"Mod+O" = "spawn flatpak run org.kde.dolphin"' \
+@test "the Umbriel bind launches native Dolphin" {
+    run grep -qxF '"Mod+O" = "spawn dolphin"' \
         "$dotfiles_root/linux/.config/umbriel/config.toml.tera"
     assert_success
 }

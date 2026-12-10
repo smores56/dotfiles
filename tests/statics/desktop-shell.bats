@@ -1,5 +1,7 @@
 #!/usr/bin/env bats
-# Every flatpak id is reverse-DNS, zellij starts fish, the layouts hold, and no config calls exec().
+# No Flatpak is provisioned: desktop apps are native image, extension or
+# AppImage payloads. zellij starts fish, the layouts hold, and no config calls
+# exec().
 load ../helpers
 
 @test "the multiplexer starts fish and sv is a function" {
@@ -14,10 +16,8 @@ load ../helpers
     assert_failure
 }
 
-@test "the flatpak ids are well-formed" {
-    run sh -c \
-        "sed -n 's/^\"flatpak-user:\([^\"]*\)\".*/\1/p' '$dotfiles_root/global/mise.linux.toml' \
-            | grep -vE '^[A-Za-z0-9_]+(\.[A-Za-z0-9_-]+)+\$'"
+@test "no Flatpak is declared in the linux profile" {
+    run grep -q '^"flatpak-user:' "$dotfiles_root/global/mise.linux.toml"
     assert_failure
 }
 
@@ -70,11 +70,27 @@ load ../helpers
     run grep -qF 'Run "zellij" "terminal" "--inbox"' \
         "$dotfiles_root/common/.config/zellij/config.kdl.tera"
     assert_success
-    run grep -qx 'application/x-terminal-emulator=dev.zellij.Zellij.desktop' \
+}
+
+# Ghostty is the fallback terminal: a program that asks xdg for a terminal gets
+# a standalone window with the same palette, font and opacity as Zellij's
+# terminal block, while Mod+T keeps the machine's session.
+@test "the fallback terminal is Ghostty with Zellij's palette" {
+    cfg=$dotfiles_root/common/.config/ghostty/config.tera
+    for line in 'font-family = Google Sans Code' 'font-family = Iosevka Term' \
+        'background-opacity = 0.95' 'background = #232136' \
+        'palette = 0=#393552' 'palette = 15=#e0def4'; do
+        run grep -qxF "$line" "$cfg" || break
+    done
+    assert_success
+    run grep -qx 'application/x-terminal-emulator=com.mitchellh.ghostty.desktop' \
         "$dotfiles_root/linux/.config/mimeapps.list"
     assert_success
-    run grep -qx 'x-scheme-handler/terminal=dev.zellij.Zellij.desktop' \
+    run grep -qx 'x-scheme-handler/terminal=com.mitchellh.ghostty.desktop' \
         "$dotfiles_root/linux/.config/mimeapps.list"
+    assert_success
+    run grep -qF '"~/.config/ghostty/config" = { mode = "template" }' \
+        "$dotfiles_root/global/conf.d/dotfiles.toml"
     assert_success
 }
 

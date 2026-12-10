@@ -100,3 +100,5 @@ maki-tinyfish	common/.config/maki/lua/tinyfish.lua common/.config/maki/init.lua 
 zellij-default-cwd	common/.config/zellij/* tests/zellij-default-cwd.bats
 aerospace-layout	macos/.local/bin/aerospace-layout tests/aerospace-layout.bats
 screenshot	macos/.local/bin/screenshot tests/screenshot.bats
+appimage-apps	tests/appimage-apps.bats linux/.local/bin/obsidian linux/.local/bin/gimp linux/.local/share/applications/obsidian.desktop linux/.local/share/applications/gimp.desktop linux/.local/share/icons/hicolor/*/apps/obsidian.png linux/.local/share/icons/hicolor/*/apps/gimp.png linux/.config/mimeapps.list
+migrate-flatpak-data	tests/migrate-flatpak-data.bats scripts/migrate-flatpak-data.sh
