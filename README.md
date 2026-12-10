@@ -146,7 +146,7 @@ them into mode-600 files that only their one consumer reads.
 | `GITHUB_PERSONAL_PAT` | fine-grained: Contents read/write on my repos, Issues read/write on `smores56/ai-sdlc-state` | `~/.config/gh/token` on personal machines |
 | `SMORTRESS_SSH_KEY` | one ECDSA P-384 private key for `ssh smortress` (the interim type until the fleet's sshd parses the ML-DSA hybrid); revoking a laptop is a tailnet change, rotating the key one sops edit | `~/.ssh/id_smortress`, mode 600 |
 | `ZELLIJ_WEB_TOKEN` | the smortress web terminal's login token (`zellij web --create-token`); it never expires, so this file is the one credential a machine keeps | `~/.config/zellij/web-token`, mode 600, read by `zellij-remote` |
-| `OPENCODE_SERVICE_PASSWORD` | the smortress OpenCode service password (`~/.config/opencode/service.json` on smortress) | `~/.config/opencode/remote-password`, mode 600, read by the `opencode` remote shim |
+| `OPENCODE_SERVICE_PASSWORD` | the smortress OpenCode server password (the agent container's server password; currently its general UI password) | `~/.config/opencode/remote-password`, mode 600, read by the `opencode` remote shim |
 
 `ZELLIJ_WEB_TOKEN` is optional: a cipher without it leaves no token file and
 `zellij-remote` says so, rather than failing a bootstrap for a machine that

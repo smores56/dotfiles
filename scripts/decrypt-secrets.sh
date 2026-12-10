@@ -19,8 +19,9 @@ neuralwatt_auth=$state_dir/maki/auth/neuralwatt.json
 # process and never inherits a shell. Neuralwatt is a catalog provider and
 # TinyFish a websearch provider, so neither needs a providers block.
 opencode_env=$config/opencode/.env
-# The remote shim authenticates as the owner against smortress's service; the
-# password is the one in that host's ~/.config/opencode/service.json.
+# The remote shim authenticates as the owner against smortress's OpenCode
+# server; the password is the agent container's server password (currently
+# the general UI password).
 opencode_remote=$config/opencode/remote-password
 token=$config/gh/token
 ssh_key=$HOME/.ssh/id_smortress
