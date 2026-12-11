@@ -5,9 +5,10 @@
 # renamed checkout leaves records naming the same targets as the live entries:
 # --prune-dotfiles then deletes the links the live entries own, and the next
 # bootstrap recreates them, so every other run undid half the dotfiles. Only
-# links another record claims from this checkout are dropped; the rest of the
-# record stays, because it is the handle prune uses to remove files no entry
-# declares any more.
+# links another record claims from this checkout, or whose target is a dangling
+# symlink or exists nowhere, are dropped; the rest of the record stays, because
+# a live file is the handle prune uses to remove a file no entry declares any
+# more.
 set -eu
 
 root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd -P)
@@ -80,16 +81,25 @@ for file in "$@"; do
             printf '%s\n' "$target"
         fi
     done >>"$work/dangling"
+    # A target that exists nowhere cannot be a handle either: prune removes
+    # paths, and there is no path left. The foreign record would otherwise
+    # outlive every checkout that could apply it.
+    sed -n 's/^target = "\(.*\)"$/\1/p' "$file" | while IFS= read -r target; do
+        if [ ! -e "$target" ] && [ ! -L "$target" ]; then
+            printf '%s\n' "$target"
+        fi
+    done >>"$work/absent"
 done
 
 # drop_twins <file>: print the record without the link blocks whose target a
-# live record claims or a moved checkout left dangling. Exit 2 when it holds no
-# such link, 1 when nothing is left of it.
+# live record claims, a moved checkout left dangling, or exists nowhere. Exit 2
+# when it holds no such link, 1 when nothing is left of it.
 drop_twins() {  # shellcheck disable=SC2016 # awk program, not shell
-    awk -v live="$work/live" -v dangling="$work/dangling" '
+    awk -v live="$work/live" -v dangling="$work/dangling" -v absent="$work/absent" '
         BEGIN {
             while ((getline t < live) > 0) dead[t] = 1
             while ((getline t < dangling) > 0) dead[t] = 1
+            while ((getline t < absent) > 0) dead[t] = 1
         }
         function flush() {
             if (!block) return

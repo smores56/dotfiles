@@ -119,13 +119,6 @@ and personal share only `common`.
 | `desktop-macos` | smoreswork | AeroSpace, the screenshot helper, Zellij.app, macOS defaults, the zsh login shell and the non-work casks |
 | `work` | smoreswork | work env and git identity, work remotes over https, Claude Code (rules, settings, skills, `ccstatusline`), Docker Desktop; no personal secrets |
 
-The two desktop environments were once called `linux` and `macos`, the names
-mise uses for its own platform environments. A machine that saved either old
-name stops at the pre-dotfiles check: `linux` and `macos` are refused as
-reserved platform names. `sh scripts/detect-envs.sh --save` replaces such a
-selection. `identity` and `desktop` predate the role environments entirely and
-fail as unknown.
-
 fish is the interactive shell. Login shells stay the system's own (bash on
 Fedora, zsh on macOS) and only load `~/.config/shell/env.sh`, which fish
 imports too. OpenCode's `shell` is `~/.config/shell/opencode/bash`: it sources
@@ -323,6 +316,10 @@ MISE_ENV=macos,desktop-macos,work mise lock --global --platform macos-arm64
 
 Run the gate with `mise run check` (every suite in parallel); `mise run check:changed`
 narrows it to the suites the changed paths select, and `mise run test <suite>` runs one.
+
+The one-time Flatpak profile migration retired with the native app switch is
+recoverable with `git show b1c40ea:scripts/migrate-flatpak-data.sh` if a machine
+still has `~/.var/app` data to move.
 
 ### Background git maintenance
 

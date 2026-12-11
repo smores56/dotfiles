@@ -16,11 +16,6 @@ load ../helpers
     assert_failure
 }
 
-@test "no Flatpak is declared in the desktop-linux profile" {
-    run grep -q '^"flatpak-user:' "$dotfiles_root/global/mise.desktop-linux.toml"
-    assert_failure
-}
-
 # nym is gone: neither its Flathub GUI nor the sudo-wrapped CLI it replaced may
 # come back, so no abbreviation that drove that CLI comes back either.
 @test "nym is not provisioned and no CLI wrapper comes back" {

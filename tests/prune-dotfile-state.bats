@@ -59,6 +59,8 @@ group_record() {
 # clone, one record whose links only partly collide with the live entries, and
 # records the script must not touch.
 seed_moved_checkout() {
+    mkdir -p "$home/.config/gh"
+    printf 'x\n' >"$home/.config/gh/retired.yml"
     record "$state" live "$live" "$home/.config/gh" \
         "$live/config.yml:$home/.config/gh/config.yml"
     record "$state" ghq "$home/ghq/github.com/smores56/dotfiles/common/.config/gh" "$home/.config/gh" \
@@ -88,7 +90,7 @@ assert_silent() {
     seed_moved_checkout
     run --separate-stderr prune "$state_home"
     assert_success
-    assert_equal "$stderr" "dotfiles-state: updated 2 state file(s) from another checkout path"
+    assert_equal "$stderr" "dotfiles-state: updated 3 state file(s) from another checkout path"
 }
 
 @test "state from this checkout stays" {
@@ -114,10 +116,12 @@ assert_silent() {
     assert_failure
 }
 
-@test "state for a target nothing live claims stays" {
+# An absent target cannot be a handle: prune removes paths, and there is none.
+# Leaving the record keeps a foreign checkout's name in mise's state forever.
+@test "a record whose targets are all absent is removed" {
     seed_moved_checkout
     run prune "$state_home"
-    assert [ -f "$state/orphaned.toml" ]
+    refute [ -e "$state/orphaned.toml" ]
 }
 
 # mise now writes one file per group under groups/, keyed by the group name
@@ -133,6 +137,8 @@ assert_silent() {
 
 @test "a group record keeps the paths nothing live claims" {
     live_record
+    mkdir -p "$home/.config/gh"
+    printf 'x\n' >"$home/.config/gh/retired.yml"
     group_record "$state/groups" home home \
         "$home/old/home/.config/gh/config.yml:$home/.config/gh/config.yml" \
         "$home/old/home/.config/gh/retired.yml:$home/.config/gh/retired.yml"
@@ -142,6 +148,29 @@ assert_silent() {
     run grep -q 'retired.yml' "$state/groups/home.toml"
     assert_success
     run grep -q 'config/gh/config.yml' "$state/groups/home.toml"
+    assert_failure
+}
+
+@test "a group record whose paths are all absent is removed" {
+    live_record
+    group_record "$state/groups" gone gone \
+        "$home/old/home/.config/gh/retired.yml:$home/.config/gh/retired.yml"
+    run prune "$state_home"
+    refute [ -e "$state/groups/gone.toml" ]
+}
+
+@test "a group record drops an absent path and keeps a real file" {
+    live_record
+    mkdir -p "$home/.config/gh"
+    printf 'x\n' >"$home/.config/gh/retired.yml"
+    group_record "$state/groups" moved moved \
+        "$home/old/home/.config/gh/removed.yml:$home/.config/gh/removed.yml" \
+        "$home/old/home/.config/gh/retired.yml:$home/.config/gh/retired.yml"
+    run prune "$state_home"
+    assert_equal "$(grep -c '^\[\[paths\]\]$' "$state/groups/moved.toml")" 1
+    run grep -q 'retired.yml' "$state/groups/moved.toml"
+    assert_success
+    run grep -q 'removed.yml' "$state/groups/moved.toml"
     assert_failure
 }
 
