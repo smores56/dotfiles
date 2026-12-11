@@ -13,13 +13,9 @@ set -eu
 
 real=$HOME/.opencode/bin/opencode
 config=${XDG_CONFIG_HOME:-$HOME/.config}
-url=${OPENCODE_ASSISTANT_REMOTE_URL:-}
-if [ -z "$url" ]; then
-    if [ "$(uname -n)" = smortress ]; then
-        url=http://127.0.0.1:49376
-    else
-        url=https://assistant.stonecat-jazz.ts.net
-    fi
+url=${OPENCODE_ASSISTANT_REMOTE_URL:-https://assistant.stonecat-jazz.ts.net}
+if [ "$(uname -n)" = smortress ]; then
+    url=http://127.0.0.1:49376
 fi
 password_file=$config/opencode/assistant-password
 

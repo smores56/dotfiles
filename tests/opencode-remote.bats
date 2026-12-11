@@ -221,6 +221,16 @@ local_service() { printf '{"password":"local-pw"}\n' >"$home/.config/opencode/se
     assert_line 'password=assistant-pw'
 }
 
+@test "the assistant host ignores the remote URL override" {
+    printf 'assistant-pw\n' >"$(assistant_password_file)"
+    run env FAKE_HOSTNAME=smortress OPENCODE_ASSISTANT_REMOTE_URL=https://example.test \
+        sh "$assistant_script" run hello
+    assert_success
+    run cat "$CALLS"
+    assert_line 'arg=http://127.0.0.1:49376'
+    refute_line 'arg=https://example.test'
+}
+
 @test "the assistant's explicit server is the caller's, not stacked" {
     run sh "$assistant_script" --server https://example.test api server.info
     assert_success
