@@ -53,6 +53,11 @@ load ../helpers
     assert_success
 }
 
+@test "CLAUDE.md imports the shared global rules instead of copying them" {
+    run grep -qxF '@~/.config/opencode/AGENTS.md' "$dotfiles_root/work/.claude/CLAUDE.md"
+    assert_success
+}
+
 @test "the personal SDLC registry is hardcoded" {
     run grep -q 'SDLC_REPO=smores56/ai-sdlc-state' "$dotfiles_root/common/.config/shell/env.sh"
     assert_success

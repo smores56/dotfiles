@@ -5,10 +5,13 @@
 # does not match them); with none selected mise would apply every group. No
 # source here is a path: relative ones start at the group's root.
 
+# Agent skills are linked by scripts/link-sdlc-skills.sh so ai-sdlc and
+# dotfiles skills share ~/.agents/skills; the groups exclude .agents instead
+# of deploying it per-file.
 # Every machine.
 [dotfile_groups.common]
 root = "common"
-exclude = ["__pycache__", ".config/sops/**", "/fonts"]
+exclude = ["__pycache__", ".config/sops/**", "/fonts", ".agents/**"]
 
 [dotfile_groups.common.entries]
 # SOPS is a personal-machine reader; the work Mac has neither the tools nor the
@@ -50,6 +53,7 @@ exclude = ["__pycache__", ".config/sops/**", "/fonts"]
 # smortress SSH routes and the ~/Repos helpers.
 [dotfile_groups.personal]
 root = "personal"
+exclude = [".agents/**"]
 
 [dotfile_groups.personal.entries]
 "~/.config/fish/conf.d/85-personal.fish" = { mode = "template" }

@@ -28,7 +28,7 @@ sh "$checkout/scripts/prune-dotfile-state.sh"
 # The opencode plugin tree needs no linker here: the group's symlink-each
 # deploys plugins/ as per-file links in the dotfiles step before this hook runs.
 [bootstrap.hooks.post-dotfiles]
-description = "clear the failed unattended apply marker, link the sdlc skills, reload AeroSpace"
+description = "clear the failed unattended apply marker, link the agent skills, reload AeroSpace"
 run = '''
 rm -f "${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles-apply.failed"
 sh "{{ mise_config_dir | canonicalize | dirname }}/scripts/link-sdlc-skills.sh"

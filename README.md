@@ -82,7 +82,7 @@ gc owner/repo        # clone a repository under ~/Repos (personal)
 
 `d` is `mise bootstrap --prune-dotfiles --yes`: bootstrap applies the dotfiles
 with their pre and post hooks, so it also clears the failed-apply marker and
-`bootstrap needed`, links the sdlc skills, and prunes links to files the
+`bootstrap needed`, links the agent skills, and prunes links to files the
 checkout no longer has. It never fetches the checkout, so `git pull` there
 first. The hourly fetch still keeps the checkout current and applies what it
 fast-forwards; `dotfiles apply failed` in the right prompt means it refused
@@ -170,6 +170,11 @@ it sets no model, so `/models` picks one per session. Setting or unsetting the
 service env stops the service, and its next start reads the new values. The TUI
 settings live in `common/.config/opencode/cli.json` (theme, permissions, tabs); the
 machine-private `service.json` and the decrypted `.env` sit beside it, unmanaged.
+The global rules are `common/.config/opencode/AGENTS.md`, linked into place as
+`~/.config/opencode/AGENTS.md`; `scripts/link-sdlc-skills.sh` merges the
+`ai-sdlc` skills and the selected profile's `.agents/skills` into
+`~/.agents/skills`, and the work profile gets the same set under
+`~/.claude/skills`.
 
 On a personal machine `opencode` is a shim in `~/.local/bin`: it runs the owner's
 installed binary against `https://opencode.stonecat-jazz.ts.net` with the
