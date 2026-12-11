@@ -411,6 +411,40 @@ PY
     assert_success
 }
 
+@test "the seed supersedes the retired opencode server url" {
+    require_python
+    seed_password
+    remote_url=https://opencode.stonecat-jazz.ts.net
+    launch
+    assert_success
+
+    db=$home/.config/ai.opencode.desktop/drafts.sqlite
+    remote_url=https://agent.stonecat-jazz.ts.net
+    launch
+    assert_success
+
+    run python3 - "$db" <<'PY'
+import json, sqlite3, sys
+
+con = sqlite3.connect(sys.argv[1])
+
+def get(key):
+    row = con.execute(
+        "SELECT value FROM state WHERE name = 'opencode.global.dat' AND key = ?", (key,)
+    ).fetchone()
+    return json.loads(row[0])
+
+server = get("server")
+layout = get("layout")
+assert [entry["http"]["url"] for entry in server["list"]] == [
+    "https://agent.stonecat-jazz.ts.net",
+], server
+assert server["list"][0]["http"]["password"] == "secret", server
+assert layout["home"]["selection"]["server"] == "https://agent.stonecat-jazz.ts.net", layout
+PY
+    assert_success
+}
+
 @test "the launcher does not seed a store a running app holds" {
     require_python
     seed_password

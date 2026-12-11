@@ -9,7 +9,9 @@ Home selected on it.
 
 The store is app state and stays the app's: a server is added only while it is
 missing, its password follows the password file on the command line, and a
-selection the user makes later is left alone. The app ignores `drafts.sqlite`
+selection the user makes later is left alone. A retired server name
+(RETIRED_URLS) is retitled to its successor in place, so a store seeded under
+the old name migrates instead of keeping a dead row. The app ignores `drafts.sqlite`
 while legacy `.dat` files are present, so this skips those; it also skips the
 CLI's database, which shares the filename.
 
@@ -40,6 +42,15 @@ DATA_SUFFIXES = ("", "-wal", "-shm")
 DISPLAY_NAMES = {
     "agent.stonecat-jazz.ts.net": "smortress",
     "assistant.stonecat-jazz.ts.net": "assistant",
+}
+
+# A successor server URL and the retired name it replaces: the coding server's
+# Service was renamed (svc:opencode -> svc:agent), so a store seeded under the
+# old name holds a dead row and Home stays selected on it. Seeding the
+# successor retitles the retired entry in place instead of adding a second
+# row; the selection then migrates because the old URL is no longer configured.
+RETIRED_URLS = {
+    "https://agent.stonecat-jazz.ts.net": "https://opencode.stonecat-jazz.ts.net",
 }
 
 
@@ -140,6 +151,25 @@ def seed(db: str, url: str, password: str) -> int:
         entries = server.get("list")
         if not isinstance(entries, list):
             entries = []
+        retired = RETIRED_URLS.get(url)
+        if retired:
+            converted = []
+            replaced = False
+            for entry in entries:
+                if entry_url(entry) != retired:
+                    converted.append(entry)
+                    continue
+                if replaced:
+                    continue
+                replaced = True
+                kept = entry if isinstance(entry, dict) else {}
+                fresh = {"type": "http", "http": {"url": url, "password": password}}
+                if isinstance(kept.get("displayName"), str):
+                    fresh["displayName"] = kept["displayName"]
+                if isinstance(kept.get("label"), str):
+                    fresh["label"] = kept["label"]
+                converted.append(fresh)
+            entries = converted
         configured = {found_url for entry in entries if (found_url := entry_url(entry))}
 
         found = url in configured
@@ -165,6 +195,11 @@ def seed(db: str, url: str, password: str) -> int:
         hostnames = server.get("hostnames")
         if isinstance(hostnames, dict) and hostnames.get(url) != name:
             hostnames[url] = name
+        if retired:
+            if isinstance(hidden, dict):
+                hidden.pop(retired, None)
+            if isinstance(hostnames, dict):
+                hostnames.pop(retired, None)
 
         layout, layout_ok = read_json(con, LAYOUT_KEY)
         if layout_ok and layout is None:
