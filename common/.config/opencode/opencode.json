@@ -43,6 +43,7 @@
     "home_memory": true
   },
   "plugins": [
+    "./plugins/session-bridge",
     "git+https://github.com/khatriafaz/opencode-scratchpad.git#v0.1.0"
   ]
 }
