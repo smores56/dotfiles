@@ -23,6 +23,20 @@
       "model": "neuralwatt/nw-small"
     }
   },
+  "mcp": {
+    "servers": {
+      "browser": {
+        "type": "local",
+        "command": ["agent-browser", "mcp"],
+        "environment": {
+          "AGENT_BROWSER_CDP": "http://127.0.0.1:9222"
+        },
+        "cwd": "/var/home/smores",
+        "pool": true,
+        "protocol": "legacy"
+      }
+    }
+  },
   "experimental": {
     "mcp_apps": true,
     "home_memory": true
