@@ -1563,6 +1563,16 @@ push_dotfiles_files() {
     assert_failure
 }
 
+# ssh-agent unlinks its -a socket on exit and the replacement binds the same
+# path. The units step starts the replacement before the final hook retires the
+# old unit, so a stop after that point leaves the replacement active with no
+# socket and sudo silently falls back to the password. The final hook must kill
+# any agent still naming the path and rebind the replacement.
+@test "the final hook rebinds the sudo agent after retirement" {
+    run python3 -c 'import sys,tomllib; f=tomllib.load(open(sys.argv[1],"rb"))["bootstrap"]["hooks"]["final"]["run"]; assert "retire-old-units.sh" in f, f; assert "pkill -f" in f, f; assert "systemctl --user restart dev.mise.ssh-agent.service" in f, f' "$dotfiles_root/global/conf.d/bootstrap.toml"
+    assert_success
+}
+
 # The agent is the Mac's replacement for the prefetch's missing ref update: an
 # hourly calendar, the shared script, and a bounded log because launchd discards
 # stdio.

@@ -52,10 +52,26 @@ if command -v aerospace >/dev/null 2>&1; then aerospace reload-config || printf 
 # Runs only at the end of a full bootstrap (`--only` skips it, `--skip` of other
 # parts does not), which is what delivers what the fetch job flagged.
 [bootstrap.hooks.final]
-description = "retire the old unit and agent files, clear the bootstrap-needed marker"
+description = "retire the old unit and agent files, rebind the sudo agent, clear the bootstrap-needed marker"
 run = '''
 checkout="{{ mise_config_dir | canonicalize | dirname }}"
 sh "$checkout/scripts/retire-old-units.sh" apply "$checkout"
+# A retired ssh-agent unlinks its -a socket when it exits, and the replacement
+# binds the same path. The units step starts the replacement before this hook
+# stops the old unit, so the retirement unlinks the live socket; and when the
+# old unit was pruned before the units step's daemon-reload, the stop can miss
+# its process and leave it alive to unlink the path later. Either way the
+# replacement stays "active" with no socket and sudo silently falls back to
+# the password. Kill any agent still naming the path and rebind the
+# replacement; its ExecStartPost loads the handles again.
+if command -v systemctl >/dev/null 2>&1 &&
+    systemctl --user cat dev.mise.ssh-agent.service >/dev/null 2>&1; then
+    if command -v pkill >/dev/null 2>&1; then
+        pkill -f '^/usr/bin/ssh-agent -D -a [^ ]*/\.ssh/agent\.sock$' 2>/dev/null || true
+        sleep 0.2
+    fi
+    systemctl --user restart dev.mise.ssh-agent.service
+fi
 rm -f "${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles-bootstrap.needed"
 '''
 
