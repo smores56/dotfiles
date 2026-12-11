@@ -7,6 +7,7 @@
 shell_scripts() {
     # shellcheck disable=SC2154 # dotfiles_root is tests/helpers.bash's
     for script in "$dotfiles_root"/common/.config/shell/env.sh "$dotfiles_root"/common/.config/shell/env.d/*.sh \
+            "$dotfiles_root"/common/.config/shell/opencode/* \
             "$dotfiles_root"/personal/.config/shell/env.d/*.sh \
             "$dotfiles_root"/desktop-linux/.config/shell/env.d/*.sh \
             "$dotfiles_root"/common/.config/git/template/hooks/* \

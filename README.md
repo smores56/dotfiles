@@ -128,7 +128,9 @@ fail as unknown.
 
 fish is the interactive shell. Login shells stay the system's own (bash on
 Fedora, zsh on macOS) and only load `~/.config/shell/env.sh`, which fish
-imports too.
+imports too. OpenCode's `shell` is `~/.config/shell/opencode/bash`: it sources
+that file for the agent's non-interactive commands and hands interactive
+terminals to `$SHELL`.
 
 Git commits as `Sam Mohr <sam@sammohr.dev>` on personal checkouts and
 `<smohr@blitzy.com>` on work ones; the work Mac is work everywhere except its
@@ -171,8 +173,11 @@ service, which never inherits a shell, is given the same pair with
 `opencode service set env` (see `opencode service get env`). Neuralwatt is a
 built-in model provider and TinyFish a built-in web search provider, so
 `common/.config/opencode/opencode.json` only names TinyFish as the search provider;
-it sets no model, so `/models` picks one per session. Setting or unsetting the
-service env stops the service, and its next start reads the new values. The TUI
+it sets no model, so `/models` picks one per session. Its `shell` names
+`~/.config/shell/opencode/bash`, so the agent's non-interactive bash reads the
+shared environment and `GH_TOKEN` without a service env entry; a terminal tab
+still ends up in `$SHELL`. Setting or unsetting the service env stops the
+service, and its next start reads the new values. The TUI
 settings live in `common/.config/opencode/cli.json` (theme, permissions, tabs); the
 machine-private `service.json` and the decrypted `.env` sit beside it, unmanaged.
 The global rules are `common/.config/opencode/AGENTS.md`, linked into place as
@@ -281,10 +286,10 @@ A few things are set once per host, outside the repository:
 - smorespro: `noctalia msg color-scheme-set community "Rose Pine Moon"`, since
   Noctalia's GUI state overrides its config file
 - personal machines: `opencode service set env SHELL "$HOME/.local/share/mise/shims/fish"`
-  makes OpenCode's interactive terminal tabs open fish; the agent's shell tool
-  ignores `SHELL` and stays on the login shell, so agent commands keep POSIX
-  syntax. Setting or unsetting the value stops the service, and its next start
-  reads it
+  picks the shell the configured wrapper hands interactive terminal tabs to.
+  The agent's shell tool runs the wrapper's bash, which sources the shared env,
+  so commands keep POSIX syntax and see `GH_TOKEN`. Setting or unsetting the
+  value stops the service, and its next start reads it
 - smortress authorizes root only for the keys pinned in homelab-platform's
   `hosts/server/rootfs/etc/ssh/sudo_authorized_keys`, and the bootstrap's
   `scripts/check-sudo-pins.sh` compares them with this machine's handles and

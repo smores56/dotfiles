@@ -96,6 +96,17 @@ load ../helpers
     assert_success
 }
 
+# The agent's shell tool runs a non-interactive bash, which reads no rc file.
+# The configured wrapper sources the shared env before each command; a config
+# that named a plain bash would leave GH_TOKEN behind.
+@test "OpenCode's configured shell sources the shared env" {
+    run grep -qF '"shell": "{env:HOME}/.config/shell/opencode/bash"' \
+        "$dotfiles_root/common/.config/opencode/opencode.json"
+    assert_success
+    run test -x "$dotfiles_root/common/.config/shell/opencode/bash"
+    assert_success
+}
+
 @test "the work profile's a abbreviation runs opencode" {
     run grep -qxF 'abbr -a a opencode' "$dotfiles_root/work/.config/fish/conf.d/90-work.fish"
     assert_success

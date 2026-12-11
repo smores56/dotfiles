@@ -261,6 +261,34 @@ assert_no_fish_noise() {
     assert_output tok-fish
 }
 
+# OpenCode's shell tool runs a non-interactive bash, which reads no rc file.
+# The configured wrapper sources what fish imports, so an agent's command sees
+# the same GH_TOKEN and PATH.
+@test "OpenCode's agent shell sources the shared env" {
+    use_home personal-home
+    printf 'tok-opencode\n' >"$h/.config/gh/token"
+    run --separate-stderr env -i HOME="$h" PATH="$base_path" \
+        "$h/.config/shell/opencode/bash" -c 'printf %s "$GH_TOKEN"'
+    assert_output tok-opencode
+}
+
+@test "OpenCode's agent shell is bash" {
+    use_home personal-home
+    run --separate-stderr env -i HOME="$h" PATH="$base_path" \
+        "$h/.config/shell/opencode/bash" -c 'printf %s "${BASH_VERSION:+bash}"'
+    assert_output bash
+}
+
+@test "OpenCode's terminal shell stays the user's shell" {
+    use_home personal-home
+    fake=$BATS_TEST_TMPDIR/fake-shell
+    printf '#!/bin/sh\nprintf "%%s" "$*"\n' >"$fake"
+    chmod 755 "$fake"
+    run --separate-stderr env -i HOME="$h" PATH="$base_path" SHELL="$fake" \
+        "$h/.config/shell/opencode/bash" -l
+    assert_output -- '-l'
+}
+
 @test "fish drops a ZDOTDIR inherited from an older session" {
     use_home personal-home
     fish_extra=(ZDOTDIR=/old)
