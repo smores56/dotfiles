@@ -15,9 +15,9 @@ setup() {
     assert_success
     run grep -qxF 'name = "secondary"' "$umbriel"
     assert_success
-    run grep -qxF 'output = "DP-1"' "$umbriel"
+    run grep -qxF 'home_output = "DP-1"' "$umbriel"
     assert_success
-    run grep -qxF 'output = "eDP-1"' "$umbriel"
+    run grep -qxF 'home_output = "eDP-1"' "$umbriel"
     assert_success
     # Each output has a static one-workspace inventory, so the built-in
     # Mod+1..9 binds clamp to that workspace instead of adding one.

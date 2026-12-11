@@ -138,12 +138,13 @@ background_tint = "#232136FF"
 # to a different port.
 [output.DP-1]
 workspaces = ["primary"]
+# Every display renders at 2x. The panel is 2880x1920 in 280x190 mm (~260 PPI),
+# so scale 1 draws the UI at half its intended physical size and the text is
+# unreadable. 2.0 is the crisp integer scale; fractional scaling would blur.
+scale = 2.0
 
 [output.eDP-1]
 workspaces = ["secondary"]
-# The panel is 2880x1920 in 280x190 mm (~260 PPI), so scale 1 draws the UI at
-# half its intended physical size and the text is unreadable. 2.0 is the crisp
-# integer scale (1440x960 logical); fractional scaling would blur the UI.
 scale = 2.0
 
 # At 1440x960 logical the panel has no room for a second column, so a new
@@ -154,11 +155,11 @@ default_extent_fraction = 1.0
 
 [[workspace]]
 name = "primary"
-output = "DP-1"
+home_output = "DP-1"
 
 [[workspace]]
 name = "secondary"
-output = "eDP-1"
+home_output = "eDP-1"
 
 # Clamshell: a closed lid never disconnects eDP-1, so without this the panel
 # stays an enabled output left of DP-1, "secondary" lives off-screen, and
