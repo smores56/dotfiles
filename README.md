@@ -26,11 +26,12 @@ You need `curl`, `git`, `tar` and `gzip`. On macOS, also install the Command
 Line Tools and run `scripts/install-homebrew.sh` once.
 
 On a personal Linux machine, one command does everything. It clones into
-`~/Repos`. A machine that mounts its own datasets at `/srv/git` and
-`/srv/files` (`smortress`'s `raw/git` and `raw/files`) gets `~/Repos` and
-`~/Sync` as links to them instead, and the bootstrap never takes those trees
-over. On macOS `~/Sync` links to Google Drive's folder under
-`~/Library/CloudStorage`, and is absent when there is not exactly one.
+`~/Repos`, which is a real directory on every machine; no machine's `/srv`
+tree is linked into `$HOME`. The server's `/srv` is `sudo`-gated and the
+machine keeps its own workspace there, separate from the operator's clones.
+
+`~/Sync` exists only on the Linux desktop: it is the Syncthing file plane.
+`smortress` has no copy in the account, and the work Mac creates none.
 
 ```sh
 curl -fsSL https://bootstrap.sammohr.dev | sh
@@ -68,6 +69,7 @@ selection saved earlier.
 | `has no dotfile_groups` or `selects [...] but the environments need [...]` | run `sh scripts/detect-envs.sh --save` from the checkout, then re-run |
 | `conflicting dotfile declarations` | run `sh scripts/detect-envs.sh --save` from the checkout, then re-run |
 | `not a plain clone` | remove the old checkout and re-run |
+| `~/Repos is a symlink` | copy the tree it names with `rsync`, remove the link, then re-run |
 | mise refusing to replace a file | sort out the conflict by hand, then re-run |
 
 ## Day to day
@@ -75,7 +77,7 @@ selection saved earlier.
 ```sh
 d                    # converge the machine (mise bootstrap --prune-dotfiles --yes)
 dc                   # jump to the checkout
-td                   # edit the shared todo list in tuxedo (personal)
+td                   # edit the shared todo list in tuxedo (desktop-linux)
 mise dot diff        # preview what an apply would change
 gc owner/repo        # clone a repository under ~/Repos (personal)
 ```
@@ -93,8 +95,8 @@ its checkout converges in one run.
 
 Personal repositories are plain clones under `~/Repos/<host>/<owner>/<repo>`,
 with the default branch checked out there; task worktrees live inside the repo
-at `.worktrees/<slug>`. The root is the machine's on a host that provisions it,
-and otherwise this repository creates it once, owned by the invoking user:
+at `.worktrees/<slug>`. The root is a plain directory owned by the invoking
+user on every machine; no machine layer links it into `$HOME`:
 
 ```sh
 git -C <repo> worktree add .worktrees/<slug> -b smores/<slug> origin/main
@@ -112,8 +114,8 @@ and personal share only `common`.
 | Environment | Machines | Adds |
 | --- | --- | --- |
 | `common` | all | fish, helix, mitos, zellij, yazi, lazygit, gh, `sdlc`, the shared env, global mise config, the terminal fonts, which only the desktop profiles deploy |
-| `personal` | smortress, smorespro | personal git identity, the tailnet `smortress` route, and the `r`/`gc`/`td`/`sm`/`sn` helpers |
-| `desktop-linux` | smorespro | clipboard and trash helpers, the native desktop apps (Dolphin, Thunderbird, Waterfox, 1Password, and the OpenCode, Obsidian and GIMP AppImages) with the file-preview stack, wallpapers, and the Rosé Pine Moon GTK/KDE theme |
+| `personal` | smortress, smorespro | personal git identity, the tailnet `smortress` route, and the `r`/`gc`/`sm`/`sn` helpers |
+| `desktop-linux` | smorespro | clipboard and trash helpers, the `td` todo abbreviation, the native desktop apps (Dolphin, Thunderbird, Waterfox, 1Password, and the OpenCode, Obsidian and GIMP AppImages) with the file-preview stack, wallpapers, and the Rosé Pine Moon GTK/KDE theme |
 | `desktop-macos` | smoreswork | AeroSpace, the screenshot helper, Zellij.app, macOS defaults, the zsh login shell and the non-work casks |
 | `work` | smoreswork | work env and git identity, work remotes over https, Claude Code (rules, settings, skills, `ccstatusline`), Docker Desktop; no personal secrets |
 

@@ -49,7 +49,7 @@ install-user-dirs	scripts/install-user-dirs.sh
 sops-policy	scripts/sops-policy.py common/.config/sops/sops.yaml
 sops-age-key-contract	personal/.local/bin/sops-age-key common/.config/sops/* secrets/dotfiles.json
 sops-age-key	personal/.local/bin/sops-age-key common/.config/sops/*
-fish	common/.zshenv common/.config/shell/* common/.config/fish/* work/.config/shell/* work/.config/fish/*
+fish	common/.zshenv common/.config/shell/* common/.config/fish/* desktop-linux/.config/fish/* personal/.config/fish/* work/.config/shell/* work/.config/fish/*
 zellij-tab	common/.local/bin/zellij-tab-name
 add-sudo-credential	scripts/add-sudo-credential.sh
 check-sudo-pins	scripts/check-sudo-pins.sh

@@ -10,10 +10,6 @@ setup() {
     repos=$BATS_TEST_TMPDIR/root
     src=$BATS_TEST_TMPDIR/src
     remote=$BATS_TEST_TMPDIR/remote.git
-    # A host may really mount /srv/git (smortress does). Point the default
-    # branch at a path that is not a mount, so a test never reaches the host's
-    # dataset; the mount case sets its own fixture below.
-    srv_unmounted=$BATS_TEST_TMPDIR/srv-unmounted
     marker=$BATS_TEST_TMPDIR/marker
     mise_log=$BATS_TEST_TMPDIR/mise.log
 
@@ -43,7 +39,6 @@ EOF
 run_bootstrap() {
     env -i HOME="$1" PATH="/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin" \
         BOOTSTRAP_ROOT="$2" \
-        BOOTSTRAP_SRV="$srv_unmounted" \
         BOOTSTRAP_REMOTE="https://github.com/smores56/dotfiles.git" \
         BOOTSTRAP_MARKER="$marker" \
         GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="url.file://$remote.insteadOf" \
@@ -202,7 +197,6 @@ rewrite_origin() {
 
 @test "the root defaults to ~/Repos and is created without sudo" {
     run env -i HOME="$home" PATH="/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin" \
-        BOOTSTRAP_SRV="$srv_unmounted" \
         BOOTSTRAP_REMOTE="https://github.com/smores56/dotfiles.git" \
         BOOTSTRAP_MARKER="$marker" \
         GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="url.file://$remote.insteadOf" \
@@ -213,34 +207,42 @@ rewrite_origin() {
     assert_success
 }
 
-@test "a machine that mounts /srv/git gets ~/Repos as a link to it" {
+@test "a machine with a /srv/git tree still clones into a real ~/Repos" {
     srv=$BATS_TEST_TMPDIR/srv
-    mkdir -p "$srv/git" "$BATS_TEST_TMPDIR/bin"
-    printf '#!/bin/sh\n[ "$2" = "%s" ]\n' "$srv/git" >"$BATS_TEST_TMPDIR/bin/mountpoint"
-    chmod +x "$BATS_TEST_TMPDIR/bin/mountpoint"
-    run env -i HOME="$home" PATH="$BATS_TEST_TMPDIR/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin" \
-        BOOTSTRAP_SRV="$srv" \
+    mkdir -p "$srv/git"
+    printf 'machine workspace\n' >"$srv/git/marker"
+    run env -i HOME="$home" PATH="/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin" \
         BOOTSTRAP_REMOTE="https://github.com/smores56/dotfiles.git" \
         BOOTSTRAP_MARKER="$marker" \
         GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="url.file://$remote.insteadOf" \
         GIT_CONFIG_VALUE_0=https://github.com/smores56/dotfiles.git \
         sh "$script"
     assert_success
-    run readlink "$home/Repos"
-    assert_output "$srv/git"
-    run test -d "$srv/git/github.com/smores56/dotfiles/.git"
+    run test -d "$home/Repos" -a ! -L "$home/Repos"
+    assert_success
+    run test -d "$home/Repos/github.com/smores56/dotfiles/.git"
+    assert_success
+    run test "$(cat "$srv/git/marker")" = "machine workspace"
     assert_success
 }
 
-@test "a root linked to a missing dataset says so" {
+@test "a symlinked root is refused" {
     rmdir "$repos"
     ln -s "$BATS_TEST_TMPDIR/pool/git" "$repos"
     run run_bootstrap "$home" "$repos"
     assert_failure
-    assert_output --partial "which is missing; mount it and re-run"
+    assert_output --partial "$repos is a symlink"
 }
 
-# --- a root the machine layer already provisions
+@test "a symlinked root with a trailing slash is refused" {
+    rmdir "$repos"
+    ln -s "$BATS_TEST_TMPDIR/pool/git" "$repos"
+    run run_bootstrap "$home" "$repos/"
+    assert_failure
+    assert_output --partial "$repos is a symlink"
+}
+
+# --- a root the operator cannot write
 
 @test "an unwritable root is refused instead of adopted" {
     chmod 0555 "$repos"
@@ -250,7 +252,7 @@ rewrite_origin() {
     assert_output --partial "$repos exists but is not writable"
 }
 
-@test "the refused bootstrap clones nothing into the machine's root" {
+@test "the refused bootstrap clones nothing into the unwritable root" {
     chmod 0555 "$repos"
     run run_bootstrap "$home" "$repos"
     chmod 0755 "$repos"

@@ -17,7 +17,7 @@ die() { printf 'install-mise: %s\n' "$*" >&2; exit 1; }
 root=$(CDPATH='' cd -- "$(dirname "$0")/.." && pwd -P)
 CHECKOUT=$HOME/Repos/github.com/smores56/dotfiles
 # mise keys its dotfile state by this path and prune-dotfile-state.sh compares
-# physical ones, so a root behind a link (smortress's ~/Repos) is resolved.
+# physical ones, so an operator's leftover ~/Repos link is resolved.
 if [ -d "$CHECKOUT" ]; then
     CHECKOUT=$(CDPATH='' cd -- "$CHECKOUT" && pwd -P)
 fi

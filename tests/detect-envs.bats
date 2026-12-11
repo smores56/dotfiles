@@ -111,7 +111,7 @@ save_envs() {
 @test "--save replaces a selection saved earlier" {
     local home=$BATS_TEST_TMPDIR/save-home
     mkdir -p "$home/.config/mise"
-    printf 'env = ["desktop", "personal"]\n\n[vars]\nrepos_root = "/srv/git"\n' >"$home/.config/mise/miserc.local.toml"
+    printf 'env = ["desktop", "personal"]\n\n[vars]\nrepos_root = "~/OtherRepos"\n' >"$home/.config/mise/miserc.local.toml"
     printf '[bootstrap]\ndotfile_groups = ["common", "desktop", "personal"]\n' >"$home/.config/mise/config.local.toml"
     run save_envs "$home" Linux '' FAKE_DM=1
     assert_equal "$status" 3
@@ -120,7 +120,7 @@ save_envs() {
     assert_output 'env = ["desktop-linux", "personal"]
 
 [vars]
-repos_root = "/srv/git"'
+repos_root = "~/OtherRepos"'
     run cat "$home/.config/mise/config.local.toml"
     assert_output '[bootstrap]
 dotfile_groups = ["common", "desktop-linux", "personal"]'

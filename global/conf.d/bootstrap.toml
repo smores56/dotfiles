@@ -19,7 +19,8 @@ description = "check the dotfile groups, install the user dirs, drop dotfile sta
 run = '''
 checkout="{{ mise_config_dir | canonicalize | dirname }}"
 sh "$checkout/scripts/detect-envs.sh" --check "{{ mise_env | default(value=[]) | join(sep=",") }}" || exit 1
-sh "$checkout/scripts/install-user-dirs.sh"
+DOTFILES_ENVS="{{ mise_env | default(value=[]) | join(sep=",") }}" \
+    sh "$checkout/scripts/install-user-dirs.sh"
 sh "$checkout/scripts/prune-dotfile-state.sh"
 '''
 

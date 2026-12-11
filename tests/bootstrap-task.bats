@@ -38,7 +38,7 @@ run_mise() {
     (
         set -o pipefail
         env -i HOME="$home" PATH=/usr/bin:/bin:/usr/sbin:/sbin TERM=dumb \
-            SDLC_CHECKOUT="${SDLC_CHECKOUT:-}" USER_DIRS_SRV="$home/.srv" \
+            SDLC_CHECKOUT="${SDLC_CHECKOUT:-}" \
             MISE_ENV="$env" MISE_YES=1 "$mise_bin" -C "$home" "$@" 2>&1 | tee -a "$log"
     )
 }
@@ -53,7 +53,7 @@ run_mise_unsaved() {
     shift
     link_checkout "$home" "$checkout"
     env -i HOME="$home" PATH=/usr/bin:/bin:/usr/sbin:/sbin TERM=dumb \
-        SDLC_CHECKOUT="${SDLC_CHECKOUT:-}" USER_DIRS_SRV="$home/.srv" \
+        SDLC_CHECKOUT="${SDLC_CHECKOUT:-}" \
         DOTFILES_ENVS=personal MISE_AUTO_ENV=false MISE_YES=1 "$mise_bin" -C "$home" "$@"
 }
 
@@ -610,8 +610,8 @@ EOF
     assert_success
 }
 
-# smortress reaches its checkout through ~/Repos -> /srv/git; mise's state and the
-# prune that reads it key records by the physical path, so the installer must too.
+# A checkout reached through a link is keyed by mise and prune-dotfile-state by
+# its physical path, so the installer must resolve it too.
 @test "install-mise names a checkout behind a linked root by its physical path" {
     h=$BATS_TEST_TMPDIR/home
     local fake=$BATS_TEST_TMPDIR/fake-bin
@@ -1650,8 +1650,9 @@ push_dotfiles_files() {
     hook=$h/.config/git/template/hooks/post-checkout
     run test -x "$hook"
     assert_success
-    # The root is reached through a symlink, as smortress's ~/Repos is: the hook
-    # sees the physical cwd, so it has to compare physical paths.
+    # The root is reached through a symlink: the hook sees the physical cwd, so
+    # it has to compare physical paths. A real host may carry an operator's
+    # leftover ~/Repos link until the tree is migrated.
     mkdir -p "$BATS_TEST_TMPDIR/real-repos/github.com/me"
     ln -s "$BATS_TEST_TMPDIR/real-repos" "$BATS_TEST_TMPDIR/repos"
     root=$BATS_TEST_TMPDIR/repos

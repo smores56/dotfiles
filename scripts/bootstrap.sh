@@ -7,6 +7,10 @@ set -eu
 
 REMOTE=${BOOTSTRAP_REMOTE:-https://github.com/smores56/dotfiles.git}
 ROOT=${BOOTSTRAP_ROOT:-$HOME/Repos}
+case $ROOT in
+    */) ROOT=${ROOT%/} ;;
+esac
+[ -n "$ROOT" ] || die 'BOOTSTRAP_ROOT cannot be /'
 
 die() { printf 'bootstrap: %s\n' "$*" >&2; exit 1; }
 log() { printf 'bootstrap: %s\n' "$*"; }
@@ -37,19 +41,17 @@ case $host in
 esac
 repo=$ROOT/$host/$owner/$name
 
-if [ ! -e "$ROOT" ] && command -v mountpoint >/dev/null 2>&1 \
-    && mountpoint -q "${BOOTSTRAP_SRV:-/srv}/git"; then
-    # The machine mounts its own repos dataset (smortress): install-user-dirs.sh
-    # links ~/Repos to it, so the first clone must land there too.
-    ln -s "${BOOTSTRAP_SRV:-/srv}/git" "$ROOT" || die "could not link $ROOT"
-elif [ -L "$ROOT" ] && [ ! -e "$ROOT" ]; then
-    die "$ROOT links to $(readlink "$ROOT"), which is missing; mount it and re-run"
+if [ -L "$ROOT" ]; then
+    if [ -e "$ROOT" ]; then
+        die "$ROOT is a symlink; copy the tree it names with rsync, remove the link, then re-run"
+    fi
+    die "$ROOT is a symlink; it links to $(readlink "$ROOT"), which is missing; mount it and re-run"
+elif command -v mountpoint >/dev/null 2>&1 && mountpoint -q "$ROOT"; then
+    die "$ROOT is a mountpoint; a real directory is the clone root"
 elif [ ! -e "$ROOT" ]; then
     mkdir -p "$ROOT" || die "could not create $ROOT"
 elif [ ! -w "$ROOT" ]; then
-    # A machine that provisions the root owns it (on smortress ~/Repos links to
-    # the `raw/git` dataset); never adopt a tree someone else owns.
-    die "$ROOT exists but is not writable; its owner provisions it"
+    die "$ROOT exists but is not writable; fix its ownership or mode"
 fi
 
 # A plain clone checks the default branch out at the repository root and fills

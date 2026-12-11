@@ -50,7 +50,7 @@ mise_in() { # mise_in <home> <env set> <args...>
     shift 2
     link_checkout "$home" "$checkout"
     env -i HOME="$home" PATH="$base_path" TERM=dumb MISE_ENV="$env" \
-        USER_DIRS_SRV="$home/.srv" MISE_YES=1 "$mise_bin" -C "$home" "$@"
+        MISE_YES=1 "$mise_bin" -C "$home" "$@"
 }
 
 # apply_home <fixture> <env set> <args...>: applies once into
@@ -464,6 +464,11 @@ push_change() { # push_change <path> <content>: a new commit on the fixture's or
     use_home personal-home
     run --separate-stderr exp_ td
     assert_output "tuxedo $h/Sync/todos/todo.txt"
+}
+
+@test "the todo abbreviation lives in the desktop-linux profile only" {
+    grep -q 'abbr -a td ' desktop-linux/.config/fish/conf.d/80-linux.fish
+    refute grep -q 'abbr -a td ' personal/.config/fish/conf.d/85-personal.fish.tera
 }
 
 @test "the clone and remote abbreviations" {
