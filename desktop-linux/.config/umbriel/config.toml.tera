@@ -16,6 +16,11 @@
 [general]
 autostart = ["noctalia"]
 mod_key = "Super"
+# Without this, X11 clients see the panel at its logical 1440x960 and Umbriel
+# upscales their windows, which looks soft. Native resolution shows them the
+# physical 2880x1920, and Umbriel's XSETTINGS tells GTK, Chromium, Electron and
+# Steam to draw their interfaces at 2x.
+xwayland_native_resolution = true
 # The niri config skipped the hotkey overlay at startup.
 show_cheatsheet = false
 
