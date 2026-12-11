@@ -38,7 +38,7 @@ run_mise() {
     (
         set -o pipefail
         env -i HOME="$home" PATH=/usr/bin:/bin:/usr/sbin:/sbin TERM=dumb \
-            SDLC_CHECKOUT="${SDLC_CHECKOUT:-}" \
+            SDLC_CHECKOUT="${SDLC_CHECKOUT:-}" USER_DIRS_SRV="$home/.srv" \
             MISE_ENV="$env" MISE_YES=1 "$mise_bin" -C "$home" "$@" 2>&1 | tee -a "$log"
     )
 }
@@ -53,7 +53,7 @@ run_mise_unsaved() {
     shift
     link_checkout "$home" "$checkout"
     env -i HOME="$home" PATH=/usr/bin:/bin:/usr/sbin:/sbin TERM=dumb \
-        SDLC_CHECKOUT="${SDLC_CHECKOUT:-}" \
+        SDLC_CHECKOUT="${SDLC_CHECKOUT:-}" USER_DIRS_SRV="$home/.srv" \
         DOTFILES_ENVS=personal MISE_AUTO_ENV=false MISE_YES=1 "$mise_bin" -C "$home" "$@"
 }
 

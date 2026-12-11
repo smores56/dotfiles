@@ -147,7 +147,8 @@ mounted() {
 @test "XDG_CONFIG_HOME names another config dir" {
     cfg=$BATS_TEST_TMPDIR/cfg
     mkdir -p "$cfg"
-    run env XDG_CONFIG_HOME="$cfg" HOME="$home" sh "$dotfiles_root/scripts/install-user-dirs.sh"
+    run env XDG_CONFIG_HOME="$cfg" HOME="$home" USER_DIRS_SRV="$BATS_TEST_TMPDIR/srv-unmounted" \
+        sh "$dotfiles_root/scripts/install-user-dirs.sh"
     assert_success
     run test -e "$cfg/user-dirs.dirs"
     assert_failure

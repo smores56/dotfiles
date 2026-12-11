@@ -18,6 +18,8 @@ setup() {
     mkdir -p "$home/Applications" "$bin"
     printf '#!/bin/sh\nexit 0\n' >"$bin/notify-send"
     chmod +x "$bin/notify-send"
+    # The seed is off on the server itself, so a fixture host is not smortress.
+    fake_host
     # The seed runs python3 under the fixture HOME. The mise shim would read
     # that HOME's untrusted config and fail, so point it at the interpreter the
     # test itself resolved.
@@ -47,6 +49,18 @@ require_python() {
 seed_password() {
     mkdir -p "$home/.config/opencode"
     printf 'secret\n' >"$home/.config/opencode/remote-password"
+}
+
+fake_host() {
+    cat >"$bin/uname" <<EOF
+#!/bin/sh
+case \$1 in
+    -n) printf 'testhost\n' ;;
+    -m) printf '%s\n' '$arch' ;;
+    *) /usr/bin/uname "\$@" ;;
+esac
+EOF
+    chmod +x "$bin/uname"
 }
 
 fake_smortress() {
@@ -358,7 +372,7 @@ PY
     assert_success
     run test ! -e "$home/.config/ai.opencode.desktop/drafts.sqlite"
     assert_success
-    rm "$bin/uname"
+    fake_host
 
     mkdir -p "$home/.config/ai.opencode.desktop"
     : >"$home/.config/ai.opencode.desktop/opencode.global.dat"

@@ -10,6 +10,10 @@ setup() {
     repos=$BATS_TEST_TMPDIR/root
     src=$BATS_TEST_TMPDIR/src
     remote=$BATS_TEST_TMPDIR/remote.git
+    # A host may really mount /srv/git (smortress does). Point the default
+    # branch at a path that is not a mount, so a test never reaches the host's
+    # dataset; the mount case sets its own fixture below.
+    srv_unmounted=$BATS_TEST_TMPDIR/srv-unmounted
     marker=$BATS_TEST_TMPDIR/marker
     mise_log=$BATS_TEST_TMPDIR/mise.log
 
@@ -39,6 +43,7 @@ EOF
 run_bootstrap() {
     env -i HOME="$1" PATH="/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin" \
         BOOTSTRAP_ROOT="$2" \
+        BOOTSTRAP_SRV="$srv_unmounted" \
         BOOTSTRAP_REMOTE="https://github.com/smores56/dotfiles.git" \
         BOOTSTRAP_MARKER="$marker" \
         GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="url.file://$remote.insteadOf" \
@@ -197,6 +202,7 @@ rewrite_origin() {
 
 @test "the root defaults to ~/Repos and is created without sudo" {
     run env -i HOME="$home" PATH="/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin" \
+        BOOTSTRAP_SRV="$srv_unmounted" \
         BOOTSTRAP_REMOTE="https://github.com/smores56/dotfiles.git" \
         BOOTSTRAP_MARKER="$marker" \
         GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="url.file://$remote.insteadOf" \
