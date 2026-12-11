@@ -8,8 +8,8 @@
   "model": "claude-baseten-deepseek-v4-1-flash-1017-fast",
   "enforceAvailableModels": true,
   "availableModels": [
-    "claude-baseten-kimi-k3-1-pro",
     "claude-baseten-deepseek-v4-1-flash-1017-fast",
+    "claude-baseten-kimi-k3-1-pro",
     "claude-baseten-glm-5-3-flash",
     "claude-haiku-4-5"
   ],
