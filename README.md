@@ -146,7 +146,7 @@ them into mode-600 files that only their one consumer reads.
 | `GITHUB_PERSONAL_PAT` | fine-grained: Contents read/write on my repos, Issues read/write on `smores56/ai-sdlc-state` | `~/.config/gh/token` on personal machines |
 | `SMORTRESS_SSH_KEY` | one ECDSA P-384 private key for `ssh smortress` (the interim type until the fleet's sshd parses the ML-DSA hybrid); revoking a laptop is a tailnet change, rotating the key one sops edit | `~/.ssh/id_smortress`, mode 600 |
 | `ZELLIJ_WEB_TOKEN` | the smortress web terminal's login token (`zellij web --create-token`); it never expires, so this file is the one credential a machine keeps | `~/.config/zellij/web-token`, mode 600, read by `zellij-remote` |
-| `OPENCODE_SERVICE_PASSWORD` | the smortress OpenCode server password (the agent container's server password; currently its general UI password) | `~/.config/opencode/remote-password`, mode 600, read by the `opencode` remote shim |
+| `OPENCODE_SERVICE_PASSWORD` | the smortress OpenCode server password (the agent container's server password; currently its general UI password) | `~/.config/opencode/remote-password`, mode 600, read by the `opencode` remote shim and the desktop launcher's seed helper |
 
 `ZELLIJ_WEB_TOKEN` is optional: a cipher without it leaves no token file and
 `zellij-remote` says so, rather than failing a bootstrap for a machine that
@@ -171,9 +171,16 @@ machine-private `service.json` and the decrypted `.env` sit beside it, unmanaged
 On a personal machine `opencode` is a shim in `~/.local/bin`: it runs the owner's
 installed binary against `https://opencode.stonecat-jazz.ts.net` with the
 password above. `smortress` runs its local service, and `OPENCODE_LOCAL=1` or
-`opencode-local` keeps the local service on `smorespro`. The desktop app pairs
-once from Settings → Servers → Add server; that state is the app's, not a
-dotfile. The work Mac has no remote route.
+`opencode-local` keeps the local service on `smorespro`. The work Mac has no
+remote route.
+
+The desktop app keeps its own server list in its app data, not in a dotfile.
+`opencode-desktop` seeds it from the same password file before the app starts,
+while the store is closed: smortress is added and Home starts on it when the
+stored selection is empty, local, or gone; another remote the user picked is
+left alone. The seed is idempotent, refreshes the stored password after a
+rotation, and keeps the store's directory at mode 700 because the app keeps the
+password there. `OPENCODE_LOCAL=1` and `smortress` skip it.
 
 The desktop app is the self-updating AppImage in `~/Applications`, started by
 `opencode-desktop` from the `linux` group. The app owns its updates, so mise

@@ -18,6 +18,11 @@ setup() {
     mkdir -p "$home/Applications" "$bin"
     printf '#!/bin/sh\nexit 0\n' >"$bin/notify-send"
     chmod +x "$bin/notify-send"
+    # The seed runs python3 under the fixture HOME. The mise shim would read
+    # that HOME's untrusted config and fail, so point it at the interpreter the
+    # test itself resolved.
+    real_python=$(python3 -c 'import sys; print(sys.executable)' 2>/dev/null || true)
+    [ -n "$real_python" ] && ln -sf "$real_python" "$bin/python3"
     appimage=$home/Applications/opencode-desktop-linux-$arch.AppImage
     cat >"$appimage" <<'APP'
 #!/bin/sh
@@ -32,7 +37,28 @@ APP
 launch() {
     run env HOME="$home" XDG_CACHE_HOME="$home/.cache" RECORD="$record" \
         PATH="$bin:$PATH" OPENCODE_FUSE_LIB="${fuse_lib:-$BATS_TEST_TMPDIR/no-fuse}" \
-        sh "$wrapper" "$@"
+        OPENCODE_REMOTE_URL="${remote_url:-}" sh "$wrapper" "$@"
+}
+
+require_python() {
+    [ -n "${real_python:-}" ] || skip "python3 is not installed"
+}
+
+seed_password() {
+    mkdir -p "$home/.config/opencode"
+    printf 'secret\n' >"$home/.config/opencode/remote-password"
+}
+
+fake_smortress() {
+    cat >"$bin/uname" <<EOF
+#!/bin/sh
+case \$1 in
+    -n) printf 'smortress\n' ;;
+    -m) printf '%s\n' '$arch' ;;
+    *) /usr/bin/uname "\$@" ;;
+esac
+EOF
+    chmod +x "$bin/uname"
 }
 
 # curl_stub: serve the feed fixture and write a recording AppImage for any
@@ -154,4 +180,215 @@ EOF
     assert_output --partial 'checksum mismatch'
     run test -e "$appimage"
     assert_failure
+}
+
+@test "the launcher seeds the remote server into a fresh desktop store" {
+    require_python
+    seed_password
+    remote_url=https://example.test
+    launch
+    assert_success
+
+    db=$home/.config/ai.opencode.desktop/drafts.sqlite
+    run python3 - "$db" <<'PY'
+import json, sqlite3, sys
+
+con = sqlite3.connect(sys.argv[1])
+
+def get(key):
+    row = con.execute(
+        "SELECT value FROM state WHERE name = 'opencode.global.dat' AND key = ?", (key,)
+    ).fetchone()
+    return json.loads(row[0])
+
+server = get("server")
+layout = get("layout")
+assert len(server["list"]) == 1, server
+entry = server["list"][0]
+assert entry["http"]["url"] == "https://example.test", entry
+assert entry["http"]["password"] == "secret", entry
+assert layout["home"]["selection"]["server"] == "https://example.test", layout
+assert con.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'state'").fetchone()
+assert "20260906234220_state" in [row[0] for row in con.execute("SELECT id FROM migration")]
+PY
+    assert_success
+
+    run stat -c '%a' "$home/.config/ai.opencode.desktop" "$db"
+    assert_output "700
+600"
+    run cat "$record.args"
+    assert_output "--no-sandbox"
+}
+
+@test "the seed restores the remote default after a local choice and follows a password rotation" {
+    require_python
+    seed_password
+    remote_url=https://example.test
+    launch
+    assert_success
+
+    db=$home/.config/ai.opencode.desktop/drafts.sqlite
+    python3 - "$db" <<'PY'
+import json, sqlite3, sys
+
+con = sqlite3.connect(sys.argv[1])
+row = con.execute(
+    "SELECT value FROM state WHERE name = 'opencode.global.dat' AND key = 'layout'"
+).fetchone()[0]
+layout = json.loads(row)
+layout["home"]["selection"]["server"] = "sidecar"
+con.execute(
+    "UPDATE state SET value = ? WHERE name = 'opencode.global.dat' AND key = 'layout'",
+    (json.dumps(layout),),
+)
+con.commit()
+PY
+    printf 'rotated\n' >"$home/.config/opencode/remote-password"
+
+    launch
+    assert_success
+
+    run python3 - "$db" <<'PY'
+import json, sqlite3, sys
+
+con = sqlite3.connect(sys.argv[1])
+
+def get(key):
+    row = con.execute(
+        "SELECT value FROM state WHERE name = 'opencode.global.dat' AND key = ?", (key,)
+    ).fetchone()
+    return json.loads(row[0])
+
+server = get("server")
+layout = get("layout")
+assert len(server["list"]) == 1, server
+assert server["list"][0]["http"]["password"] == "rotated", server
+assert layout["home"]["selection"]["server"] == "https://example.test", layout
+PY
+    assert_success
+}
+
+@test "the seed leaves another remote the user selected alone" {
+    require_python
+    seed_password
+    remote_url=https://example.test
+    launch
+    assert_success
+
+    db=$home/.config/ai.opencode.desktop/drafts.sqlite
+    python3 - "$db" <<'PY'
+import json, sqlite3, sys
+
+con = sqlite3.connect(sys.argv[1])
+row = con.execute(
+    "SELECT value FROM state WHERE name = 'opencode.global.dat' AND key = 'server'"
+).fetchone()[0]
+server = json.loads(row)
+server["list"].append({"type": "http", "http": {"url": "https://other.test"}})
+con.execute(
+    "UPDATE state SET value = ? WHERE name = 'opencode.global.dat' AND key = 'server'",
+    (json.dumps(server),),
+)
+row = con.execute(
+    "SELECT value FROM state WHERE name = 'opencode.global.dat' AND key = 'layout'"
+).fetchone()[0]
+layout = json.loads(row)
+layout["home"]["selection"]["server"] = "https://other.test"
+con.execute(
+    "UPDATE state SET value = ? WHERE name = 'opencode.global.dat' AND key = 'layout'",
+    (json.dumps(layout),),
+)
+con.commit()
+PY
+
+    launch
+    assert_success
+
+    run python3 - "$db" <<'PY'
+import json, sqlite3, sys
+
+con = sqlite3.connect(sys.argv[1])
+
+def get(key):
+    row = con.execute(
+        "SELECT value FROM state WHERE name = 'opencode.global.dat' AND key = ?", (key,)
+    ).fetchone()
+    return json.loads(row[0])
+
+server = get("server")
+layout = get("layout")
+assert [entry["http"]["url"] for entry in server["list"]] == [
+    "https://example.test",
+    "https://other.test",
+], server
+assert layout["home"]["selection"]["server"] == "https://other.test", layout
+PY
+    assert_success
+}
+
+@test "the launcher does not seed a store a running app holds" {
+    require_python
+    seed_password
+    mkdir -p "$home/.config/ai.opencode.desktop"
+    ln -s "host-$$" "$home/.config/ai.opencode.desktop/SingletonLock"
+
+    launch
+    assert_success
+    run test ! -e "$home/.config/ai.opencode.desktop/drafts.sqlite"
+    assert_success
+    run cat "$record.args"
+    assert_output "--no-sandbox"
+}
+
+@test "no password leaves the desktop store alone" {
+    remote_url=https://example.test
+    launch
+    assert_success
+    run test ! -e "$home/.config/ai.opencode.desktop/drafts.sqlite"
+    assert_success
+}
+
+@test "the server hostname and a legacy store both skip the seed" {
+    require_python
+    seed_password
+    remote_url=https://example.test
+
+    fake_smortress
+    launch
+    assert_success
+    run test ! -e "$home/.config/ai.opencode.desktop/drafts.sqlite"
+    assert_success
+    rm "$bin/uname"
+
+    mkdir -p "$home/.config/ai.opencode.desktop"
+    : >"$home/.config/ai.opencode.desktop/opencode.global.dat"
+    launch
+    assert_success
+    run test ! -e "$home/.config/ai.opencode.desktop/drafts.sqlite"
+    assert_success
+}
+
+@test "the launcher leaves the CLI database alone" {
+    require_python
+    seed_password
+    data=$home/.config/ai.opencode.desktop
+    mkdir -p "$data"
+    python3 - "$data/drafts.sqlite" <<'PY'
+import sqlite3, sys
+
+con = sqlite3.connect(sys.argv[1])
+con.execute("CREATE TABLE session (id text)")
+con.commit()
+PY
+
+    launch
+    assert_success
+    run python3 - "$data/drafts.sqlite" <<'PY'
+import sqlite3, sys
+
+con = sqlite3.connect(sys.argv[1])
+assert con.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'session'").fetchone()
+assert not con.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'state'").fetchone()
+PY
+    assert_success
 }

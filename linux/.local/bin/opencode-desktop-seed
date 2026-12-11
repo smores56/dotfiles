@@ -1,0 +1,246 @@
+#!/usr/bin/env python3
+"""Seed OpenCode Desktop's server list with the owner's remote server.
+
+The desktop app keeps its server list and Home selection in its own SQLite
+store (`drafts.sqlite`), not in a dotfile; the Add server dialog writes the
+same rows. The launcher runs this before the app starts, when the store is
+closed, so a fresh install opens with the remote server already listed and
+Home selected on it.
+
+The store is app state and stays the app's: the server is added only while it
+is missing, the password follows `remote-password`, and a selection the user
+makes later is left alone. The app ignores `drafts.sqlite` while legacy
+`.dat` files are present, so this skips those; it also skips the CLI's
+database, which shares the filename.
+
+usage: opencode-desktop-seed <drafts.sqlite> <server-url> <password-file>
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import sqlite3
+import sys
+import time
+from urllib.parse import urlsplit
+
+STATE = "opencode.global.dat"
+SERVER_KEY = "server"
+LAYOUT_KEY = "layout"
+
+# The app runs its migrations on first open. It creates `state` itself, so a
+# store seeded before the first launch records that migration as done and lets
+# the app create the rest; otherwise its CREATE TABLE would hit ours and the
+# snapshot would come back empty.
+STATE_MIGRATION = "20260906234220_state"
+
+DATA_SUFFIXES = ("", "-wal", "-shm")
+
+DISPLAY_NAMES = {"opencode.stonecat-jazz.ts.net": "smortress"}
+
+
+def fail(message: str) -> int:
+    print(f"opencode-desktop-seed: {message}", file=sys.stderr)
+    return 1
+
+
+def display_name(host: str) -> str:
+    return DISPLAY_NAMES.get(host, host)
+
+
+def entry_url(entry: object) -> str | None:
+    if isinstance(entry, str):
+        return entry
+    if not isinstance(entry, dict):
+        return None
+    http = entry.get("http")
+    if isinstance(http, dict) and isinstance(http.get("url"), str):
+        return http["url"]
+    url = entry.get("url")
+    return url if isinstance(url, str) else None
+
+
+def read_json(con: sqlite3.Connection, key: str) -> tuple[dict | None, bool]:
+    row = con.execute("SELECT value FROM state WHERE name = ? AND key = ?", (STATE, key)).fetchone()
+    if row is None:
+        return None, True
+    try:
+        value = json.loads(row[0])
+    except (TypeError, ValueError):
+        fail(f"{key} is not valid JSON; leaving it alone")
+        return None, False
+    if not isinstance(value, dict):
+        fail(f"{key} is not an object; leaving it alone")
+        return None, False
+    return value, True
+
+
+def write_json(con: sqlite3.Connection, key: str, value: dict) -> None:
+    raw = json.dumps(value, separators=(",", ":"), ensure_ascii=False)
+    con.execute(
+        "INSERT INTO state(name, key, value, updated_at) VALUES(?, ?, ?, ?) "
+        "ON CONFLICT(name, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+        (STATE, key, raw, int(time.time() * 1000)),
+    )
+
+
+def create_store(db: str) -> sqlite3.Connection | None:
+    """Create the empty store the app's first launch would; None when it exists."""
+    if os.path.exists(db):
+        return None
+    os.makedirs(os.path.dirname(db) or ".", mode=0o700, exist_ok=True)
+    con = sqlite3.connect(db, timeout=5)
+    try:
+        with con:
+            con.execute(
+                "CREATE TABLE `state` ("
+                "`name` text NOT NULL, `key` text NOT NULL, `value` text NOT NULL, "
+                "`updated_at` integer NOT NULL, CONSTRAINT `state_pk` PRIMARY KEY(`name`, `key`))"
+            )
+            con.execute("CREATE TABLE `migration` (`id` TEXT PRIMARY KEY, `time_completed` INTEGER NOT NULL)")
+            con.execute(
+                "INSERT INTO `migration`(`id`, `time_completed`) VALUES (?, ?)",
+                (STATE_MIGRATION, int(time.time() * 1000)),
+            )
+    except Exception:
+        con.close()
+        raise
+    return con
+
+
+def seed(db: str, url: str, password: str) -> int:
+    con = create_store(db)
+    existed = con is None
+    if con is None:
+        con = sqlite3.connect(db, timeout=5)
+
+    try:
+        con.execute("PRAGMA busy_timeout = 5000")
+
+        cli = con.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name IN ('session', 'session_v2')"
+        ).fetchone()
+        if cli:
+            return fail(f"{db} is the OpenCode CLI database; leaving it alone")
+
+        if existed and not con.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'state'"
+        ).fetchone():
+            return fail(f"{db} has no state table; leaving it alone")
+
+        server, server_ok = read_json(con, SERVER_KEY)
+        if not server_ok:
+            return 0
+        if server is None:
+            server = {}
+        entries = server.get("list")
+        if not isinstance(entries, list):
+            entries = []
+        configured = {found_url for entry in entries if (found_url := entry_url(entry))}
+
+        found = url in configured
+        host = urlsplit(url).netloc.rsplit("@", 1)[-1].split(":", 1)[0]
+        name = display_name(host)
+        if found:
+            for index, entry in enumerate(entries):
+                if entry_url(entry) != url:
+                    continue
+                kept = entry if isinstance(entry, dict) else {}
+                entries[index] = {"type": "http", "http": {"url": url, "password": password}}
+                if isinstance(kept.get("displayName"), str):
+                    entries[index]["displayName"] = kept["displayName"]
+                if isinstance(kept.get("label"), str):
+                    entries[index]["label"] = kept["label"]
+        else:
+            entries.append({"type": "http", "http": {"url": url, "password": password}, "displayName": name})
+        server["list"] = entries
+
+        hidden = server.get("hidden")
+        if isinstance(hidden, dict) and hidden.get(url):
+            hidden[url] = False
+        hostnames = server.get("hostnames")
+        if isinstance(hostnames, dict) and hostnames.get(url) != name:
+            hostnames[url] = name
+
+        layout, layout_ok = read_json(con, LAYOUT_KEY)
+        if layout_ok and layout is None:
+            layout = {}
+        if layout_ok and layout is not None:
+            home = layout.get("home")
+            if not isinstance(home, dict):
+                home = {}
+            selection = home.get("selection")
+            if not isinstance(selection, dict):
+                selection = {}
+            current = selection.get("server")
+            # The desktop default mirrors the CLI: smortress unless another
+            # remote is selected. Local is the escape hatch (OPENCODE_LOCAL=1),
+            # not a sticky selection, so a store the app rewrote cannot leave
+            # Home on the sidecar behind the owner's back.
+            choose = (
+                not isinstance(current, str)
+                or current in ("", "sidecar")
+                or current not in configured | {url}
+            )
+            if choose:
+                selection["server"] = url
+                selection.pop("directory", None)
+                home["selection"] = selection
+                layout["home"] = home
+
+        with con:
+            write_json(con, SERVER_KEY, server)
+            if layout_ok and layout is not None:
+                write_json(con, LAYOUT_KEY, layout)
+    finally:
+        con.close()
+
+    # The store holds the server password now; keep it to its owner.
+    try:
+        os.chmod(os.path.dirname(db) or ".", 0o700)
+    except OSError:
+        pass
+    for suffix in DATA_SUFFIXES:
+        try:
+            os.chmod(db + suffix, 0o600)
+        except OSError:
+            pass
+    return 0
+
+
+def main(argv: list[str]) -> int:
+    if len(argv) != 4:
+        return fail("usage: opencode-desktop-seed <drafts.sqlite> <server-url> <password-file>")
+    db, url, password_path = argv[1:4]
+    url = url.rstrip("/")
+    parts = urlsplit(url)
+    if parts.scheme not in ("http", "https") or not parts.netloc:
+        return fail(f"not an http(s) server URL: {url}")
+    if parts.username or parts.password:
+        return fail("the server URL must not contain credentials")
+
+    try:
+        with open(password_path, "r", encoding="utf-8") as handle:
+            password = handle.read().strip()
+    except OSError as error:
+        return fail(f"cannot read {password_path}: {error}")
+    if not password:
+        return fail(f"{password_path} is empty")
+
+    # The app ignores drafts.sqlite until its legacy .dat stores are migrated.
+    try:
+        names = os.listdir(os.path.dirname(db) or ".")
+    except OSError:
+        names = []
+    if any(name == "default.dat" or (name.startswith("opencode.") and name.endswith(".dat")) for name in names):
+        return 0
+
+    try:
+        return seed(db, url, password)
+    except (OSError, sqlite3.Error) as error:
+        return fail(f"{type(error).__name__}: {error}")
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv))
