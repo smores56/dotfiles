@@ -1,11 +1,13 @@
 #!/bin/sh
-# Drop the links a checkout at another path left in mise's dotfile state. The
-# state dir keys every applied group by its source path, so a moved checkout
-# leaves records naming the same targets as the live entries: --prune-dotfiles
-# then deletes the links the live entries own, and the next bootstrap recreates
-# them, so every other run undid half the dotfiles. Only links another record
-# claims from this checkout are dropped; the rest of the record stays, because
-# it is the handle prune uses to remove files no entry declares any more.
+# Drop the links a checkout at another path left in mise's dotfile state. mise
+# keys its records by group: groups/*.toml is the current one-file-per-group
+# layout, and the older top-level files name their source checkout. A moved or
+# renamed checkout leaves records naming the same targets as the live entries:
+# --prune-dotfiles then deletes the links the live entries own, and the next
+# bootstrap recreates them, so every other run undid half the dotfiles. Only
+# links another record claims from this checkout are dropped; the rest of the
+# record stays, because it is the handle prune uses to remove files no entry
+# declares any more.
 set -eu
 
 root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd -P)
@@ -16,25 +18,33 @@ log() { printf 'dotfiles-state: %s\n' "$*" >&2; }
 [ -d "$state" ] || exit 0
 
 # A state dir with no record from another checkout path is the common case and
-# has nothing to prune. One awk pass settles it; the loop below pays a sed and
-# an awk for every record, which is the bulk of a bootstrap on a current machine.
-state_from_elsewhere() {  # <state-dir>: any group source outside this checkout
-    set -- "$1"/*.toml
-    [ -f "$1" ] || return 1
-    awk -v root="$root/" '
-        FNR == 1 { seen = 0 }
-        !seen && /^source = "/ {
-            seen = 1
-            s = $0
-            sub(/^source = "/, "", s)
-            sub(/"$/, "", s)
-            if (index(s, root) != 1) found = 1
-        }
-        END { exit !found }
-    ' "$@"
+# has nothing to prune. One pass settles it; the loop below pays an awk for
+# every record, which is the bulk of a bootstrap on a current machine.
+set -- "$state"/*.toml "$state"/groups/*.toml
+
+# The checkout a record names: top-level files carry one `source`, and the
+# current groups/*.toml carry one `link` per deployed path. A record with
+# neither (the targets index, or a target-only file) names no checkout.
+record_source() {
+    case $1 in
+        "$state"/groups/*) awk -F'"' '/^link = "/ { print $2; exit }' "$1" ;;
+        *) awk -F'"' '/^source = "/ { print $2; exit }' "$1" ;;
+    esac
+}
+
+state_from_elsewhere() {  # <state-file>...: any group source outside this checkout
+    for file in "$@"; do
+        [ -f "$file" ] || continue
+        source=$(record_source "$file") || return $?
+        case $source in
+            ''|"$root"/*) continue ;;
+            *) return 0 ;;
+        esac
+    done
+    return 1
 }
 rc=0
-state_from_elsewhere "$state" || rc=$?
+state_from_elsewhere "$@" || rc=$?
 case $rc in
     0) ;;          # another checkout's records exist: fall through and prune them
     1) exit 0 ;;   # only this checkout's records: nothing to prune
@@ -44,15 +54,11 @@ esac
 work=$(mktemp -d) || exit 1
 trap 'rm -rf "$work"' EXIT HUP INT TERM
 
-# The first `source`/`target` of a state file is the group's; the ones after
-# [[links]] belong to individual links.
-field() { sed -n "s/^$1 = \"\(.*\)\"\$/\1/p" "$2" | head -n 1; }
-
 # Every path this checkout deploys, group targets and link targets alike: a
 # stale record's links collide with these, and prune deletes the paths it names.
-for file in "$state"/*.toml; do
+for file in "$@"; do
     [ -f "$file" ] || continue
-    source=$(field source "$file")
+    source=$(record_source "$file")
     case $source in "$root"/*) ;; *) continue ;; esac
     sed -n 's/^target = "\(.*\)"$/\1/p' "$file" >>"$work/live"
 done
@@ -63,9 +69,9 @@ done
 # directories, and a dangling link is neither. Left in a higher-priority
 # directory it shadows whatever sits below it -- a user unit over the image's
 # copy, before the checkout move made it stop resolving.
-for file in "$state"/*.toml; do
+for file in "$@"; do
     [ -f "$file" ] || continue
-    source=$(field source "$file")
+    source=$(record_source "$file")
     case $source in
         ''|"$root"/*) continue ;;
     esac
@@ -91,7 +97,7 @@ drop_twins() {  # shellcheck disable=SC2016 # awk program, not shell
             else { kept = 1; out = out buf }
             block = 0; buf = ""; dropped = 0
         }
-        /^\[\[links\]\]$/ { flush(); block = 1; buf = $0 "\n"; next }
+        /^\[\[(links|paths)\]\]$/ { flush(); block = 1; buf = $0 "\n"; next }
         block {
             buf = buf $0 "\n"
             if ($0 ~ /^target = "/) {
@@ -113,9 +119,9 @@ drop_twins() {  # shellcheck disable=SC2016 # awk program, not shell
 }
 
 changed=0
-for file in "$state"/*.toml; do
+for file in "$@"; do
     [ -f "$file" ] || continue
-    source=$(field source "$file")
+    source=$(record_source "$file")
     case $source in
         ''|"$root"/*) continue ;;
     esac

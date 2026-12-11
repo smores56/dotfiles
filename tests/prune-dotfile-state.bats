@@ -40,6 +40,21 @@ live_record() {
         "$live/config.yml:$home/.config/gh/config.yml"
 }
 
+# group_record <dir> <name> <group> <link:target>...: the groups/*.toml layout
+# mise writes now, one [[paths]] block per deployed path.
+group_record() {
+    dir=$1 name=$2 group=$3
+    shift 3
+    mkdir -p "$dir"
+    {
+        printf 'version = 1\ngroup = "%s"\n' "$group"
+        for path in "$@"; do
+            printf '\n[[paths]]\ntarget = "%s"\nroot = "%s"\nlink = "%s"\n' \
+                "${path#*:}" "$home" "${path%%:*}"
+        done
+    } >"$dir/$name.toml"
+}
+
 # State a checkout that moved twice leaves behind: a ghq clone and a ~/.dotfiles
 # clone, one record whose links only partly collide with the live entries, and
 # records the script must not touch.
@@ -103,6 +118,64 @@ assert_silent() {
     seed_moved_checkout
     run prune "$state_home"
     assert [ -f "$state/orphaned.toml" ]
+}
+
+# mise now writes one file per group under groups/, keyed by the group name
+# rather than the checkout path, so a renamed group keeps a record whose links
+# name the old checkout. The same twin rule applies inside [[paths]] blocks.
+@test "a group record from another checkout is removed when its paths are claimed" {
+    live_record
+    group_record "$state/groups" home home \
+        "$home/old/home/.config/gh/config.yml:$home/.config/gh/config.yml"
+    run prune "$state_home"
+    refute [ -e "$state/groups/home.toml" ]
+}
+
+@test "a group record keeps the paths nothing live claims" {
+    live_record
+    group_record "$state/groups" home home \
+        "$home/old/home/.config/gh/config.yml:$home/.config/gh/config.yml" \
+        "$home/old/home/.config/gh/retired.yml:$home/.config/gh/retired.yml"
+    run prune "$state_home"
+    assert [ -f "$state/groups/home.toml" ]
+    assert_equal "$(grep -c '^\[\[paths\]\]$' "$state/groups/home.toml")" 1
+    run grep -q 'retired.yml' "$state/groups/home.toml"
+    assert_success
+    run grep -q 'config/gh/config.yml' "$state/groups/home.toml"
+    assert_failure
+}
+
+@test "a live group record stays" {
+    live_record
+    group_record "$state/groups" common common \
+        "$live/config.yml:$home/.config/gh/config.yml"
+    group_record "$state/groups" home home \
+        "$home/old/home/.config/gh/config.yml:$home/.config/gh/config.yml"
+    run prune "$state_home"
+    assert [ -f "$state/groups/common.toml" ]
+    refute [ -e "$state/groups/home.toml" ]
+}
+
+@test "the early exit sees a foreign group record" {
+    live_record
+    group_record "$state/groups" home home \
+        "$home/old/home/.config/gh/config.yml:$home/.config/gh/config.yml"
+    run --separate-stderr prune "$state_home"
+    assert_success
+    assert_equal "$stderr" "dotfiles-state: updated 1 state file(s) from another checkout path"
+    refute [ -e "$state/groups/home.toml" ]
+}
+
+@test "a dangling symlink in a foreign group record is removed" {
+    live_record
+    mkdir -p "$home/.config/systemd/user"
+    ln -s "$home/old/home/.config/systemd/user/zellij-web.service" \
+        "$home/.config/systemd/user/zellij-web.service"
+    group_record "$state/groups" moved moved \
+        "$home/old/home/.config/systemd/user/zellij-web.service:$home/.config/systemd/user/zellij-web.service"
+    run prune "$state_home"
+    refute [ -L "$home/.config/systemd/user/zellij-web.service" ]
+    refute [ -e "$state/groups/moved.toml" ]
 }
 
 # A link whose source a moved checkout no longer has, and whose target is a
