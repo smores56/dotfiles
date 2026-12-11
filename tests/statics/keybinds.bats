@@ -99,7 +99,7 @@ PY
 }
 
 @test "both platforms bind the same action letters" {
-    for pair in T:t I:i A:a B:b C:c O:o E:e D:d W:w V:v F:f Comma:comma; do
+    for pair in T:t A:a B:b C:c O:o E:e D:d W:w V:v F:f Comma:comma; do
         nkey=${pair%%:*}
         akey=${pair##*:}
         run -1 grep -qF "\"Mod+$nkey\"" "$umbriel" || break
@@ -195,26 +195,6 @@ PY
     run grep -qxF '[bootstrap.directories."~/Pictures/Screenshots"]' "$mise_work"
     assert_success
     run grep -qF '| screenshot region / monitor / window | `Print` / `Ctrl+Print` / `Alt+Print` | `f13` / `ctrl-f13` / `alt-f13` |' "$dotfiles_root/desktop-linux/KEYBINDS.md"
-    assert_success
-}
-
-@test "the orchestrator chord stays in a zellij pane" {
-    helper=$dotfiles_root/common/.local/bin/agents-focus-orchestrator
-    page=$dotfiles_root/desktop-linux/KEYBINDS.md
-    zellij=$dotfiles_root/common/.config/zellij/config.kdl.tera
-    run test -x "$helper"
-    assert_success
-
-    # Inside zellij the bind keeps the client: the same background Run shape as
-    # the inbox toggle, not an attach that would replace the current pane.
-    run grep -qF 'bind "Ctrl Alt a"' "$zellij"
-    assert_success
-    run grep -qF 'Run "agents-focus-orchestrator"' "$zellij"
-    assert_success
-    run sh -c "grep -A3 'bind \"Ctrl Alt a\"' '$zellij' | grep -qF 'background true'"
-    assert_success
-
-    run grep -qF '`Ctrl Alt A`' "$page"
     assert_success
 }
 

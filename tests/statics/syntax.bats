@@ -60,8 +60,6 @@ noctalia_config_ok() {
             "$dotfiles_root"/desktop-macos/.config/aerospace/aerospace.toml.tera \
             "$dotfiles_root"/desktop-linux/.config/noctalia/config.toml \
             "$dotfiles_root"/desktop-linux/.config/umbriel/config.toml.tera \
-            "$dotfiles_root"/common/.config/maki/*.toml \
-            "$dotfiles_root"/personal/.config/maki/*.toml \
             "$dotfiles_root"/common/.config/helix/*.toml \
             "$dotfiles_root"/common/.config/mitos/*.toml; do
         [ -f "$cfg" ] || continue

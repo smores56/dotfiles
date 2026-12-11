@@ -67,9 +67,6 @@ load ../helpers
     assert_success
     run test -x "$dotfiles_root/common/.local/bin/zellij-terminal"
     assert_success
-    run grep -qF 'Run "zellij" "terminal" "--inbox"' \
-        "$dotfiles_root/common/.config/zellij/config.kdl.tera"
-    assert_success
 }
 
 # Ghostty is the fallback terminal: a program that asks xdg for a terminal gets
@@ -91,19 +88,6 @@ load ../helpers
     assert_success
     run grep -qF '"~/.config/ghostty/config" = { mode = "template" }' \
         "$dotfiles_root/global/conf.d/dotfiles.toml"
-    assert_success
-}
-
-# The inbox is a panel window the desktop app toggles, so the chord is an Act
-# letter on both platforms.
-@test "the inbox opens from Mod+I" {
-    run grep -qxF '"Mod+I" = { action = "spawn zellij-inbox", repeat = false }' \
-        "$dotfiles_root/desktop-linux/.config/umbriel/config.toml.tera"
-    assert_success
-    launcher="cmd-ctrl-i = 'exec-and-forget \"\$HOME/.local/bin/zellij-inbox\"'"
-    run grep -qxF "$launcher" "$dotfiles_root/desktop-macos/.config/aerospace/aerospace.toml.tera"
-    assert_success
-    run test -x "$dotfiles_root/common/.local/bin/zellij-inbox"
     assert_success
 }
 

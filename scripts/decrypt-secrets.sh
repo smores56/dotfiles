@@ -1,19 +1,15 @@
 #!/bin/sh
 # Decrypt secrets/dotfiles.json once (one passphrase prompt) into the mode-600
-# files their consumers read: Maki's Neuralwatt auth, the TinyFish key, a personal
-# machine's GitHub token, the smortress ssh key, the web terminal's login token,
-# the matcha password, and OpenCode's provider keys. A work machine installs none
-# of them; its GitHub token is set by hand and never touched.
+# files their consumers read: OpenCode's provider keys, a personal machine's
+# GitHub token, the smortress ssh key, the web terminal's login token, and the
+# matcha password. A work machine installs none of them; its GitHub token is set
+# by hand and never touched.
 set -eu
 
 root=$(cd -- "$(dirname -- "$0")/.." && pwd)
 cipher=${DOTFILES_SECRETS:-$root/secrets/dotfiles.json}
 config=${XDG_CONFIG_HOME:-$HOME/.config}
-secrets=$config/maki/.env
-# `maki auth login neuralwatt` stores the key here; writing the same shape lets
-# the bootstrap provision it without an interactive login.
 state_dir=${XDG_STATE_HOME:-$HOME/.local/state}
-neuralwatt_auth=$state_dir/maki/auth/neuralwatt.json
 # shell/env.sh sources this for a shell, and the shared OpenCode service is given
 # the same two variables by hand (opencode service set env): it is a separate
 # process and never inherits a shell. Neuralwatt is a catalog provider and
@@ -69,7 +65,7 @@ case ",${MISE_ENV-}," in
 esac
 if [ "$(uname -s)" = Darwin ]; then work=1; fi
 if [ -n "$work" ]; then
-    rm -f "$secrets" "$neuralwatt_auth" "$opencode_env" "$opencode_remote" "$ssh_key" "$zellij_token" "$matcha_pass" "$state"
+    rm -f "$opencode_env" "$opencode_remote" "$ssh_key" "$zellij_token" "$matcha_pass" "$state"
     rm -f "$config/sops/fido2-identity.txt" "$config/sops/keys.age" "$config/sops/age/keys.txt"
     rm -f "$HOME"/.ssh/id_smortress_sudo*
     log "work machine: removed the cipher's secrets and installed none"
@@ -101,31 +97,23 @@ token_marker=
 ssh_key_marker=
 zellij_marker=
 matcha_marker=
-auth_marker=
 opencode_marker=
 opencode_remote_marker=
 if [ -n "$state_line" ]; then
     # <cipher sha> <token marker> <ssh key marker> <zellij marker> <matcha
-    # marker> <auth marker> <opencode marker> <opencode remote marker>; a
-    # missing marker forces a decrypt, so a state from an older script still
-    # settles.
-    read -r have token_marker ssh_key_marker zellij_marker matcha_marker auth_marker opencode_marker opencode_remote_marker _rest <<EOF
+    # marker> <opencode marker> <opencode remote marker>; a missing marker
+    # forces a decrypt, so a state from an older script still settles.
+    read -r have token_marker ssh_key_marker zellij_marker matcha_marker opencode_marker opencode_remote_marker _rest <<EOF
 $state_line
 EOF
 fi
 # --prune has work to do even when the ciphertext is unchanged, so it never
 # takes the satisfied path.
-if ! $prune && [ "$want" = "$have" ] && [ -s "$secrets" ]; then
-    # A restored or copied file can lose its mode; repair it on every run.
-    chmod 600 "$secrets"
+if ! $prune && [ "$want" = "$have" ]; then
     token_ok=no
     case $token_marker in
         "$pat_name:none") token_ok=yes ;;
         "$pat_name") [ -s "$token" ] && { chmod 600 "$token"; token_ok=yes; } ;;
-    esac
-    auth_ok=no
-    case $auth_marker in
-        yes) [ -s "$neuralwatt_auth" ] && { chmod 600 "$neuralwatt_auth"; auth_ok=yes; } ;;
     esac
     opencode_ok=no
     case $opencode_marker in
@@ -152,7 +140,7 @@ if ! $prune && [ "$want" = "$have" ] && [ -s "$secrets" ]; then
         none) matcha_ok=yes ;;
         yes) [ -s "$matcha_pass" ] && { chmod 600 "$matcha_pass"; matcha_ok=yes; } ;;
     esac
-    if [ "$token_ok" = yes ] && [ "$auth_ok" = yes ] && [ "$ssh_key_ok" = yes ] \
+    if [ "$token_ok" = yes ] && [ "$ssh_key_ok" = yes ] \
             && [ "$zellij_ok" = yes ] && [ "$matcha_ok" = yes ] && [ "$opencode_ok" = yes ] \
             && [ "$opencode_remote_ok" = yes ]; then
         exit 0
@@ -215,9 +203,6 @@ write_private() {  # write_private <path> <line>...: atomic, mode 600
     chmod 600 "$f"
 }
 
-write_private "$secrets" "TINYFISH_API_KEY=$tinyfish"
-write_private "$neuralwatt_auth" "{\"api_key\":\"$neuralwatt\"}"
-auth_marker=yes
 # OpenCode reads these as env vars: shell/env.sh exports them for a shell, and
 # the shared service gets them from `opencode service set env`.
 write_private "$opencode_env" "NEURALWATT_API_KEY=$neuralwatt" "TINYFISH_API_KEY=$tinyfish"
@@ -284,5 +269,5 @@ else
 fi
 
 mkdir -p "$(dirname "$state")"
-printf '%s %s %s %s %s %s %s %s\n' "$want" "$token_marker" "$ssh_key_marker" "$zellij_marker" "$matcha_marker" "$auth_marker" "$opencode_marker" "$opencode_remote_marker" >"$state"
-log "wrote $secrets, the Neuralwatt auth, the OpenCode provider keys, and the remote server password"
+printf '%s %s %s %s %s %s %s\n' "$want" "$token_marker" "$ssh_key_marker" "$zellij_marker" "$matcha_marker" "$opencode_marker" "$opencode_remote_marker" >"$state"
+log "wrote the OpenCode provider keys and the remote server password"

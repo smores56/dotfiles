@@ -66,7 +66,6 @@ one.
 | close | `Mod+Q` | `cmd-q` |
 | switcher | `Mod+Tab` | `Cmd+Tab` (native) |
 | terminal | `Mod+T` | `cmd-ctrl-t` |
-| inbox | `Mod+I` | `cmd-ctrl-i` |
 | opencode / Claude | `Mod+A` | `cmd-ctrl-a` |
 | browser | `Mod+B` | `cmd-ctrl-b` |
 | browser tabs | `Mod+Alt+Page_Up` / `Mod+Alt+Page_Down` | — |
@@ -93,20 +92,14 @@ runtime extension.
 
 `Mod+T` and the app-menu Zellij entry run `zellij-terminal main`: it attaches
 the machine's one session, whose window the desktop app reuses, or creates it
-when it is absent. `Mod+I` runs `zellij-inbox`: it toggles the inbox panel over
-that session and maximizes it when the toggle opened it. Ghostty is the
-fallback: its desktop entry is the `x-terminal-emulator` and
-`x-scheme-handler/terminal` handler, so a program that asks for a terminal gets
-a standalone Ghostty window with Zellij's palette, font and opacity. Zellij
-remains the `Mod+T` session.
+when it is absent. Ghostty is the fallback: its desktop entry is the
+`x-terminal-emulator` and `x-scheme-handler/terminal` handler, so a program
+that asks for a terminal gets a standalone Ghostty window with Zellij's
+palette, font and opacity. Zellij remains the `Mod+T` session.
 
 Closing a window keeps the session running; the tray or `zellij terminal
---sessions` reopens it. `Ctrl Alt i` toggles the same panel from inside a pane.
-`Ctrl Alt A` runs `agents-focus-orchestrator`: it raises the machine's session,
-shows the `agents` tab, launches the orchestrator only when no pane is live, and
-stacks the tab's other maki sessions under it.
-A remote `zellij-remote` window is a separate session and is left alone. The
-app-menu entry keeps the `-e` command contract, and
+--sessions` reopens it. A remote `zellij-remote` window is a separate session
+and is left alone. The app-menu entry keeps the `-e` command contract, and
 `terminal_requests "existing_session"` lands such a command as a tab in the
 focused session.
 
@@ -182,14 +175,6 @@ to the same folder under macOS's own name, without the clipboard copy.
   resolve globally, so `Mod+Page_*` reaches the other monitor; numeric
   positions past the sole workspace clamp to it. Update the connectors if the
   monitor moves to a different port.
-- `zellij-inbox` decides from the focused window, because the toggle is one
-  call: Umbriel reports `dev.zellij.Zellij` for the session and the panel alike,
-  so the title (`.zj-panel`, `Inbox`, `Zellij`) says which one has the focus, and
-  only a focused panel is widened to extent 1.0. The AeroSpace branch uses
-  `list-windows --focused --format '%{app-name} %{window-title}'` and then
-  `fullscreen on --no-outer-gaps`; the command forms are verified against the
-  AeroSpace docs, but whether the macOS app imports the panel as a window is
-  still untested on the Mac.
 - `tests/statics/keybinds.bats` checks the invariants: named workspaces, no old
   `Mod+Ctrl` move layer, Shift only on movement/escalation keys, no bare
   `ctrl+letter` on macOS, the shared action letters, the `Cmd+Q` exception, the

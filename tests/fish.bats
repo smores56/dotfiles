@@ -334,7 +334,7 @@ exp_() { # exp_ <name>: an abbreviation's expansion, or nothing
         | string replace -- 'abbr -a -- $1 ' 'printf %s\\n ' | source"
 }
 
-@test "the tool and sdlc abbreviations expand to what they name" {
+@test "the tool abbreviations expand to what they name" {
     use_home personal-home
     run --separate-stderr exp_ e
     assert_output '$EDITOR'
@@ -352,8 +352,6 @@ exp_() { # exp_ <name>: an abbreviation's expansion, or nothing
     assert_output 'mkdir -p'
     run --separate-stderr exp_ t
     assert_output ''
-    run --separate-stderr exp_ a
-    assert_output maki
     run --separate-stderr exp_ s
     assert_output 'sdlc list'
 }

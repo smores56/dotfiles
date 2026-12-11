@@ -53,11 +53,6 @@ load ../helpers
     assert_success
 }
 
-@test "CLAUDE.md imports the shared rules instead of copying them" {
-    run grep -qxF '@~/.config/maki/AGENTS.md' "$dotfiles_root/work/.claude/CLAUDE.md"
-    assert_success
-}
-
 @test "the personal SDLC registry is hardcoded" {
     run grep -q 'SDLC_REPO=smores56/ai-sdlc-state' "$dotfiles_root/common/.config/shell/env.sh"
     assert_success
@@ -127,8 +122,7 @@ load ../helpers
     assert_success
 }
 
-# The orchestrator tracks live sessions; zellij resurrecting a stale one would
-# leave tabs whose owner is gone.
+# zellij resurrecting a stale tab would leave panes whose owner is gone.
 @test "zellij does not serialize sessions" {
     run grep -qxF 'session_serialization false' "$dotfiles_root/common/.config/zellij/config.kdl.tera"
     assert_success

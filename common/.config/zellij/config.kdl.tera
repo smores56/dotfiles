@@ -3,8 +3,8 @@ default_shell "fish"
 // whatever launched them (Finder, a file manager, an editor, a subdirectory).
 // Tera renders the absolute path from the environment: zellij does not expand ~.
 default_cwd "{{ env.HOME }}"
-// The orchestrator tracks which sessions are live. A resurrected tab would
-// outlive the session that owned it and leave its panes behind.
+// A resurrected tab outlives the processes that owned it and leaves stale
+// panes behind.
 session_serialization false
 // The web client is refused unless the session was created with sharing on,
 // and it is read once at creation: SSH-started sessions need this line, while
@@ -12,8 +12,8 @@ session_serialization false
 web_sharing "on"
 show_startup_tips false
 
-// One bar instead of two: the compact bar holds the mode, the tabs, the inbox
-// symbols and the session name, and the pane gets the other line back.
+// One bar instead of two: the compact bar holds the mode, the tabs and the
+// session name, and the pane gets the other line back.
 default_layout "minimal"
 
 theme "ansi"
@@ -83,22 +83,6 @@ keybinds {
         bind "Ctrl Alt Right" { MoveFocusOrTab "Right"; }
         bind "Ctrl Alt Down"  { MoveFocus "Down"; }
         bind "Ctrl Alt Up"    { MoveFocus "Up"; }
-
-        // The desktop app owns the inbox panel, including starting it; a
-        // background run keeps the toggle from drawing a UI in this pane.
-        bind "Ctrl Alt i" {
-            Run "zellij" "terminal" "--inbox" {
-                background true
-            }
-        }
-
-        // Return to the orchestrator from inside a pane; a background run
-        // leaves this pane and client up.
-        bind "Ctrl Alt a" {
-            Run "agents-focus-orchestrator" {
-                background true
-            }
-        }
     }
 }
 explicit_theme_hue "dark"

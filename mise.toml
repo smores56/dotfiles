@@ -3,10 +3,6 @@
 # smorespro desktop-linux,personal, smoreswork desktop-macos,work.
 min_version = "2026.12.5"
 
-[tools]
-# Run the pure maki plugin specs outside maki.
-"conda:lua" = "5.4.8"
-
 # The obvious gate is the narrow one: the suites the changed paths select, plus
 # the statics tags.sh --run always appends, so an inner loop pays only for what
 # it touched. `check:changed` stays an alias for the docs and hooks that name it.

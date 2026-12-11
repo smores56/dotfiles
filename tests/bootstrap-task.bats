@@ -249,7 +249,7 @@ setup_file() {
 
 @test "base leaves the files other environments own alone" {
     use_home base-home
-    for target in .ssh/config .config/git/work.inc .config/maki/lua/model_choice.lua \
+    for target in .ssh/config .config/git/work.inc \
         .claude/work.md .config/aerospace/aerospace.toml .local/bin/wallpapers \
         .config/systemd/user/wallpapers.timer .config/matcha/config.json \
         .local/bin/matcha-pass .local/bin/zellij-remote \
@@ -412,18 +412,9 @@ setup_file() {
     # the path the repo root var feeds has to have interpolated.
     run grep -qF 'for d in ~/Repos/*/*/*/' "$h/.config/fish/conf.d/85-personal.fish"
     assert_success
-    # The shared maki config comes from common; the personal profile adds only its
-    # model policy, and AGENTS.md ships everywhere.
-    run links_into_repo "$h/.config/maki/init.lua"
-    assert_success
-    run links_into_repo "$h/.config/maki/AGENTS.md"
-    assert_success
     run links_into_repo "$h/.local/bin/sops-age-key"
     assert_success
     run links_into_repo "$h/.local/bin/zellij-remote"
-    assert_success
-    run grep -qx '  default_model = "neuralwatt/deepseek-v4.1-flash",' \
-        "$h/.config/maki/lua/model_choice.lua"
     assert_success
 }
 
@@ -477,11 +468,6 @@ setup_file() {
 @test "the desktop and work applies exit 0, and desktop stays out of personal" {
     assert_equal "$(apply_status desktop-home)" 0
     use_home desktop-home
-    # The shared maki config comes from common; only the model policy is per-lane.
-    run links_into_repo "$h/.config/maki/init.lua"
-    assert_success
-    run test -e "$h/.config/maki/lua/model_choice.lua"
-    assert_failure
     run test -e "$h/.ssh/config"
     assert_failure
     # The work Mac applies desktop-macos plus work/.
@@ -735,9 +721,6 @@ EOF
     assert_success
     run grep -qF '{{' "$h/.config/aerospace/aerospace.toml"
     assert_failure
-    run grep -qx '  default_model = "baseten/deepseek-ai/DeepSeek-V4.1-Flash",' \
-        "$h/.config/maki/lua/model_choice.lua"
-    assert_success
     # The personal smortress, tailscale and agent wiring stays off this Mac.
     for target in .ssh/config .ssh/smortress.conf \
         Library/LaunchAgents/dev.sammohr.tailscaled.plist \
@@ -910,7 +893,7 @@ EOF
     assert_success
     run test -x "$h/.config/git/template/hooks/post-checkout"
     assert_success
-    run test -e "$h/.config/maki/init.lua"
+    run test -e "$h/.config/opencode/AGENTS.md"
     assert_success
 }
 
@@ -1034,13 +1017,13 @@ mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
     assert_success
 }
 
-# A fresh host links the agent unit and the wallpaper timer but enables neither,
-# and the sudo tap and the wallpaper cache have no other way to come up.
+# A fresh host links the wallpaper timer but never enables it, and the wallpaper
+# cache has no other way to come up.
 @test "the bootstrap enables and starts the Linux user units" {
     task_home units Linux
     run run_task
     assert_success
-    for unit in ssh-agent.service yubikey-touch-detector.service wallpapers.timer agents-mcp.service git-fetch.timer; do
+    for unit in ssh-agent.service yubikey-touch-detector.service wallpapers.timer git-fetch.timer; do
         run grep -qx "systemctl --user enable --quiet $unit" "$calls"
         assert_success
         run grep -qx "systemctl --user start $unit" "$calls"
@@ -1053,10 +1036,10 @@ mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
 # one: git maintenance starts its own timers from the same shim.
 @test "the bootstrap leaves already-running user units alone" {
     task_home units-up Linux
-    printf '%s\n' ssh-agent.service yubikey-touch-detector.service wallpapers.timer agents-mcp.service git-fetch.timer >"$h/systemd-state"
+    printf '%s\n' ssh-agent.service yubikey-touch-detector.service wallpapers.timer git-fetch.timer >"$h/systemd-state"
     run run_task
     assert_success
-    for unit in ssh-agent.service yubikey-touch-detector.service wallpapers.timer agents-mcp.service git-fetch.timer; do
+    for unit in ssh-agent.service yubikey-touch-detector.service wallpapers.timer git-fetch.timer; do
         run grep -E "^systemctl --user (enable|start)( [^ ]+)* $unit$" "$calls"
         assert_failure
         run grep -qx "systemctl --user is-enabled --quiet $unit" "$calls"

@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
-# scripts/decrypt-secrets.sh against a fake sops: one decrypt into the Maki
-# TinyFish key, Neuralwatt auth, the machine's GitHub token, and the ssh key.
+# scripts/decrypt-secrets.sh against a fake sops: one decrypt into the OpenCode
+# provider keys, the machine's GitHub token, and the ssh key.
 load helpers
 
 setup() {
@@ -67,8 +67,6 @@ EOF
     # Darwin host as the work Mac, so the real uname would decide on macOS.
     fake_uname=Linux
 
-    secrets_env=$home/.config/maki/.env
-    auth_file=$home/.local/state/maki/auth/neuralwatt.json
     opencode_env=$home/.config/opencode/.env
     opencode_remote=$home/.config/opencode/remote-password
     token=$home/.config/gh/token
@@ -114,15 +112,9 @@ mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
 
 # --- the first decrypt on a personal machine
 
-@test "decrypt writes the TinyFish key, the Neuralwatt auth, and the token, all mode 600" {
+@test "decrypt writes the OpenCode provider keys and the token, all mode 600" {
     run secrets
     assert_success
-    run grep -qx 'TINYFISH_API_KEY=tf-test' "$secrets_env"
-    assert_success
-    assert_equal "$(mode_of "$secrets_env")" 600
-    # The same shape `maki auth login neuralwatt` writes.
-    assert_equal "$(cat "$auth_file" 2>/dev/null)" '{"api_key":"nw-test"}'
-    assert_equal "$(mode_of "$auth_file" 2>/dev/null)" 600
     # Both OpenCode provider keys, in one mode-600 env file.
     run grep -qx 'NEURALWATT_API_KEY=nw-test' "$opencode_env"
     assert_success
@@ -133,19 +125,10 @@ mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
     assert_equal "$(mode_of "$token" 2>/dev/null)" 600
 }
 
-@test "the Neuralwatt key is not duplicated into the Maki env" {
-    run secrets
-    assert_success
-    run grep -q NEURALWATT "$secrets_env"
-    assert_failure
-}
-
-@test "the PATs stay out of the Maki cache, the output, and gh" {
+@test "the PATs stay out of the output and gh" {
     run secrets
     assert_success
     refute_output --partial 'ghp_'
-    run grep -q ghp_ "$secrets_env"
-    assert_failure
     run grep -q '^gh ' "$log"
     assert_failure
 }
@@ -187,14 +170,12 @@ mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
     assert_equal "$(mode_of "$matcha_pass")" 600
 }
 
-@test "the mail password stays out of the Maki cache and the output" {
+@test "the mail password stays out of the output" {
     fake_matcha=tb-secret
     mise_env=desktop-linux,personal
     run secrets
     assert_success
     refute_output --partial 'tb-secret'
-    run grep -q tb-secret "$secrets_env"
-    assert_failure
 }
 
 @test "a headless machine writes no mail password" {
@@ -237,12 +218,10 @@ mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
     refute [ -e "$matcha_pass" ]
 }
 
-@test "the smortress key stays out of the Maki cache and the output" {
+@test "the smortress key stays out of the output" {
     run secrets
     assert_success
     refute_output --partial 'ssh-key-test'
-    run grep -q ssh-key-test "$secrets_env"
-    assert_failure
 }
 
 # --- one decrypt per change, whatever happens to the files it wrote
@@ -273,17 +252,6 @@ mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
     assert_success
     assert_equal "$(cat "$token" 2>/dev/null)" ghp_test
     assert_equal "$(decrypts)" 2
-}
-
-@test "a deleted Neuralwatt auth is restored without a changed file" {
-    run secrets
-    assert_success
-    rm "$auth_file"
-    before=$(decrypts)
-    run secrets
-    assert_success
-    assert_equal "$(cat "$auth_file" 2>/dev/null)" '{"api_key":"nw-test"}'
-    assert_equal "$(decrypts)" "$((before + 1))"
 }
 
 @test "a deleted OpenCode env is restored without a changed file" {
@@ -325,17 +293,6 @@ mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
     assert_equal "$(decrypts)" "$((before + 1))"
 }
 
-@test "a loosened Neuralwatt auth is tightened without decrypting" {
-    run secrets
-    assert_success
-    chmod 644 "$auth_file"
-    before=$(decrypts)
-    run secrets
-    assert_success
-    assert_equal "$(mode_of "$auth_file")" 600
-    assert_equal "$(decrypts)" "$before"
-}
-
 # The work token is set by hand (gh auth login or the token file), never from the
 # cipher, even one that still carries GITHUB_WORK_PAT.
 @test "a work machine writes no token" {
@@ -349,8 +306,6 @@ mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
     fake_opencode_password=sk-test
     run secrets
     assert_success
-    assert [ -e "$secrets_env" ]
-    assert [ -e "$auth_file" ]
     assert [ -e "$opencode_env" ]
     assert [ -e "$opencode_remote" ]
     assert [ -e "$ssh_key" ]
@@ -364,7 +319,7 @@ mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
     mise_env=desktop-macos,work
     run secrets
     assert_success
-    for f in "$secrets_env" "$auth_file" "$opencode_env" "$opencode_remote" "$ssh_key" "$zellij_token" "$matcha_pass" "$state"; do
+    for f in "$opencode_env" "$opencode_remote" "$ssh_key" "$zellij_token" "$matcha_pass" "$state"; do
         refute [ -e "$f" ]
     done
     assert_equal "$(cat "$token")" ghp_hand
@@ -373,13 +328,12 @@ mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
 @test "a Darwin machine installs nothing even with no environment set" {
     run secrets
     assert_success
-    assert [ -e "$secrets_env" ]
+    assert [ -e "$opencode_env" ]
     fake_uname=Darwin
     mise_env=
     run secrets
     assert_success
-    refute [ -e "$secrets_env" ]
-    refute [ -e "$auth_file" ]
+    refute [ -e "$opencode_env" ]
     refute [ -e "$ssh_key" ]
     refute [ -e "$opencode_remote" ]
 }
@@ -437,13 +391,13 @@ mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
 }
 
 @test "missing provider keys keep the existing file" {
-    mkdir -p "$home/.config/maki"
-    printf 'old\n' >"$secrets_env"
+    mkdir -p "$home/.config/opencode"
+    printf 'old\n' >"$opencode_env"
     printf 'changed\n' >"$cipher"
     fake_neuralwatt=
     run secrets
     assert_failure
-    run grep -qx old "$secrets_env"
+    run grep -qx old "$opencode_env"
     assert_success
 }
 
@@ -673,7 +627,8 @@ mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
     assert_success
     run decrypts
     assert_output 1
-    run grep -qx 'TINYFISH_API_KEY=tf-test' "$secrets_env"
+    run grep -qx 'TINYFISH_API_KEY=tf-test' "$opencode_env"
     assert_success
-    assert_equal "$(cat "$auth_file" 2>/dev/null)" '{"api_key":"nw-test"}'
+    run grep -qx 'NEURALWATT_API_KEY=nw-test' "$opencode_env"
+    assert_success
 }

@@ -18,8 +18,6 @@ common/.config/git/ignore
 common/.config/git/template/hooks/post-checkout
 common/.config/helix/config.toml
 common/.config/lazygit/config.yml
-common/.config/maki/permissions.toml
-common/.config/maki/plugin.toml
 common/.config/mitos/config.toml
 common/.config/mitos/languages.toml
 common/.config/user-dirs.conf

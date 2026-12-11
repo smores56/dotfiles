@@ -107,48 +107,6 @@ load_yubikey_touch_detector_linux() {
         "could not start yubikey-touch-detector.service; touch prompts will not notify"
 }
 
-# The primary maki dials this over HTTP. A fresh host has the unit linked but
-# not enabled, and the server has to be up before the session it controls.
-# The dedicated agents session and its event stream are retired: the machine's
-# host session is the only one. A machine that ran the old bootstrap still has
-# both units enabled, and the session unit restarts a binary that is gone.
-remove_old_agents_units_linux() {
-    [ "$(uname -s)" = Linux ] || return 0
-    command -v systemctl >/dev/null 2>&1 || return 0
-    removed=
-    for unit in agents-session.service agents-events@agents.service; do
-        systemctl --user is-active --quiet "$unit" 2>/dev/null && {
-            systemctl --user stop "$unit" 2>/dev/null || true
-            removed=1
-        }
-        systemctl --user is-enabled --quiet "$unit" 2>/dev/null && {
-            systemctl --user disable --quiet "$unit" 2>/dev/null || true
-            removed=1
-        }
-    done
-    [ -z "$removed" ] || log "stopped the retired agents session units"
-    return 0
-}
-
-load_agents_mcp_linux() {
-    [ "$(uname -s)" = Linux ] || return 0
-    command -v systemctl >/dev/null 2>&1 || return 0
-    systemctl --user daemon-reload >/dev/null 2>&1 || true
-    ensure_user_unit agents-mcp.service \
-        "could not start agents-mcp.service; maki's agents MCP will be unavailable"
-}
-
-# The collector turns a finished worker's pane exit into that run's verdict. A
-# fresh host has the unit linked but not enabled, and a task whose pane exits
-# before it runs stays unread.
-load_agents_collect_linux() {
-    [ "$(uname -s)" = Linux ] || return 0
-    command -v systemctl >/dev/null 2>&1 || return 0
-    systemctl --user daemon-reload >/dev/null 2>&1 || true
-    ensure_user_unit agents-collect.service \
-        "could not start agents-collect.service; finished runs stay uncollected"
-}
-
 # git's scheduler prunes only its shadow refs, so origin/* stays at whatever the
 # last real fetch saw. This timer is that fetch, and a fresh host has it linked
 # but never enabled.
@@ -329,10 +287,6 @@ load_ssh_agent_linux
 remove_old_work_route
 load_yubikey_touch_detector_linux
 load_wallpapers_linux
-remove_old_agents_units_linux
-load_agents_mcp_linux
-# After the server: a collect is what the orchestrator's MCP tool reads.
-load_agents_collect_linux
 load_git_fetch_linux
 load_git_fetch_macos
 register_git_maintenance
@@ -350,10 +304,6 @@ if [ "$(uname -s)" = Linux ]; then
     sh "$(dirname "$0")/check-sudo-pins.sh" \
         || log "the sudo pin check needs attention; see the lines above"
 fi
-# After dotfiles: the server is a symlink into the checkout by now. Skips when
-# Claude is not installed, so the personal machines need nothing.
-sh "$(dirname "$0")/install-claude-mcp.sh" \
-    || log "the agents MCP server was not registered with Claude"
 # Last, and fatal: mise bootstrap exits 0 with dotfiles left unapplied. The
 # --json probe keeps a clean run silent; only drift prints the table.
 mise dot status --missing --json >/dev/null 2>&1 || {

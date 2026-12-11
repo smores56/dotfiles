@@ -23,7 +23,7 @@ _env_front() {
 # to PATH itself; it follows the wrappers and shims fronted below.
 [ -d "$HOME/.opencode/bin" ] && _env_front "$HOME/.opencode/bin"
 
-# ~/.local/bin first so a wrapper (maki, sdlc) wins over a tool of the same
+# ~/.local/bin first so a wrapper (opencode, sdlc) wins over a tool of the same
 # name; mise shims next, which is how every shell resolves the pinned tools.
 _env_front "${XDG_DATA_HOME:-$HOME/.local/share}/mise/shims"
 _env_front "$HOME/.local/bin"
@@ -42,7 +42,7 @@ export SDLC_REPO=smores56/ai-sdlc-state
 # checkout that is not there -- so the export follows the directory.
 [ -d "$HOME/Repos/github.com/smores56/ai-sdlc" ] &&
     export SDLC_CHECKOUT=$HOME/Repos/github.com/smores56/ai-sdlc
-# The file-state ledger the orchestrator writes and housekeeping counts.
+# The file-state ledger sdlc writes and reads.
 [ -d "$HOME/Repos/github.com/smores56/ai-sdlc-state" ] &&
     export AI_SDLC_STATE=$HOME/Repos/github.com/smores56/ai-sdlc-state
 

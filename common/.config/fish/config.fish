@@ -14,7 +14,7 @@ set -g async_prompt_functions _pure_prompt_git fish_right_prompt
 # pure probes /proc/1/cgroup for containers, which hidepid hides on smortress.
 set -g pure_enable_container_detection false
 set -g __done_min_cmd_duration 10000
-set -g __done_exclude '^(hx|lazygit|yazi|zellij|maki|claude|bat)\b' '^git (?!push|pull|fetch)'
+set -g __done_exclude '^(hx|lazygit|yazi|zellij|claude|bat)\b' '^git (?!push|pull|fetch)'
 
 # Pinned clones from mise.toml [bootstrap.repos], in load order: async-prompt
 # wraps pure's prompt functions, so pure comes first. No plugin manager.

@@ -111,7 +111,7 @@ and personal share only `common`.
 
 | Environment | Machines | Adds |
 | --- | --- | --- |
-| `common` | all | fish, helix, mitos, zellij, yazi, lazygit, gh, maki, `sdlc`, the shared env, global mise config, the terminal fonts, which only the desktop profiles deploy |
+| `common` | all | fish, helix, mitos, zellij, yazi, lazygit, gh, `sdlc`, the shared env, global mise config, the terminal fonts, which only the desktop profiles deploy |
 | `personal` | smortress, smorespro | personal git identity, the tailnet `smortress` route, and the `r`/`gc`/`td`/`sm`/`sn` helpers |
 | `desktop-linux` | smorespro | clipboard and trash helpers, the native desktop apps (Dolphin, Thunderbird, Waterfox, 1Password, and the OpenCode, Obsidian and GIMP AppImages) with the file-preview stack, wallpapers, and the Rosé Pine Moon GTK/KDE theme |
 | `desktop-macos` | smoreswork | AeroSpace, the screenshot helper, Zellij.app, macOS defaults, the zsh login shell and the non-work casks |
@@ -144,8 +144,8 @@ them into mode-600 files that only their one consumer reads.
 
 | Key | What it is | Lands in |
 | --- | --- | --- |
-| `NEURALWATT_API_KEY` | from 1Password | `~/.local/state/maki/auth/neuralwatt.json`, the same file `maki auth login neuralwatt` writes, and `~/.config/opencode/.env` |
-| `TINYFISH_API_KEY` | from 1Password | `~/.config/maki/.env`, read by maki at startup, and `~/.config/opencode/.env` |
+| `NEURALWATT_API_KEY` | from 1Password | `~/.config/opencode/.env` |
+| `TINYFISH_API_KEY` | from 1Password | `~/.config/opencode/.env` |
 | `GITHUB_PERSONAL_PAT` | fine-grained: Contents read/write on my repos, Issues read/write on `smores56/ai-sdlc-state` | `~/.config/gh/token` on personal machines |
 | `SMORTRESS_SSH_KEY` | one ECDSA P-384 private key for `ssh smortress` (the interim type until the fleet's sshd parses the ML-DSA hybrid); revoking a laptop is a tailnet change, rotating the key one sops edit | `~/.ssh/id_smortress`, mode 600 |
 | `ZELLIJ_WEB_TOKEN` | the smortress web terminal's login token (`zellij web --create-token`); it never expires, so this file is the one credential a machine keeps | `~/.config/zellij/web-token`, mode 600, read by `zellij-remote` |
@@ -301,9 +301,6 @@ them: `macos` loads `mise.macos.toml`, `desktop-macos` the GUI overlays, and
 ```sh
 MISE_ENV=macos,desktop-macos,work mise lock --global --platform macos-arm64
 ```
-
-Maki installs the latest release from `tontinton/maki` into `~/.local/bin`; re-run
-`scripts/install-maki.sh` to update it.
 
 Run the gate with `mise run check` (every suite in parallel); `mise run check:changed`
 narrows it to the suites the changed paths select, and `mise run test <suite>` runs one.
