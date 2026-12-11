@@ -37,8 +37,9 @@ APP
 # launch [args...]: the launcher against the fixture HOME. A FUSE 2 library the
 # test does not name is absent, so the fallback is the default.
 launch() {
-    run env HOME="$home" XDG_CACHE_HOME="$home/.cache" RECORD="$record" \
-        PATH="$bin:$PATH" OPENCODE_FUSE_LIB="${fuse_lib:-$BATS_TEST_TMPDIR/no-fuse}" \
+    run env HOME="$home" XDG_CONFIG_HOME="$home/.config" XDG_CACHE_HOME="$home/.cache" \
+        RECORD="$record" PATH="$bin:$PATH" \
+        OPENCODE_FUSE_LIB="${fuse_lib:-$BATS_TEST_TMPDIR/no-fuse}" \
         OPENCODE_REMOTE_URL="${remote_url:-}" sh "$wrapper" "$@"
 }
 
