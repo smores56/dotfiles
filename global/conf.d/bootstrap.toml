@@ -25,12 +25,13 @@ sh "$checkout/scripts/prune-dotfile-state.sh"
 
 # Any apply that gets this far succeeded, so the failure the hourly job's
 # unattended apply left for the prompt is stale. The fetch job writes it.
+# The opencode plugin tree needs no linker here: the group's symlink-each
+# deploys plugins/ as per-file links in the dotfiles step before this hook runs.
 [bootstrap.hooks.post-dotfiles]
-description = "clear the failed unattended apply marker, link the sdlc skills, link opencode plugins, reload AeroSpace"
+description = "clear the failed unattended apply marker, link the sdlc skills, reload AeroSpace"
 run = '''
 rm -f "${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles-apply.failed"
 sh "{{ mise_config_dir | canonicalize | dirname }}/scripts/link-sdlc-skills.sh"
-sh "{{ mise_config_dir | canonicalize | dirname }}/scripts/link-opencode-plugins.sh"
 if command -v aerospace >/dev/null 2>&1; then aerospace reload-config || printf 'aerospace reload-config failed\n' >&2; fi
 '''
 
