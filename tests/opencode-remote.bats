@@ -209,13 +209,16 @@ local_service() { printf '{"password":"local-pw"}\n' >"$home/.config/opencode/se
     refute_line 'password=coding-pw'
 }
 
-# The assistant is not the local coding service: smortress still goes remote.
-@test "the assistant stays remote on the server host" {
+# The assistant's host publishes the container on loopback; the Service name
+# does not resolve there.
+@test "the assistant uses the loopback endpoint on the server host" {
     printf 'assistant-pw\n' >"$(assistant_password_file)"
     run env FAKE_HOSTNAME=smortress sh "$assistant_script" run hello
     assert_success
     run cat "$CALLS"
-    assert_line 'arg=https://assistant.stonecat-jazz.ts.net'
+    assert_line 'arg=--server'
+    assert_line 'arg=http://127.0.0.1:49376'
+    assert_line 'password=assistant-pw'
 }
 
 @test "the assistant's explicit server is the caller's, not stacked" {

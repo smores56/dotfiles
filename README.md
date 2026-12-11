@@ -183,10 +183,14 @@ On a personal machine `opencode` is a shim in `~/.local/bin`: it runs the owner'
 installed binary against `https://agent.stonecat-jazz.ts.net` with the coding
 password above. `opencode-assistant` is its sibling for
 `https://assistant.stonecat-jazz.ts.net`, with its own password file and no
-fallback to the coding one. `smortress` runs its local coding service, and
-`OPENCODE_LOCAL=1` or `opencode-local` keeps that local service on `smorespro`.
-The work Mac has no remote route: there `opencode` is the local client, and its
-`a` abbreviation runs it.
+fallback to the coding one. `smortress` runs its local coding service and its
+local assistant endpoint (49376); `OPENCODE_LOCAL=1` or `opencode-local` keeps
+the coding service local on `smorespro`. The work Mac has no remote route: there
+`opencode` is the local client, and its `a` abbreviation runs it.
+
+The assistant container only mounts its own data plane, so the remote CLI needs
+a working directory the container also has. Run a smoke turn from `/tmp`; in the
+desktop app, select a server-side directory (`/srv/files`) for a real session.
 
 The desktop app keeps its own server list in its app data, not in a dotfile.
 `opencode-desktop` seeds both entries from the two password files before the app

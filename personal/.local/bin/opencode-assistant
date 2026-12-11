@@ -2,17 +2,25 @@
 # Default the owner's personal-assistant OpenCode client at
 # assistant.stonecat-jazz.ts.net.
 #
-# The assistant is the sealed container's server, not the coding host service:
-# it has no local endpoint and never reads the coding server's password. The
-# password is its own decrypted file, scripts/decrypt-secrets.sh's
-# OPENCODE_ASSISTANT_PASSWORD, not a value in this script.
+# The assistant is the sealed container's server. Remote machines reach it at
+# assistant.stonecat-jazz.ts.net; on smortress the container publishes 49376 on
+# loopback and the Service name does not resolve. It never reads the coding
+# server's password: its password is its own decrypted file,
+# scripts/decrypt-secrets.sh's OPENCODE_ASSISTANT_PASSWORD.
 #
 # An explicit `--server` or `--standalone` is the caller's endpoint, not ours.
 set -eu
 
 real=$HOME/.opencode/bin/opencode
 config=${XDG_CONFIG_HOME:-$HOME/.config}
-url=${OPENCODE_ASSISTANT_REMOTE_URL:-https://assistant.stonecat-jazz.ts.net}
+url=${OPENCODE_ASSISTANT_REMOTE_URL:-}
+if [ -z "$url" ]; then
+    if [ "$(uname -n)" = smortress ]; then
+        url=http://127.0.0.1:49376
+    else
+        url=https://assistant.stonecat-jazz.ts.net
+    fi
+fi
 password_file=$config/opencode/assistant-password
 
 if [ ! -x "$real" ]; then
