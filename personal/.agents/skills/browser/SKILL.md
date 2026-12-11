@@ -1,5 +1,5 @@
 ---
-name: smortress-browser
+name: browser
 description: Drive the headless Chromium on smortress — navigate, click, type, screenshot, extract text. Use when a task needs a rendered page, JS, logins, or a screenshot; webfetch alone is not enough.
 ---
 

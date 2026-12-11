@@ -1,5 +1,6 @@
 {
   "$schema": "https://opencode.ai/config.json",
+  "skills": ["~/.agents/skills/browser"],
   "permissions": [
     {
       "action": "external_directory",
