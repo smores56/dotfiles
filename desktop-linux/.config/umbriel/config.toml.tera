@@ -153,13 +153,20 @@ scale = 2.0
 [output.eDP-1.layout.scrolling]
 default_extent_fraction = 1.0
 
-[[workspace]]
-name = "primary"
-home_output = "DP-1"
-
+# Declare the laptop's workspace first: Umbriel materializes declared
+# workspaces in `order`, and the first one to arrive replaces the empty
+# fallback's focus. A laptop-only start therefore lands on "secondary" with its
+# full-width columns instead of the displaced "primary", which keeps the
+# external monitor's third-width layout.
 [[workspace]]
 name = "secondary"
 home_output = "eDP-1"
+order = 1
+
+[[workspace]]
+name = "primary"
+home_output = "DP-1"
+order = 2
 
 # Clamshell: a closed lid never disconnects eDP-1, so without this the panel
 # stays an enabled output left of DP-1, "secondary" lives off-screen, and

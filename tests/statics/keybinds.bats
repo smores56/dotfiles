@@ -25,6 +25,12 @@ setup() {
     assert_success
     run grep -qxF 'workspaces = ["secondary"]' "$umbriel"
     assert_success
+    # The laptop's workspace materializes first, so a start without the
+    # external monitor focuses it instead of the displaced "primary".
+    run grep -qxF 'order = 1' "$umbriel"
+    assert_success
+    run grep -qxF 'order = 2' "$umbriel"
+    assert_success
     run grep -qE '^"Mod\+[1-9]"' "$umbriel"
     assert_failure
     run grep -qE '^[[:space:]]*ctrl-[1-9][[:space:]]*=' "$aero"
