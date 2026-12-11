@@ -57,9 +57,9 @@ noctalia_config_ok() {
     python3 -c 'import tomllib' >/dev/null 2>&1 || skip "python3 tomllib missing"
     for cfg in "$dotfiles_root"/mise.toml "$dotfiles_root"/mise.*.toml "$dotfiles_root"/mise.*.lock \
             "$dotfiles_root"/global/*.toml "$dotfiles_root"/global/*.lock \
-            "$dotfiles_root"/macos/.config/aerospace/aerospace.toml.tera \
-            "$dotfiles_root"/linux/.config/noctalia/config.toml \
-            "$dotfiles_root"/linux/.config/umbriel/config.toml.tera \
+            "$dotfiles_root"/desktop-macos/.config/aerospace/aerospace.toml.tera \
+            "$dotfiles_root"/desktop-linux/.config/noctalia/config.toml \
+            "$dotfiles_root"/desktop-linux/.config/umbriel/config.toml.tera \
             "$dotfiles_root"/common/.config/maki/*.toml \
             "$dotfiles_root"/personal/.config/maki/*.toml \
             "$dotfiles_root"/common/.config/helix/*.toml \
@@ -72,7 +72,7 @@ noctalia_config_ok() {
 
 @test "the Umbriel config validates" {
     command -v umbriel >/dev/null 2>&1 || skip "umbriel not installed"
-    run umbriel config validate -c "$dotfiles_root/linux/.config/umbriel/config.toml.tera"
+    run umbriel config validate -c "$dotfiles_root/desktop-linux/.config/umbriel/config.toml.tera"
     assert_success
 }
 
@@ -80,7 +80,7 @@ noctalia_config_ok() {
     command -v noctalia >/dev/null 2>&1 \
         && noctalia config validate --help >/dev/null 2>&1 \
         || skip "noctalia with config validate not installed"
-    run noctalia_config_ok "$dotfiles_root/linux/.config/noctalia/config.toml"
+    run noctalia_config_ok "$dotfiles_root/desktop-linux/.config/noctalia/config.toml"
     assert_success
 }
 
@@ -92,7 +92,7 @@ cfg = tomllib.load(open(sys.argv[1], "rb"))
 assert "rylos/tailnet" in cfg["plugins"]["enabled"]
 assert cfg["widget"]["tailnet"]["type"] == "rylos/tailnet:bar"
 assert "tailnet" in cfg["bar"]["main"]["end"]
-' "$dotfiles_root/linux/.config/noctalia/config.toml"
+' "$dotfiles_root/desktop-linux/.config/noctalia/config.toml"
     assert_success
 }
 
@@ -102,11 +102,11 @@ assert "tailnet" in cfg["bar"]["main"]["end"]
 import sys, tomllib
 cfg = tomllib.load(open(sys.argv[1], "rb"))
 assert cfg["plugins"]["enabled"] == ["rylos/tailnet"], cfg["plugins"]["enabled"]
-' "$dotfiles_root/linux/.config/noctalia/config.toml"
+' "$dotfiles_root/desktop-linux/.config/noctalia/config.toml"
     assert_success
 }
 
-@test "the linux profile provisions no Flatpak" {
+@test "the desktop-linux profile provisions no Flatpak" {
     python3 -c 'import tomllib' >/dev/null 2>&1 || skip "python3 tomllib missing"
     run python3 -c '
 import sys, tomllib
@@ -117,6 +117,20 @@ hooks = bootstrap["hooks"]
 assert "pre-packages" not in hooks, hooks
 assert "flathub" not in hooks["post-packages"]["run"]
 assert "flatpak override" not in hooks["post-packages"]["run"]
-' "$dotfiles_root/global/mise.linux.toml"
+' "$dotfiles_root/global/mise.desktop-linux.toml"
+    assert_success
+}
+
+@test "the platform env files hold tools and nothing else" {
+    python3 -c 'import tomllib' >/dev/null 2>&1 || skip "python3 tomllib missing"
+    # auto_env loads these on every host of their OS, so a hook or a var here
+    # would run or render on a machine that selects only a role environment.
+    run python3 -c '
+import sys, tomllib
+for path in sys.argv[1:]:
+    cfg = tomllib.load(open(path, "rb"))
+    extra = sorted(set(cfg) - {"tools"})
+    assert not extra, f"{path} holds {extra}, not only [tools]"
+' "$dotfiles_root/global/mise.linux.toml" "$dotfiles_root/global/mise.macos.toml"
     assert_success
 }

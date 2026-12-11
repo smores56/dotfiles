@@ -3,7 +3,7 @@
 # result. Host packages and the login shell are skipped: neither belongs to a
 # throwaway HOME.
 #
-# usage: apply-lane.sh <linux,personal|macos,work> [mise binary]
+# usage: apply-lane.sh <desktop-linux,personal|desktop-macos,work> [mise binary]
 set -eu
 
 env_set=${1:?usage: apply-lane.sh <env set> [mise]}

@@ -30,7 +30,7 @@ link() {
     assert_failure
 
     rm -rf "$home/.agents" "$home/.claude"
-    run link macos,work
+    run link desktop-macos,work
     assert_success
     run readlink "$home/.claude/skills"
     assert_output "$checkout/skills"

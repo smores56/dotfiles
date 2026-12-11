@@ -29,8 +29,8 @@ jobs:
       - &mise
         uses: jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d # v5.2.9
         with:
-          version: 2026.11.9
-          sha256: f13f3e5ec88807e0161669b3aa07a91d84478cdf1e95b5b92b63f85a25d42395
+          version: 2026.12.5
+          sha256: 144e9d71401f86e975375a1b466e8ee419f2e0c3f7a5d5d217e436545e1cc624
           install: false
       - name: Install the test runner and its assertion libraries
         env:
@@ -50,10 +50,10 @@ jobs:
       matrix:
         include:
           - os: ubuntu-latest
-            sha256: f13f3e5ec88807e0161669b3aa07a91d84478cdf1e95b5b92b63f85a25d42395
+            sha256: 144e9d71401f86e975375a1b466e8ee419f2e0c3f7a5d5d217e436545e1cc624
             disable_tools: ""
           - os: ubuntu-24.04-arm
-            sha256: b8dd05af6447cee933928664982a8cb2fa646e6951cfc8539db23ce2554a7b04
+            sha256: 6a229559d0f862ab0d336bea6878fe969b4833c3ee334506fb1c9b20c65365c6
             # Upstream publishes no linux-arm64 asset; the lock coverage check
             # holds its `platforms` list to what upstream publishes.
             disable_tools: github:olastor/age-plugin-fido2-hmac
@@ -62,7 +62,7 @@ jobs:
       - *checkout
       - uses: jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d # v5.2.9
         with:
-          version: 2026.11.9
+          version: 2026.12.5
           sha256: ${{ matrix.sha256 }}
           install: false
       - name: Link the global config the way bootstrap does
@@ -71,7 +71,7 @@ jobs:
           ln -s "$PWD/global" "$HOME/.config/mise"
       - name: Install the locked global tools
         env:
-          MISE_ENV: linux
+          MISE_ENV: desktop-linux
           MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
           MISE_DISABLE_TOOLS: ${{ matrix.disable_tools }}
         run: mise install --locked
@@ -93,7 +93,7 @@ jobs:
             -v "$(command -v mise):/usr/local/bin/mise:ro" \
             -w /src fedora:43 \
             sh -euxc 'dnf install -y git >/dev/null
-                      sh tests/apply-lane.sh linux,personal /usr/local/bin/mise'
+                      sh tests/apply-lane.sh desktop-linux,personal /usr/local/bin/mise'
 
   # The scheduled run is the one nobody is subscribed to: a green push is a
   # check on a pull request, a red night is silence. This job turns the verdict

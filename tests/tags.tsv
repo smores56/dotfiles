@@ -61,17 +61,17 @@ check-sudo-pins	scripts/check-sudo-pins.sh
 check-yubikey-interfaces	scripts/check-yubikey-interfaces.sh
 bootstrap-script	scripts/bootstrap.sh
 decrypt-secrets	scripts/decrypt-secrets.sh
-matcha-pass	linux/.local/bin/matcha-pass linux/.config/matcha/* tests/matcha-pass.bats
+matcha-pass	desktop-linux/.local/bin/matcha-pass desktop-linux/.config/matcha/* tests/matcha-pass.bats
 zellij-remote	personal/.local/bin/zellij-remote
 opencode-remote	personal/.local/bin/opencode personal/.local/bin/opencode-local
-opencode-desktop	tests/opencode-desktop.bats linux/.local/bin/opencode-desktop linux/.local/bin/opencode-desktop-seed linux/.local/share/applications/ai.opencode.desktop linux/.local/share/icons/hicolor/*/apps/ai.opencode.png linux/.config/mimeapps.list
-zellij-terminal	common/.local/bin/zellij-terminal linux/.local/share/applications/dev.zellij.Zellij.desktop.tera tests/zellij-terminal.bats
-wallpapers	linux/.local/bin/wallpapers tests/wallpapers.bats
-desktop-theme	linux/.config/gtk-4.0/* linux/.config/gtk-3.0/* linux/.config/kdeglobals* linux/.config/thunderbird/* linux/.config/glance/* linux/.config/containers/systemd/* linux/.local/share/color-schemes/* linux/.local/share/kio/servicemenus/* scripts/install-desktop-theme.sh
+opencode-desktop	tests/opencode-desktop.bats desktop-linux/.local/bin/opencode-desktop desktop-linux/.local/bin/opencode-desktop-seed desktop-linux/.local/share/applications/ai.opencode.desktop desktop-linux/.local/share/icons/hicolor/*/apps/ai.opencode.png desktop-linux/.config/mimeapps.list
+zellij-terminal	common/.local/bin/zellij-terminal desktop-linux/.local/share/applications/dev.zellij.Zellij.desktop.tera tests/zellij-terminal.bats
+wallpapers	desktop-linux/.local/bin/wallpapers tests/wallpapers.bats
+desktop-theme	desktop-linux/.config/gtk-4.0/* desktop-linux/.config/gtk-3.0/* desktop-linux/.config/kdeglobals* desktop-linux/.config/thunderbird/* desktop-linux/.config/glance/* desktop-linux/.config/containers/systemd/* desktop-linux/.local/share/color-schemes/* desktop-linux/.local/share/kio/servicemenus/* scripts/install-desktop-theme.sh
 sdlc	common/.local/bin/sdlc
 link-sdlc-skills	scripts/link-sdlc-skills.sh tests/link-sdlc-skills.bats
-bootstrap-task	mise.toml mise.lock mise.*.toml mise.*.lock global/* linux/* macos/* personal/* work/* scripts/bootstrap-task.sh scripts/install-*.sh common/.local/bin/* common/.config/systemd/user/* common/Library/LaunchAgents/*
-agents-mcp	common/.local/bin/agents-mcp linux/.config/systemd/user/agents-mcp.service tests/agents-mcp/* tests/agents-mcp/fake_zellij/* tests/agents-mcp.bats
+bootstrap-task	mise.toml mise.lock mise.*.toml mise.*.lock global/* desktop-linux/* desktop-macos/* personal/* work/* scripts/bootstrap-task.sh scripts/install-*.sh common/.local/bin/* common/.config/systemd/user/* common/Library/LaunchAgents/*
+agents-mcp	common/.local/bin/agents-mcp desktop-linux/.config/systemd/user/agents-mcp.service tests/agents-mcp/* tests/agents-mcp/fake_zellij/* tests/agents-mcp.bats
 agents-zellij-rpc	common/.local/bin/agents-zellij-rpc common/.local/bin/agents_docs.py tests/agents-zellij-rpc.bats tests/agents-zellij-rpc/* tests/agents-mcp/fake_zellij/*
 agents-env	common/.local/bin/agents_zellij.py common/.local/bin/agents-mcp common/.local/bin/agents-collect common/.local/bin/agents-session common/.local/bin/agents-tab common/.local/bin/agents-run common/.local/bin/agents-dispatch tests/agents-env.bats
 agents-lookups	common/.local/bin/agents_zellij.py common/.local/bin/agents-mcp common/.local/bin/agents-collect common/.local/bin/agents-session common/.local/bin/agents-tab common/.local/bin/agents-run common/.local/bin/agents-dispatch tests/agents-lookups.bats
@@ -85,7 +85,7 @@ maki-session-title	common/.config/maki/lua/session_title.lua common/.config/maki
 maki-housekeeping	common/.config/maki/lua/housekeeping.lua common/.config/maki/init.lua tests/lua/housekeeping_spec.lua tests/maki-housekeeping.bats
 maki-factory	common/.config/maki/lua/factory.lua common/.config/maki/init.lua tests/lua/factory_spec.lua tests/maki-factory.bats
 maki-goal	common/.config/maki/lua/goal.lua common/.config/maki/init.lua tests/lua/goal_spec.lua tests/maki-goal.bats
-agents-runtime	common/.local/bin/agents-orchestrator common/.local/bin/agents-tab common/.local/bin/agents-session common/.local/bin/agents-mcp scripts/install-claude-mcp.sh linux/.config/systemd/user/agents-mcp.service linux/.config/umbriel/config.toml.tera macos/.config/aerospace/aerospace.toml.tera scripts/bootstrap-task.sh tests/agents-runtime.bats common/.config/maki/lua/* common/.config/maki/init.lua personal/.config/maki/lua/* work/.config/maki/lua/*
+agents-runtime	common/.local/bin/agents-orchestrator common/.local/bin/agents-tab common/.local/bin/agents-session common/.local/bin/agents-mcp scripts/install-claude-mcp.sh desktop-linux/.config/systemd/user/agents-mcp.service desktop-linux/.config/umbriel/config.toml.tera desktop-macos/.config/aerospace/aerospace.toml.tera scripts/bootstrap-task.sh tests/agents-runtime.bats common/.config/maki/lua/* common/.config/maki/init.lua personal/.config/maki/lua/* work/.config/maki/lua/*
 agents-focus-orchestrator	common/.local/bin/agents-focus-orchestrator tests/agents-focus-orchestrator.bats
 agents-run	common/.local/bin/agents-run tests/agents-run.bats
 agents-dispatch	common/.local/bin/agents-dispatch tests/agents-dispatch.bats
@@ -94,11 +94,11 @@ agents-presence	common/.config/maki/lua/presence.lua common/.config/maki/init.lu
 maki-sessions	common/.config/maki/lua/sessions.lua common/.config/maki/init.lua tests/lua/sessions_spec.lua tests/maki-sessions.bats
 agents-session	common/.local/bin/agents-session common/.local/bin/agents-worker tests/agents-session.bats
 zellij-inbox	common/.local/bin/zellij-inbox tests/zellij-inbox.bats
-agents-collect	common/.local/bin/agents-collect linux/.config/systemd/user/agents-collect.service scripts/bootstrap-task.sh tests/agents-collect.bats
+agents-collect	common/.local/bin/agents-collect desktop-linux/.config/systemd/user/agents-collect.service scripts/bootstrap-task.sh tests/agents-collect.bats
 maki-agents-tools	common/.config/maki/lua/agents_tools.lua common/.config/maki/init.lua tests/lua/agents_tools_spec.lua tests/lua/fixtures/agents_read_tools.lua tests/maki-agents-tools.bats tests/agents-mcp/read_tools_fixture.py
 maki-tinyfish	common/.config/maki/lua/tinyfish.lua common/.config/maki/init.lua tests/lua/tinyfish_spec.lua tests/maki-tinyfish.bats
 zellij-default-cwd	common/.config/zellij/* tests/zellij-default-cwd.bats
-aerospace-layout	macos/.local/bin/aerospace-layout tests/aerospace-layout.bats
-screenshot	macos/.local/bin/screenshot tests/screenshot.bats
-appimage-apps	tests/appimage-apps.bats linux/.local/bin/obsidian linux/.local/bin/gimp linux/.local/share/applications/obsidian.desktop linux/.local/share/applications/gimp.desktop linux/.local/share/icons/hicolor/*/apps/obsidian.png linux/.local/share/icons/hicolor/*/apps/gimp.png linux/.config/mimeapps.list
+aerospace-layout	desktop-macos/.local/bin/aerospace-layout tests/aerospace-layout.bats
+screenshot	desktop-macos/.local/bin/screenshot tests/screenshot.bats
+appimage-apps	tests/appimage-apps.bats desktop-linux/.local/bin/obsidian desktop-linux/.local/bin/gimp desktop-linux/.local/share/applications/obsidian.desktop desktop-linux/.local/share/applications/gimp.desktop desktop-linux/.local/share/icons/hicolor/*/apps/obsidian.png desktop-linux/.local/share/icons/hicolor/*/apps/gimp.png desktop-linux/.config/mimeapps.list
 migrate-flatpak-data	tests/migrate-flatpak-data.bats scripts/migrate-flatpak-data.sh

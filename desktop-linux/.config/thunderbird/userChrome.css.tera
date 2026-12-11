@@ -1,5 +1,5 @@
 /* Rosé Pine Moon for Thunderbird chrome, rendered from the palette in
-   global/mise.linux.toml. Thunderbird's Dark theme hard-codes Mozilla greys
+   global/mise.desktop-linux.toml. Thunderbird's Dark theme hard-codes Mozilla greys
    in skin/layout.css, skin/colors.css and skin/tree-listbox.css; those tokens
    are what toolbars, trees, cards and dialogs read, so overriding them recolors
    the whole window. Message bodies keep the sender's styling: chrome only. */

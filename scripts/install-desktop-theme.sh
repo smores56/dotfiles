@@ -2,7 +2,7 @@
 # The non-dotfile half of the Rosé Pine Moon desktop. GTK3 has no color-scheme,
 # so gsettings picks its dark base; Dolphin's Space binding lives in an XMLGUI
 # state document the dotfiles do not own. Runs after packages from
-# mise.linux.toml and is idempotent.
+# mise.desktop-linux.toml and is idempotent.
 set -eu
 
 [ "$(uname -s)" = Linux ] || exit 0

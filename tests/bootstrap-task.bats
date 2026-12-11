@@ -45,14 +45,16 @@ run_mise() {
 
 # run_mise_unsaved <home> <args...>: mise with neither MISE_ENV nor a saved set
 # or group list in the checkout. DOTFILES_ENVS keeps the inference off the host's
-# display and Flatpak.
+# display and Flatpak. MISE_AUTO_ENV=false models a mise without the platform
+# environments, so the case still tests the missing selection and not the layer
+# the checkout's miserc.toml adds under it.
 run_mise_unsaved() {
     local home=$1
     shift
     link_checkout "$home" "$checkout"
     env -i HOME="$home" PATH=/usr/bin:/bin:/usr/sbin:/sbin TERM=dumb \
         SDLC_CHECKOUT="${SDLC_CHECKOUT:-}" \
-        DOTFILES_ENVS=personal MISE_YES=1 "$mise_bin" -C "$home" "$@"
+        DOTFILES_ENVS=personal MISE_AUTO_ENV=false MISE_YES=1 "$mise_bin" -C "$home" "$@"
 }
 
 # own_checkout [<envs>]: this test's own copy of the checkout. A saved machine set
@@ -152,9 +154,9 @@ setup_file() {
 
     # Each desktop OS has its own profile; the checks below branch on the OS.
     if [ "$(uname -s)" = Darwin ]; then
-        build_fixture desktop-home macos
+        build_fixture desktop-home desktop-macos
     else
-        build_fixture desktop-home linux
+        build_fixture desktop-home desktop-linux
     fi
 
     # The employer's rc file exists before the work apply, which must leave it
@@ -165,7 +167,7 @@ setup_file() {
     printf 'export EMPLOYER_RC_TEST=1\n' >"$h/.zshrc"
     # Claude's own settings arrive first, so the merge has something to keep.
     printf '{\n  "theme": "dark",\n  "autoMemoryEnabled": false\n}\n' >"$h/.claude/settings.json"
-    build_fixture work-home macos,work
+    build_fixture work-home desktop-macos,work
     checkout=$checkouts/base
 }
 
@@ -482,7 +484,7 @@ setup_file() {
     assert_failure
     run test -e "$h/.ssh/config"
     assert_failure
-    # The work Mac applies macos plus work/.
+    # The work Mac applies desktop-macos plus work/.
     assert_equal "$(apply_status work-home)" 0
 }
 
@@ -490,7 +492,7 @@ setup_file() {
 @test "desktop links what the platform uses" {
     use_home desktop-home
     if [ "$os" = Darwin ]; then
-        # AeroSpace is the macos profile's window manager.
+        # AeroSpace is the desktop-macos profile's window manager.
         run test -f "$h/.config/aerospace/aerospace.toml"
         assert_success
         run test -f "$h/Library/Fonts/GoogleSansCode-MONO-VF.ttf"
@@ -812,7 +814,7 @@ print(json.dumps(d))' "$h/.claude/settings.json" "$1"
     ln -s "$dotfiles_root/global" "$h/.config/mise"
     run grep -qx gh <<<"$(current_tools "")"
     assert_success
-    run grep -qx gh <<<"$(current_tools macos,work)"
+    run grep -qx gh <<<"$(current_tools desktop-macos,work)"
     assert_success
 }
 
@@ -918,9 +920,9 @@ EOF
     h=$BATS_TEST_TMPDIR/home
     own_checkout base
     mkdir -p "$h"
-    run run_mise "$h" macos,work dot apply
+    run run_mise "$h" desktop-macos,work dot apply
     assert_failure
-    assert_output --partial 'need [common, macos, work]'
+    assert_output --partial 'need [common, desktop-macos, work]'
     run test -e "$h/.config/helix/config.toml"
     assert_failure
 }
@@ -1500,7 +1502,7 @@ push_dotfiles_files() {
 # would kill live sessions and secrets need a key.
 @test "the fetch script does not flag a pull that apply delivers whole" {
     apply_fixture bootstrap-quiet
-    push_dotfiles_files common/.config/foo README.md tests/x.bats global/conf.d/dotfiles.toml mise.toml common/.local/bin/sdlc linux/.config/y
+    push_dotfiles_files common/.config/foo README.md tests/x.bats global/conf.d/dotfiles.toml mise.toml common/.local/bin/sdlc desktop-linux/.config/y
     run fetch_all
     assert_success
     run test -e "$(bootstrap_marker)"
@@ -1508,9 +1510,9 @@ push_dotfiles_files() {
 }
 
 @test "the fetch script flags a pull that needs a bootstrap, with the first path" {
-    for path in scripts/bootstrap-task.sh global/mise.linux.toml global/conf.d/bootstrap.toml \
+    for path in scripts/bootstrap-task.sh global/mise.desktop-linux.toml global/conf.d/bootstrap.toml \
         secrets/dotfiles.json mise.build.lock unknown/file \
-        common/.config/systemd/user/a.service linux/.config/containers/systemd/b.container \
+        common/.config/systemd/user/a.service desktop-linux/.config/containers/systemd/b.container \
         common/Library/LaunchAgents/c.plist; do
         apply_fixture "bootstrap-needed-${path//\//-}"
         push_dotfiles_files common/.config/foo "$path"
@@ -1810,4 +1812,31 @@ EOF
     assert_success
     run grep -qxF "mise dot status --missing --json" "$calls"
     assert_success
+}
+
+# --- platform config environments --------------------------------------------
+
+# auto_env in the checkout's miserc.toml is what makes the platform a config
+# layer instead of a selection: the file loads with no MISE_ENV naming it, while
+# the selection a task inherits still names only the role environments.
+@test "the platform config environment loads without joining the selection" {
+    [ "$os" = Darwin ] && skip "the case pins the Linux platform file"
+    h=$BATS_TEST_TMPDIR/home
+    # A copy, not an apply: the layer is mise's config load, and installing the
+    # tools to prove it would cost a fixture's whole install.
+    own_checkout base
+    mkdir -p "$h"
+    # An env-only file proves the layer loads; tools would drag in a lock.
+    printf '[env]\nPLATFORM_ENV_TEST = "1"\n' >"$checkout/global/mise.linux.toml"
+    run run_mise "$h" desktop-linux,personal config ls
+    assert_success
+    assert_output --partial mise.linux.toml
+    # exec gives a child the environment a task gets; auto_install off keeps a
+    # case that only reads two variables from installing anything.
+    link_checkout "$h" "$checkout"
+    run --separate-stderr env -i HOME="$h" PATH=/usr/bin:/bin:/usr/sbin:/sbin TERM=dumb \
+        MISE_ENV=desktop-linux,personal MISE_AUTO_INSTALL=false \
+        "$mise_bin" -C "$h" exec -- sh -c 'printf "%s|%s\n" "$MISE_ENV" "$PLATFORM_ENV_TEST"'
+    assert_success
+    assert_output "desktop-linux,personal|1"
 }

@@ -34,8 +34,8 @@ EOF
     chmod +x "$bin/curl"
 }
 
-@test "the desktop entries, icons and scheme handlers come from the linux group" {
-    root=$dotfiles_root/linux
+@test "the desktop entries, icons and scheme handlers come from the desktop-linux group" {
+    root=$dotfiles_root/desktop-linux
     run grep -qx 'Exec=obsidian %U' "$root/.local/share/applications/obsidian.desktop"
     assert_success
     run grep -qx 'TryExec=obsidian' "$root/.local/share/applications/obsidian.desktop"
@@ -111,7 +111,7 @@ esac'
         FEED="$feed" ASSET="$asset" OBSIDIAN_RELEASE_API="$api" \
         OBSIDIAN_APPIMAGE="$home/Applications/obsidian.AppImage" \
         OBSIDIAN_FUSE_LIB="$BATS_TEST_TMPDIR/no-fuse" PATH="$bin:$PATH" \
-        sh "$dotfiles_root/linux/.local/bin/obsidian"
+        sh "$dotfiles_root/desktop-linux/.local/bin/obsidian"
     assert_success
     run test -x "$home/Applications/obsidian.AppImage"
     assert_success
@@ -150,7 +150,7 @@ esac'
     run env HOME="$home" XDG_CACHE_HOME="$home/.cache" RECORD="$record" \
         FEED="$feed" ASSET="$asset" OBSIDIAN_RELEASE_API=https://example.invalid/obsidian/latest \
         OBSIDIAN_APPIMAGE="$home/Applications/obsidian.AppImage" \
-        PATH="$bin:$PATH" sh "$dotfiles_root/linux/.local/bin/obsidian"
+        PATH="$bin:$PATH" sh "$dotfiles_root/desktop-linux/.local/bin/obsidian"
     assert_failure
     assert_output --partial 'checksum mismatch'
     run test -e "$home/Applications/obsidian.AppImage"
@@ -167,7 +167,7 @@ esac'
     chmod +x "$bin/fusermount"
     run env HOME="$home" XDG_CACHE_HOME="$home/.cache" RECORD="$record" \
         OBSIDIAN_APPIMAGE="$appimage" OBSIDIAN_FUSE_LIB="$fuse_lib" \
-        PATH="$bin:$PATH" sh "$dotfiles_root/linux/.local/bin/obsidian" vault
+        PATH="$bin:$PATH" sh "$dotfiles_root/desktop-linux/.local/bin/obsidian" vault
     assert_success
     run cat "$record.args"
     assert_output 'vault'
@@ -223,7 +223,7 @@ esac'
         SERIES="$series" LISTING="$listing" SUMS="$sums" ASSET="$asset" \
         GIMP_DOWNLOAD_BASE="$base" GIMP_APPIMAGE="$home/Applications/gimp.AppImage" \
         GIMP_FUSE_LIB="$BATS_TEST_TMPDIR/no-fuse" PATH="$bin:$PATH" \
-        sh "$dotfiles_root/linux/.local/bin/gimp"
+        sh "$dotfiles_root/desktop-linux/.local/bin/gimp"
     assert_success
     run test -x "$home/Applications/gimp.AppImage"
     assert_success
@@ -262,7 +262,7 @@ esac'
         SERIES="$series" LISTING="$listing" SUMS="$sums" ASSET="$asset" \
         GIMP_DOWNLOAD_BASE=https://example.invalid/gimp \
         GIMP_APPIMAGE="$home/Applications/gimp.AppImage" PATH="$bin:$PATH" \
-        sh "$dotfiles_root/linux/.local/bin/gimp"
+        sh "$dotfiles_root/desktop-linux/.local/bin/gimp"
     assert_failure
     assert_output --partial 'checksum mismatch'
     run test -e "$home/Applications/gimp.AppImage"

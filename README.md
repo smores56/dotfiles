@@ -17,8 +17,8 @@ it refuses rather than overwrites, and a failure shows in the prompt.
 | Machine | What it is | Environments |
 | --- | --- | --- |
 | `smortress` | Fedora CoreOS server | `personal` |
-| `smorespro` | Fedora bootc desktop (Umbriel + Noctalia) | `linux,personal` |
-| `smoreswork` | macOS work laptop | `macos,work` |
+| `smorespro` | Fedora bootc desktop (Umbriel + Noctalia) | `desktop-linux,personal` |
+| `smoreswork` | macOS work laptop | `desktop-macos,work` |
 
 ## Set up a machine
 
@@ -57,14 +57,14 @@ only while `MISE_ENV` names it and a shell or shim never sees `-E`, and
 environment that has a directory here. mise applies every declared group when
 none is selected, so a bootstrap or `d` whose active environments do not match
 that list deploys nothing and says to run `sh scripts/detect-envs.sh --save`.
-`install-mise.sh` does it for you; to change the set later, delete
-`~/.config/mise/miserc.local.toml` and run
-`DOTFILES_ENVS=<set> sh scripts/detect-envs.sh --save`.
+`install-mise.sh` does it for you; to change the set later, run
+`DOTFILES_ENVS=<set> sh scripts/detect-envs.sh --save`, which replaces the
+selection saved earlier.
 
 | If it fails with | Do this |
 | --- | --- |
 | `on macOS, clone to ~/Repos/...` | run `~/Repos/github.com/smores56/dotfiles/scripts/install-mise.sh` instead |
-| `unknown environment identity` (or `desktop`) | delete `~/.config/mise/miserc.local.toml`, run `sh scripts/detect-envs.sh --save`, then re-run |
+| `unknown environment identity` (or `desktop`), or `<name> is a reserved platform environment name` | run `sh scripts/detect-envs.sh --save` from the checkout, then re-run |
 | `has no dotfile_groups` or `selects [...] but the environments need [...]` | run `sh scripts/detect-envs.sh --save` from the checkout, then re-run |
 | `conflicting dotfile declarations` | run `sh scripts/detect-envs.sh --save` from the checkout, then re-run |
 | `not a plain clone` | remove the old checkout and re-run |
@@ -111,15 +111,18 @@ and personal share only `common`.
 
 | Environment | Machines | Adds |
 | --- | --- | --- |
-| `common` | all | fish, helix, mitos, zellij, yazi, lazygit, gh, maki, `sdlc`, the shared env, global mise config, the terminal fonts (deployed only on the linux and macos profiles) |
+| `common` | all | fish, helix, mitos, zellij, yazi, lazygit, gh, maki, `sdlc`, the shared env, global mise config, the terminal fonts, which only the desktop profiles deploy |
 | `personal` | smortress, smorespro | personal git identity, the tailnet `smortress` route, and the `r`/`gc`/`td`/`sm`/`sn` helpers |
-| `linux` | smorespro | clipboard and trash helpers, the native desktop apps (Dolphin, Thunderbird, Waterfox, 1Password, and the OpenCode, Obsidian and GIMP AppImages) with the file-preview stack, wallpapers, and the Rosé Pine Moon GTK/KDE theme |
-| `macos` | smoreswork | AeroSpace, the screenshot helper, Zellij.app, macOS defaults, the zsh login shell and the non-work casks |
+| `desktop-linux` | smorespro | clipboard and trash helpers, the native desktop apps (Dolphin, Thunderbird, Waterfox, 1Password, and the OpenCode, Obsidian and GIMP AppImages) with the file-preview stack, wallpapers, and the Rosé Pine Moon GTK/KDE theme |
+| `desktop-macos` | smoreswork | AeroSpace, the screenshot helper, Zellij.app, macOS defaults, the zsh login shell and the non-work casks |
 | `work` | smoreswork | work env and git identity, work remotes over https, Claude Code (rules, settings, skills, `ccstatusline`), Docker Desktop; no personal secrets |
 
-A machine that saved its environments before these names (`identity`,
-`desktop`) stops at the pre-dotfiles check with `unknown environment`; delete
-`~/.config/mise/miserc.local.toml` and run `sh scripts/detect-envs.sh --save`.
+The two desktop environments were once called `linux` and `macos`, the names
+mise uses for its own platform environments. A machine that saved either old
+name stops at the pre-dotfiles check: `linux` and `macos` are refused as
+reserved platform names. `sh scripts/detect-envs.sh --save` replaces such a
+selection. `identity` and `desktop` predate the role environments entirely and
+fail as unknown.
 
 fish is the interactive shell. Login shells stay the system's own (bash on
 Fedora, zsh on macOS) and only load `~/.config/shell/env.sh`, which fish
@@ -183,9 +186,9 @@ rotation, and keeps the store's directory at mode 700 because the app keeps the
 password there. `OPENCODE_LOCAL=1` and `smortress` skip it.
 
 The desktop app is the self-updating AppImage in `~/Applications`, started by
-`opencode-desktop` from the `linux` group. The app owns its updates, so mise
-never installs or pins it; the launcher downloads it from the same feed on first
-use. The laptop image carries FUSE 2 for its mount.
+`opencode-desktop` from the `desktop-linux` group. The app owns its updates, so
+mise never installs or pins it; the launcher downloads it from the same feed on
+first use. The laptop image carries FUSE 2 for its mount.
 
 OpenCode's desktop app provides its own browser control, so the dotfiles no
 longer start a dedicated agent Waterfox profile or register a local browse MCP
@@ -284,17 +287,19 @@ A few things are set once per host, outside the repository:
 ## Maintenance
 
 Tools are pinned and locked in `global/`; an unlocked tool won't install. Bump
-one at a time, then relock:
+one at a time, then relock. `auto_env` loads `mise.linux.toml` on Linux by
+itself, so the first pass runs on the laptop:
 
 ```sh
 mise lock --global --platform linux-x64,linux-arm64,macos-arm64
 ```
 
-The work-only tool (`ccstatusline`) is pinned in `mise.work.toml` and locks in
-the global config on the Mac's platform alone:
+The Mac-side files are inactive on a Linux host, so the second pass selects
+them: `macos` loads `mise.macos.toml`, `desktop-macos` the GUI overlays, and
+`work` pins `ccstatusline`. It locks on the Mac's platform alone:
 
 ```sh
-MISE_ENV=work mise lock --global --platform macos-arm64
+MISE_ENV=macos,desktop-macos,work mise lock --global --platform macos-arm64
 ```
 
 Maki installs the latest release from `tontinton/maki` into `~/.local/bin`; re-run

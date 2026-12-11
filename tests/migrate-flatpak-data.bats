@@ -96,6 +96,6 @@ run_migrate() {
 }
 
 @test "the migration is not wired into a bootstrap" {
-    run grep -q 'migrate-flatpak-data' "$dotfiles_root/global/mise.linux.toml"
+    run grep -q 'migrate-flatpak-data' "$dotfiles_root/global/mise.desktop-linux.toml"
     assert_failure
 }

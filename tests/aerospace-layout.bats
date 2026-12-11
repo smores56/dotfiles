@@ -4,7 +4,7 @@
 load helpers
 
 setup() {
-    helper=$dotfiles_root/macos/.local/bin/aerospace-layout
+    helper=$dotfiles_root/desktop-macos/.local/bin/aerospace-layout
     fake=$BATS_TEST_TMPDIR/bin
     mkdir -p "$fake"
     export CALLS=$BATS_TEST_TMPDIR/calls

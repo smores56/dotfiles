@@ -249,7 +249,7 @@ matcha_marker=none
 matcha_keys=
 # matcha is a desktop app; a headless identity host has no config to read.
 case ",${MISE_ENV-}," in
-    *,linux,*) matcha_keys=$(sed -n 's/^\(MATCHA_PASS_[A-Za-z0-9_]*\)=.*/\1/p' "$tmp" | sort -u) ;;
+    *,desktop-linux,*) matcha_keys=$(sed -n 's/^\(MATCHA_PASS_[A-Za-z0-9_]*\)=.*/\1/p' "$tmp" | sort -u) ;;
 esac
 if [ -n "$matcha_keys" ]; then
     mkdir -p "$(dirname "$matcha_pass")"

@@ -21,8 +21,10 @@ OS_PLATFORMS = {"linux": {"linux-x64", "linux-arm64"}, "macos": {"macos-arm64"}}
 def pairs(root):
     """Every (config, lock, tools) in root, in config order."""
     root = pathlib.Path(root)
-    # mise reads both the config.* and mise.* spellings.
-    for config in sorted(set(root.glob("config*.toml")) | set(root.glob("mise*.toml"))):
+    # mise reads both the config.* and mise.* spellings; miserc is the
+    # selection file mise reads before any config, not an environment named rc.
+    configs = set(root.glob("config*.toml")) | set(root.glob("mise*.toml"))
+    for config in sorted(c for c in configs if not c.name.startswith("miserc")):
         env = config.stem.removeprefix("config").removeprefix("mise").lstrip(".")
         lock_path = root / (f"mise.{env}.lock" if env else "mise.lock")
         yield config, lock_path, tomllib.loads(config.read_text()).get("tools", {})
@@ -57,14 +59,14 @@ def uncovered(root):
                 missing.append(f"{config.name}: {name} = {pin} is not in {lock_path.name} (stale lock?)")
                 continue
             # mise records only the version for pipx tools; the uv lock it writes
-            # under .mise/locks pins them by hash. The entry names that path, so
+            # under locks/ pins them by hash. The entry names that path, so
             # a relocation in mise does not silently check a stale directory.
             if name.startswith("pipx:"):
                 paths = [e["uv"]["path"] for e in entries if isinstance(e.get("uv"), dict)]
                 uv_lock = lock_path.parent / paths[0] / "uv.lock" if paths else None
                 text = uv_lock.read_text() if uv_lock and uv_lock.exists() else ""
                 if f'version = "{pin}"' not in text or "sha256:" not in text:
-                    where = paths[0] if paths else f".mise/locks/{name.replace(':', '-')}/{pin}"
+                    where = paths[0] if paths else f"locks/{name.replace(':', '-')}/{pin}"
                     missing.append(
                         f"{config.name}: {name} = {pin} has no hashed uv lock at {where}"
                     )

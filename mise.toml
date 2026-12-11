@@ -1,7 +1,7 @@
 # The repo's own dev tasks. Everything a machine gets, tools and dotfiles and
 # the bootstrap, lives in global/ (~/.config/mise): smortress personal,
-# smorespro linux,personal, smoreswork macos,work.
-min_version = "2026.11.9"
+# smorespro desktop-linux,personal, smoreswork desktop-macos,work.
+min_version = "2026.12.5"
 
 [tools]
 # Run the pure maki plugin specs outside maki.
@@ -48,13 +48,13 @@ run = '''sh -c 'f=$(ls tests/"$1".bats tests/statics/"$1".bats 2>/dev/null | hea
 [ -n "$f" ] || { printf "no suite named %s\\n" "$1" >&2; exit 2; }
 TMPDIR=/var/tmp exec bats "$f"' sh "$@"'''
 
-[tasks."check:linux"]
+[tasks."check:desktop-linux"]
 description = "Reproduce CI's Fedora apply lane locally with podman"
 run = '''
 podman run --rm -e HOME=/root -e TERM=dumb \
   -v "$PWD:/src:ro" -v "$(command -v mise):/usr/local/bin/mise:ro" \
   -w /src fedora:43 sh -euxc 'dnf install -y git >/dev/null
-                              sh tests/apply-lane.sh linux,personal /usr/local/bin/mise'
+                              sh tests/apply-lane.sh desktop-linux,personal /usr/local/bin/mise'
 '''
 
 [tasks.hooks]

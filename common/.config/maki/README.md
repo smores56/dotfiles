@@ -88,7 +88,7 @@ a process boundary except files: maki 0.7.4 has no cross-process control.
   verdict. When a close marker makes the verdict `closed`, it also deletes
   `workers/<id>.json`, the lane's `sid-map.json` entry and its presence record,
   so the next dispatch starts clean.
-  `linux/.config/systemd/user/agents-collect.service` keeps it running;
+  `desktop-linux/.config/systemd/user/agents-collect.service` keeps it running;
   without it a finished run's verdict is only collected by running
   `agents-run collect` by hand.
 - Sessions that predate a dispatch belong to the human: the orchestrator closes

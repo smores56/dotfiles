@@ -179,7 +179,7 @@ mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
 # matcha's pass_cmd reads this file, so a launch never decrypts inside the TUI.
 @test "the mail password is written for matcha-pass, mode 600" {
     fake_matcha=tb-secret
-    mise_env=linux,personal
+    mise_env=desktop-linux,personal
     run secrets
     assert_success
     run grep -qx 'MATCHA_PASS_THUNDERMAIL=tb-secret' "$matcha_pass"
@@ -189,7 +189,7 @@ mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
 
 @test "the mail password stays out of the Maki cache and the output" {
     fake_matcha=tb-secret
-    mise_env=linux,personal
+    mise_env=desktop-linux,personal
     run secrets
     assert_success
     refute_output --partial 'tb-secret'
@@ -215,7 +215,7 @@ mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
 
 @test "a deleted mail password is restored without a changed file" {
     fake_matcha=tb-secret
-    mise_env=linux,personal
+    mise_env=desktop-linux,personal
     run secrets
     assert_success
     rm "$matcha_pass"
@@ -227,7 +227,7 @@ mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
 
 @test "--prune removes the mail password file" {
     fake_matcha=tb-secret
-    mise_env=linux,personal
+    mise_env=desktop-linux,personal
     run secrets
     assert_success
     printf 'changed\n' >"$cipher"
@@ -339,7 +339,7 @@ mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
 # The work token is set by hand (gh auth login or the token file), never from the
 # cipher, even one that still carries GITHUB_WORK_PAT.
 @test "a work machine writes no token" {
-    mise_env=macos,work
+    mise_env=desktop-macos,work
     run secrets
     assert_success
     refute [ -e "$token" ]
@@ -361,7 +361,7 @@ mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
     printf 'MATCHA_PASS_THUNDERMAIL=old\n' >"$matcha_pass"
     mkdir -p "$(dirname "$token")"
     printf 'ghp_hand\n' >"$token"
-    mise_env=macos,work
+    mise_env=desktop-macos,work
     run secrets
     assert_success
     for f in "$secrets_env" "$auth_file" "$opencode_env" "$opencode_remote" "$ssh_key" "$zellij_token" "$matcha_pass" "$state"; do
@@ -387,7 +387,7 @@ mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
 @test "a work machine keeps a token set by hand" {
     mkdir -p "$(dirname "$token")"
     printf 'ghp_hand\n' >"$token"
-    mise_env=macos,work
+    mise_env=desktop-macos,work
     run secrets
     assert_success
     assert_equal "$(cat "$token")" ghp_hand
@@ -406,14 +406,14 @@ mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
     run secrets
     assert_success
     printf 'ghp_hand\n' >"$token"
-    mise_env=macos,work
+    mise_env=desktop-macos,work
     run secrets
     assert_success
     assert_equal "$(cat "$token")" ghp_hand
 }
 
 @test "a work machine never decrypts" {
-    mise_env=macos,work
+    mise_env=desktop-macos,work
     run secrets
     assert_success
     run secrets
@@ -627,7 +627,7 @@ mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
 
 @test "a hand run on a work machine writes no token" {
     by_hand=1
-    fake_mise_env=macos,work
+    fake_mise_env=desktop-macos,work
     run secrets
     assert_success
     refute [ -e "$token" ]
@@ -635,7 +635,7 @@ mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
 
 @test "a hand run asks mise for the environment set" {
     by_hand=1
-    fake_mise_env=macos,work
+    fake_mise_env=desktop-macos,work
     run secrets
     assert_success
     run grep -q '^mise exec' "$log"

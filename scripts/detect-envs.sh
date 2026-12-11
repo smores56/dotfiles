@@ -1,12 +1,13 @@
 #!/bin/sh
-# Print this machine's mise environment set: macOS is the work laptop, Linux
-# with a graphical session or Flatpak is the personal laptop, other Linux is
-# the personal server.
+# Print this machine's mise environment set: macOS (desktop-macos) is the work
+# laptop, Linux with a graphical session or Flatpak is the personal laptop
+# (desktop-linux), other Linux is the personal server (personal).
 # DOTFILES_ENVS overrides the inference. --save records the set in
 # miserc.local.toml instead, which mise reads before any config so shells and
 # shims, which never see -E, load the same mise.<env>.toml files, and the
-# dotfile groups that set deploys in config.local.toml. --save exits 3 when it
-# writes either, so the caller can ask for the rerun that applies the set.
+# dotfile groups that set deploys in config.local.toml; a stale selection there
+# is replaced. --save exits 3 when it writes either, so the caller can ask for
+# the rerun that applies the set.
 # --check <envs> fails unless config.local.toml selects exactly the groups those
 # environments deploy: mise applies every declared group when none is selected.
 set -eu
@@ -38,19 +39,41 @@ locate() {
     groups_file=$config/config.local.toml
 }
 
+# platform_env <name>: a mise platform environment name, the OS alone or an
+# <os>-<arch> spelling. Those names are mise's, so a role environment that
+# shadows one would meet a platform file and silently change which tools a
+# machine gets.
+platform_env() {
+    case $1 in
+        unix | linux | macos | windows) return 0 ;;
+        unix-* | linux-* | macos-* | windows-*) return 0 ;;
+    esac
+    return 1
+}
+
 # known_envs <comma-separated envs>: fail on a name that is neither a group nor a
 # mise.<env>.toml, such as one saved before the rename to common, personal,
-# linux and macos; its machine would otherwise deploy only the common group.
+# desktop-linux and desktop-macos; its machine would otherwise deploy only the
+# common group. A platform name fails louder: it never names a role.
 known_envs() {
     old_ifs=$IFS
     IFS=,
     # Intentional splitting: the set is a comma-separated list.
     for env in $1; do
-        [ -z "$env" ] || [ -d "$root/$env" ] || [ -f "$root/global/mise.$env.toml" ] \
+        if [ -z "$env" ]; then
+            continue
+        fi
+        if platform_env "$env"; then
+            IFS=$old_ifs
+            printf 'detect-envs: %s is a reserved platform environment name (unix, linux, macos, windows, or <os>-<arch> such as linux-x64); the role environments are desktop-linux and desktop-macos; run sh %s --save to replace the saved selection\n' \
+                "$env" "$root/scripts/detect-envs.sh" >&2
+            return 1
+        fi
+        [ -d "$root/$env" ] || [ -f "$root/global/mise.$env.toml" ] \
             || [ -f "$root/mise.$env.toml" ] || {
             IFS=$old_ifs
-            printf 'detect-envs: unknown environment %s (renamed: home to common, identity to personal, desktop to linux, the Mac desktop to macos); delete %s and run sh %s --save\n' \
-                "$env" "$config/miserc.local.toml" "$root/scripts/detect-envs.sh" >&2
+            printf 'detect-envs: unknown environment %s (renamed: home to common, identity to personal, desktop to desktop-linux and desktop-macos); run sh %s --save to replace the saved selection\n' \
+                "$env" "$root/scripts/detect-envs.sh" >&2
             return 1
         }
     done
@@ -121,11 +144,11 @@ if [ -n "${DOTFILES_ENVS-}" ]; then
 else
     case $(uname -s) in
         Darwin)
-            envs='macos,work'
+            envs='desktop-macos,work'
             ;;
         Linux)
             if graphical; then
-                envs='linux,personal'
+                envs='desktop-linux,personal'
             else
                 envs='personal'
             fi
@@ -173,25 +196,33 @@ if [ -f "$file" ]; then
     fi
 fi
 
-known_envs "${saved:-$envs}" || exit 1
+known_envs "$envs" || exit 1
 
 mkdir -p "$config" || exit 1
 tmp=
 trap 'rm -f "$tmp"' 0 1 2 15
 changed=
 
-if [ -z "$saved" ]; then
-    list=$(quoted "$envs")
+# The computed set wins over a selection saved earlier: a stale one may name a
+# group that no longer exists. The line replaces the old key, or sits above the
+# file's own tables, where mise keeps it either way.
+if [ "$(as_set "$saved")" != "$(as_set "$envs")" ]; then
     if [ -z "$envs" ]; then
         printf 'detect-envs: the environment set is empty\n' >&2
         exit 1
     fi
+    line="env = [$(quoted "$envs")]"
     tmp=$(mktemp "$file.XXXXXX") || exit 1
-    # Top-level keys are valid above the file's own tables, and mise keeps them.
     {
-        printf 'env = [%s]\n' "$list"
         if [ -f "$file" ]; then
-            cat "$file"
+            awk -v line="$line" '
+                !done && !table && /^[[:space:]]*env[[:space:]]*=/ { print line; done = 1; next }
+                /^[[:space:]]*\[/ { if (!done) { print line; done = 1 }; table = 1 }
+                { print }
+                END { if (!done) print line }
+            ' "$file"
+        else
+            printf '%s\n' "$line"
         fi
     } >"$tmp" || exit 1
     mv -f "$tmp" "$file" || exit 1
@@ -200,9 +231,9 @@ if [ -z "$saved" ]; then
     changed=1
 fi
 
-# The groups follow the saved set, which a machine's own file may differ from
-# the inference on. A one-line key in [bootstrap] is replaced, the rest kept.
-if [ "$(current_groups)" != "$(groups_for "$saved")" ]; then
+# The groups follow the set that was just saved. A one-line key in [bootstrap]
+# is replaced, the rest kept.
+if [ "$(as_set "$(current_groups)")" != "$(as_set "$(groups_for "$saved")")" ]; then
     line="dotfile_groups = [$(quoted "$(groups_for "$saved")")]"
     tmp=$(mktemp "$groups_file.XXXXXX") || exit 1
     {

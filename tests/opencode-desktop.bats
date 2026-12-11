@@ -14,7 +14,7 @@ setup() {
     home=$BATS_TEST_TMPDIR/home
     bin=$BATS_TEST_TMPDIR/bin
     record=$BATS_TEST_TMPDIR/record
-    wrapper=$dotfiles_root/linux/.local/bin/opencode-desktop
+    wrapper=$dotfiles_root/desktop-linux/.local/bin/opencode-desktop
     mkdir -p "$home/Applications" "$bin"
     printf '#!/bin/sh\nexit 0\n' >"$bin/notify-send"
     chmod +x "$bin/notify-send"
@@ -90,8 +90,8 @@ EOF
     chmod +x "$bin/curl"
 }
 
-@test "the desktop entry, icons, and scheme default come from the linux group" {
-    entry=$dotfiles_root/linux/.local/share/applications/ai.opencode.desktop
+@test "the desktop entry, icons, and scheme default come from the desktop-linux group" {
+    entry=$dotfiles_root/desktop-linux/.local/share/applications/ai.opencode.desktop
     for line in 'Exec=opencode-desktop %U' 'TryExec=opencode-desktop' 'Icon=ai.opencode' \
         'StartupWMClass=ai.opencode.desktop' 'MimeType=x-scheme-handler/opencode;'; do
         run grep -qxF "$line" "$entry" || break
@@ -100,11 +100,11 @@ EOF
     run test -x "$wrapper"
     assert_success
     for size in 32 64 128; do
-        run test -f "$dotfiles_root/linux/.local/share/icons/hicolor/${size}x${size}/apps/ai.opencode.png" || break
+        run test -f "$dotfiles_root/desktop-linux/.local/share/icons/hicolor/${size}x${size}/apps/ai.opencode.png" || break
     done
     assert_success
     run grep -qx 'x-scheme-handler/opencode=ai.opencode.desktop' \
-        "$dotfiles_root/linux/.config/mimeapps.list"
+        "$dotfiles_root/desktop-linux/.config/mimeapps.list"
     assert_success
 }
 

@@ -75,8 +75,8 @@ setup() {
     for path in \
         common/.local/bin/agents-attach \
         common/.local/bin/agents-watch \
-        linux/.config/systemd/user/agents-session.service \
-        linux/.config/systemd/user/agents-events@.service; do
+        desktop-linux/.config/systemd/user/agents-session.service \
+        desktop-linux/.config/systemd/user/agents-events@.service; do
         run test -e "$dotfiles_root/$path"
         assert_failure
     done
@@ -236,10 +236,10 @@ run_orchestrator() {
 
 @test "no hotkey opens a second session" {
     run grep -q 'zellij-terminal agents' \
-        "$dotfiles_root/linux/.config/umbriel/config.toml.tera"
+        "$dotfiles_root/desktop-linux/.config/umbriel/config.toml.tera"
     assert_failure
     run grep -q 'zellij-terminal.*agents' \
-        "$dotfiles_root/macos/.config/aerospace/aerospace.toml.tera"
+        "$dotfiles_root/desktop-macos/.config/aerospace/aerospace.toml.tera"
     assert_failure
 }
 
@@ -404,7 +404,7 @@ JSON
     assert_success
     # The unit takes the module's default instead of naming a session.
     run grep -q -- '--session' \
-        "$dotfiles_root/linux/.config/systemd/user/agents-mcp.service"
+        "$dotfiles_root/desktop-linux/.config/systemd/user/agents-mcp.service"
     assert_failure
     run grep -q 'session=${AGENTS_SESSION:-main}' \
         "$dotfiles_root/scripts/install-claude-mcp.sh"

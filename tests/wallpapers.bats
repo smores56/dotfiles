@@ -5,7 +5,7 @@ load helpers
 
 setup() {
     [ "$(uname -s)" = Linux ] || skip "the wallpaper sync is Linux-only"
-    script=$dotfiles_root/linux/.local/bin/wallpapers
+    script=$dotfiles_root/desktop-linux/.local/bin/wallpapers
     home=$BATS_TEST_TMPDIR/home
     bin=$BATS_TEST_TMPDIR/bin
     state=$BATS_TEST_TMPDIR/state

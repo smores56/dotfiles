@@ -26,25 +26,25 @@ exclude = ["__pycache__", ".config/sops/**", "/fonts"]
 "~/.config/ghostty/config" = { mode = "template" }
 # git's prefetch prunes only its own shadow refs; this is the hourly leg that
 # moves origin/*, as one timer on Linux and one LaunchAgent on macOS. Per-file
-# because the linux group also places files in ~/.config/systemd/user.
+# because the desktop-linux group also places files in ~/.config/systemd/user.
 "~/.config/systemd/user/git-fetch.service" = { variants = [{ os = "linux" }] }
 "~/.config/systemd/user/git-fetch.timer" = { variants = [{ os = "linux" }] }
 "~/Library/LaunchAgents/dev.sammohr.git-fetch.plist" = { variants = [{ os = "macos" }] }
 # Google Sans Code v7.001 (googlefonts/googlesans-code, GoogleSansCode-v7.001.zip
 # sha256 eebba2a438882396e8530cad6d6cb80182b0afb6e9e0ad07b7340359a53ba2e9),
-# renamed because mise reads "[MONO,wght]" as a glob. Only the linux and macos
-# profiles select a variant, so smortress skips them; macOS does not reliably
-# register a symlinked font, so it gets copies.
+# renamed because mise reads "[MONO,wght]" as a glob. Only the desktop-linux
+# and desktop-macos profiles select a variant, so smortress skips them; macOS
+# does not reliably register a symlinked font, so it gets copies.
 # Iosevka Term 34.8.1 as Zellij bundles it (zellij-org/zellij 793aa61,
 # zellij-terminal/assets/fonts/IosevkaTerm-Regular.ttf, sha256
 # 2bfd5f0554fbb94bef37bb2a8928f5c244c15f4e6443facb6eaef89e2580cd74): the
 # terminal's font_fallback for the symbols and dingbats Google Sans Code lacks.
-"~/.local/share/fonts/GoogleSansCode-MONO-VF.ttf" = { source = "fonts/GoogleSansCode-MONO-VF.ttf", variants = [{ profile = "linux" }] }
-"~/Library/Fonts/GoogleSansCode-MONO-VF.ttf" = { source = "fonts/GoogleSansCode-MONO-VF.ttf", mode = "copy", variants = [{ profile = "macos" }] }
-"~/.local/share/fonts/GoogleSansCode-Italic-MONO-VF.ttf" = { source = "fonts/GoogleSansCode-Italic-MONO-VF.ttf", variants = [{ profile = "linux" }] }
-"~/Library/Fonts/GoogleSansCode-Italic-MONO-VF.ttf" = { source = "fonts/GoogleSansCode-Italic-MONO-VF.ttf", mode = "copy", variants = [{ profile = "macos" }] }
-"~/.local/share/fonts/IosevkaTerm-Regular.ttf" = { source = "fonts/IosevkaTerm-Regular.ttf", variants = [{ profile = "linux" }] }
-"~/Library/Fonts/IosevkaTerm-Regular.ttf" = { source = "fonts/IosevkaTerm-Regular.ttf", mode = "copy", variants = [{ profile = "macos" }] }
+"~/.local/share/fonts/GoogleSansCode-MONO-VF.ttf" = { source = "fonts/GoogleSansCode-MONO-VF.ttf", variants = [{ profile = "desktop-linux" }] }
+"~/Library/Fonts/GoogleSansCode-MONO-VF.ttf" = { source = "fonts/GoogleSansCode-MONO-VF.ttf", mode = "copy", variants = [{ profile = "desktop-macos" }] }
+"~/.local/share/fonts/GoogleSansCode-Italic-MONO-VF.ttf" = { source = "fonts/GoogleSansCode-Italic-MONO-VF.ttf", variants = [{ profile = "desktop-linux" }] }
+"~/Library/Fonts/GoogleSansCode-Italic-MONO-VF.ttf" = { source = "fonts/GoogleSansCode-Italic-MONO-VF.ttf", mode = "copy", variants = [{ profile = "desktop-macos" }] }
+"~/.local/share/fonts/IosevkaTerm-Regular.ttf" = { source = "fonts/IosevkaTerm-Regular.ttf", variants = [{ profile = "desktop-linux" }] }
+"~/Library/Fonts/IosevkaTerm-Regular.ttf" = { source = "fonts/IosevkaTerm-Regular.ttf", mode = "copy", variants = [{ profile = "desktop-macos" }] }
 
 # Personal machines (smortress and the laptop): the personal git identity, the
 # smortress SSH routes and the ~/Repos helpers.
@@ -66,21 +66,21 @@ root = "work"
 # its own approvals in the permission arrays are replaced on every apply.
 "~/.claude/settings.json/work" = { source = ".claude-merge/settings.json", merge = true }
 
-# The macOS desktop: AeroSpace and the screenshot helper.
-[dotfile_groups.macos]
-root = "macos"
+# The macOS desktop (desktop-macos): AeroSpace and the screenshot helper.
+[dotfile_groups.desktop-macos]
+root = "desktop-macos"
 
-[dotfile_groups.macos.entries]
+[dotfile_groups.desktop-macos.entries]
 # The launcher names this machine's one session, so it is rendered here.
 "~/.config/aerospace/aerospace.toml" = { mode = "template" }
 
-# The personal Linux laptop's desktop. Linux-only entries, so the tree is
-# deployed entry by entry instead of walked.
-[dotfile_groups.linux]
-root = "linux"
+# The personal Linux laptop's desktop (desktop-linux). Linux-only entries, so
+# the tree is deployed entry by entry instead of walked.
+[dotfile_groups.desktop-linux]
+root = "desktop-linux"
 exclude = ["/*"]
 
-[dotfile_groups.linux.entries]
+[dotfile_groups.desktop-linux.entries]
 "~/.local/bin/wallpapers" = { variants = [{ os = "linux" }] }
 "~/.config/systemd/user" = { mode = "symlink-each", variants = [{ os = "linux" }] }
 # Quadlet units: the Stremio server builds its image from the Containerfile in
@@ -128,8 +128,8 @@ exclude = ["/*"]
 "~/.config/noctalia" = { mode = "symlink-each", variants = [{ os = "linux" }] }
 # Dolphin's Quick Look: Sushi on the selected file, natively.
 "~/.local/share/kio/servicemenus/sushi-preview.desktop" = { variants = [{ os = "linux" }] }
-# Rosé Pine Moon, rendered from the linux profile's palette vars. libadwaita and
-# GTK3 take user CSS; KDE takes the scheme file and kdeglobals.
+# Rosé Pine Moon, rendered from the desktop-linux profile's palette vars.
+# libadwaita and GTK3 take user CSS; KDE takes the scheme file and kdeglobals.
 "~/.config/gtk-4.0/gtk.css" = { mode = "template", variants = [{ os = "linux" }] }
 "~/.config/gtk-3.0/gtk.css" = { mode = "template", variants = [{ os = "linux" }] }
 "~/.config/kdeglobals" = { mode = "template", variants = [{ os = "linux" }] }

@@ -3,8 +3,8 @@
 # digest, and its state lives in a volume.
 load ../helpers
 
-unit=$dotfiles_root/linux/.config/containers/systemd/stremio-server.container
-containerfile=$dotfiles_root/linux/.config/containers/systemd/Containerfile
+unit=$dotfiles_root/desktop-linux/.config/containers/systemd/stremio-server.container
+containerfile=$dotfiles_root/desktop-linux/.config/containers/systemd/Containerfile
 
 # A hard Requires on the build would keep the server down whenever a rebuild
 # fails, even with a usable image still tagged locally.

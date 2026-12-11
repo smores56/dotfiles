@@ -1,8 +1,7 @@
-/* Rosé Pine Moon, rendered from the palette in global/mise.linux.toml.
-   GTK3 has no color-scheme, so the structural dark base comes from
-   adw-gtk3-dark (flatpak GTK3 apps) and this file recolors it. The libadwaita
-   names are repeated because adw-gtk3 aliases its GTK3 names to them; the
-   compatibility names below cover stock Adwaita as well. */
+/* Rosé Pine Moon, rendered from the palette in global/mise.desktop-linux.toml.
+   libadwaita ignores gtk-theme and installs its own stylesheet; GTK loads user
+   CSS above that provider, so these named colors are the whole theme. Every
+   name libadwaita 1.6 defines is set, so no widget falls back to Adwaita grey. */
 @define-color window_bg_color rgb({{ vars.rp_base }});
 @define-color window_fg_color rgb({{ vars.rp_text }});
 @define-color view_bg_color rgb({{ vars.rp_base }});
@@ -50,24 +49,3 @@
 @define-color error_bg_color rgb({{ vars.rp_love }});
 @define-color error_fg_color rgb({{ vars.rp_base }});
 @define-color error_color rgb({{ vars.rp_love }});
-
-@define-color theme_bg_color @window_bg_color;
-@define-color theme_fg_color @window_fg_color;
-@define-color theme_base_color @view_bg_color;
-@define-color theme_text_color @view_fg_color;
-@define-color theme_selected_bg_color @accent_bg_color;
-@define-color theme_selected_fg_color @accent_fg_color;
-@define-color theme_unfocused_bg_color @window_bg_color;
-@define-color theme_unfocused_fg_color @window_fg_color;
-@define-color theme_unfocused_base_color @view_bg_color;
-@define-color theme_unfocused_text_color @view_fg_color;
-@define-color theme_unfocused_selected_bg_color @accent_bg_color;
-@define-color theme_unfocused_selected_fg_color @accent_fg_color;
-@define-color insensitive_bg_color rgb({{ vars.rp_surface }});
-@define-color insensitive_fg_color rgb({{ vars.rp_subtle }});
-@define-color insensitive_base_color rgb({{ vars.rp_surface }});
-@define-color unfocused_insensitive_color rgb({{ vars.rp_muted }});
-@define-color borders @headerbar_border_color;
-@define-color unfocused_borders @headerbar_border_color;
-@define-color content_view_bg @view_bg_color;
-@define-color text_view_bg @view_bg_color;

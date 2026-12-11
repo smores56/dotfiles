@@ -1,5 +1,5 @@
 # smoreswork only, Blitzy work; its files are the work dotfile group. The Mac's
-# desktop is mise.macos.toml.
+# desktop is mise.desktop-macos.toml.
 
 [tools]
 # Claude Code's status line. npm installs it and the nvm node runs it, so no

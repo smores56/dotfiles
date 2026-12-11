@@ -157,7 +157,7 @@ setup_file() {
     h=$BATS_FILE_TMPDIR/personal-home
     bin_farm "$h"
     stage_plugins "$h"
-    apply_home personal-home linux,personal bootstrap --only dotfiles --yes
+    apply_home personal-home desktop-linux,personal bootstrap --only dotfiles --yes
 
     # A work machine: desktop and work, as on smoreswork. The employer's helpers
     # exist before the apply, which must leave them alone.
@@ -165,7 +165,7 @@ setup_file() {
     bin_farm "$h"
     stage_plugins "$h"
     employer_home "$h"
-    apply_home work-home macos,work dot apply
+    apply_home work-home desktop-macos,work dot apply
 
     picker_fixtures "$(picker_root)"
 }
@@ -503,7 +503,7 @@ EOF
     if [ "$os" = Linux ]; then
         assert_output 'gtrash find --rm --force'
     else
-        # ct is Linux-only: the linux profile defines it there and nowhere else.
+        # ct is Linux-only: the desktop-linux profile defines it there and nowhere else.
         assert_output ""
     fi
 }

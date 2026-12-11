@@ -16,17 +16,17 @@ load ../helpers
     assert_failure
 }
 
-@test "no Flatpak is declared in the linux profile" {
-    run grep -q '^"flatpak-user:' "$dotfiles_root/global/mise.linux.toml"
+@test "no Flatpak is declared in the desktop-linux profile" {
+    run grep -q '^"flatpak-user:' "$dotfiles_root/global/mise.desktop-linux.toml"
     assert_failure
 }
 
 # nym is gone: neither its Flathub GUI nor the sudo-wrapped CLI it replaced may
 # come back, so no abbreviation that drove that CLI comes back either.
 @test "nym is not provisioned and no CLI wrapper comes back" {
-    run grep -q '^"flatpak-user:net.nymtech.NymVPN" =' "$dotfiles_root/global/mise.linux.toml"
+    run grep -q '^"flatpak-user:net.nymtech.NymVPN" =' "$dotfiles_root/global/mise.desktop-linux.toml"
     assert_failure
-    run grep -rn 'nym-vpnc' "$dotfiles_root"/common "$dotfiles_root"/linux
+    run grep -rn 'nym-vpnc' "$dotfiles_root"/common "$dotfiles_root"/desktop-linux
     assert_failure
 }
 
@@ -34,7 +34,7 @@ load ../helpers
 # `--config-dir global` links ~/.config/mise to global/; a copy under common/
 # would drift. And zsh gets no interactive config at all.
 @test "no template or hook calls exec(), and the shared configs stay in one place" {
-    run grep -rnE 'exec\(' "$dotfiles_root"/personal "$dotfiles_root"/linux "$dotfiles_root"/common \
+    run grep -rnE 'exec\(' "$dotfiles_root"/personal "$dotfiles_root"/desktop-linux "$dotfiles_root"/common \
         "$dotfiles_root"/mise.toml "$dotfiles_root"/mise.*.toml \
         "$dotfiles_root"/global/*.toml "$dotfiles_root"/global/conf.d
     assert_failure
@@ -47,7 +47,7 @@ load ../helpers
 }
 
 @test "every terminal launcher opens the machine's session natively" {
-    entry=$dotfiles_root/linux/.local/share/applications/dev.zellij.Zellij.desktop.tera
+    entry=$dotfiles_root/desktop-linux/.local/share/applications/dev.zellij.Zellij.desktop.tera
     for line in 'Exec=zellij-terminal main' 'TryExec=zellij' \
         'StartupWMClass=dev.zellij.Zellij' \
         'MimeType=application/x-terminal-emulator;x-scheme-handler/terminal;'; do
@@ -55,10 +55,10 @@ load ../helpers
     done
     assert_success
     run grep -qF '"Mod+T" = { action = "spawn zellij-terminal main", repeat = false }' \
-        "$dotfiles_root/linux/.config/umbriel/config.toml.tera"
+        "$dotfiles_root/desktop-linux/.config/umbriel/config.toml.tera"
     assert_success
     launcher="cmd-ctrl-t = 'exec-and-forget \"\$HOME/.local/bin/zellij-terminal\" main'"
-    run grep -qF "$launcher" "$dotfiles_root/macos/.config/aerospace/aerospace.toml.tera"
+    run grep -qF "$launcher" "$dotfiles_root/desktop-macos/.config/aerospace/aerospace.toml.tera"
     assert_success
     # The desktop app owns one window per session and the panels; the launcher
     # only branches attach vs create because --create always opens a window.
@@ -84,10 +84,10 @@ load ../helpers
     done
     assert_success
     run grep -qx 'application/x-terminal-emulator=com.mitchellh.ghostty.desktop' \
-        "$dotfiles_root/linux/.config/mimeapps.list"
+        "$dotfiles_root/desktop-linux/.config/mimeapps.list"
     assert_success
     run grep -qx 'x-scheme-handler/terminal=com.mitchellh.ghostty.desktop' \
-        "$dotfiles_root/linux/.config/mimeapps.list"
+        "$dotfiles_root/desktop-linux/.config/mimeapps.list"
     assert_success
     run grep -qF '"~/.config/ghostty/config" = { mode = "template" }' \
         "$dotfiles_root/global/conf.d/dotfiles.toml"
@@ -98,10 +98,10 @@ load ../helpers
 # letter on both platforms.
 @test "the inbox opens from Mod+I" {
     run grep -qxF '"Mod+I" = { action = "spawn zellij-inbox", repeat = false }' \
-        "$dotfiles_root/linux/.config/umbriel/config.toml.tera"
+        "$dotfiles_root/desktop-linux/.config/umbriel/config.toml.tera"
     assert_success
     launcher="cmd-ctrl-i = 'exec-and-forget \"\$HOME/.local/bin/zellij-inbox\"'"
-    run grep -qxF "$launcher" "$dotfiles_root/macos/.config/aerospace/aerospace.toml.tera"
+    run grep -qxF "$launcher" "$dotfiles_root/desktop-macos/.config/aerospace/aerospace.toml.tera"
     assert_success
     run test -x "$dotfiles_root/common/.local/bin/zellij-inbox"
     assert_success
@@ -115,7 +115,7 @@ load ../helpers
 }
 
 @test "Zellij.app is refreshed from the mise binary, not a version guess" {
-    hook=$dotfiles_root/global/mise.macos.toml
+    hook=$dotfiles_root/global/mise.desktop-macos.toml
     run grep -qF 'bin=$(mise which zellij' "$hook"
     assert_success
     run grep -qF '"$bin" setup --install-desktop-entry' "$hook"
@@ -130,9 +130,9 @@ load ../helpers
 # tool, not its versioned install path, so a matcha bump keeps working.
 @test "mailto opens matcha" {
     run grep -qx 'x-scheme-handler/mailto=matcha.desktop' \
-        "$dotfiles_root/linux/.config/mimeapps.list"
+        "$dotfiles_root/desktop-linux/.config/mimeapps.list"
     assert_success
-    entry=$dotfiles_root/linux/.local/share/applications/matcha.desktop
+    entry=$dotfiles_root/desktop-linux/.local/share/applications/matcha.desktop
     for line in 'Exec=matcha %u' 'TryExec=matcha' 'Terminal=true' \
         'MimeType=x-scheme-handler/mailto;'; do
         run grep -qxF "$line" "$entry" || break
@@ -142,7 +142,7 @@ load ../helpers
 
 @test "1Password Quick Access floats centered and opens on Mod+Shift+Space" {
     command -v python3 >/dev/null || skip "python3 missing"
-    run python3 - "$dotfiles_root/linux/.config/umbriel/config.toml.tera" <<'PY'
+    run python3 - "$dotfiles_root/desktop-linux/.config/umbriel/config.toml.tera" <<'PY'
 import sys, tomllib
 
 umbriel = tomllib.load(open(sys.argv[1], "rb"))
@@ -163,7 +163,7 @@ PY
 
 @test "Waterfox opens in its own tabbed column and is the default browser" {
     command -v python3 >/dev/null || skip "python3 missing"
-    run python3 - "$dotfiles_root/linux/.config/umbriel/config.toml.tera" <<'PY'
+    run python3 - "$dotfiles_root/desktop-linux/.config/umbriel/config.toml.tera" <<'PY'
 import sys, tomllib
 
 umbriel = tomllib.load(open(sys.argv[1], "rb"))
@@ -193,15 +193,15 @@ assert tab["active_unfocused"] == "#393552FF", tab
 assert tab["urgent"] == "#eb6f92FF", tab
 PY
     assert_success
-    run grep -qx 'text/html=waterfox.desktop' "$dotfiles_root/linux/.config/mimeapps.list"
+    run grep -qx 'text/html=waterfox.desktop' "$dotfiles_root/desktop-linux/.config/mimeapps.list"
     assert_success
-    run grep -qx 'x-scheme-handler/https=waterfox.desktop' "$dotfiles_root/linux/.config/mimeapps.list"
+    run grep -qx 'x-scheme-handler/https=waterfox.desktop' "$dotfiles_root/desktop-linux/.config/mimeapps.list"
     assert_success
     # The browser identifies itself by the executable it runs as, so this entry
     # names /opt/waterfox/waterfox-bin rather than the /usr/bin/waterfox wrapper
     # the image's own entry launches; with no entry of its own it re-registers a
     # hidden userapp-*.desktop over the list above at every "set default".
-    entry=$dotfiles_root/linux/.local/share/applications/waterfox.desktop
+    entry=$dotfiles_root/desktop-linux/.local/share/applications/waterfox.desktop
     for line in 'Exec=/opt/waterfox/waterfox-bin %u' 'StartupWMClass=waterfox' \
         'MimeType=text/html;text/xml;application/xhtml+xml;application/vnd.mozilla.xul+xml;text/mml;x-scheme-handler/http;x-scheme-handler/https;'; do
         run grep -qxF "$line" "$entry" || break
