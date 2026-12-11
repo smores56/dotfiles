@@ -197,4 +197,17 @@ PY
     assert_success
     run grep -qx 'x-scheme-handler/https=waterfox.desktop' "$dotfiles_root/linux/.config/mimeapps.list"
     assert_success
+    # The browser identifies itself by the executable it runs as, so this entry
+    # names /opt/waterfox/waterfox-bin rather than the /usr/bin/waterfox wrapper
+    # the image's own entry launches; with no entry of its own it re-registers a
+    # hidden userapp-*.desktop over the list above at every "set default".
+    entry=$dotfiles_root/linux/.local/share/applications/waterfox.desktop
+    for line in 'Exec=/opt/waterfox/waterfox-bin %u' 'StartupWMClass=waterfox' \
+        'MimeType=text/html;text/xml;application/xhtml+xml;application/vnd.mozilla.xul+xml;text/mml;x-scheme-handler/http;x-scheme-handler/https;'; do
+        run grep -qxF "$line" "$entry" || break
+    done
+    assert_success
+    run grep -qxF '"~/.local/share/applications/waterfox.desktop" = { variants = [{ os = "linux" }] }' \
+        "$dotfiles_root/global/conf.d/dotfiles.toml"
+    assert_success
 }

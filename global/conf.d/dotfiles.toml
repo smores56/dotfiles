@@ -93,6 +93,12 @@ exclude = ["/*"]
 # The smortress sudo tap's agent socket is a Linux desktop concern.
 "~/.config/shell/env.d/10-ssh-agent.sh" = { variants = [{ os = "linux" }] }
 "~/.config/mimeapps.list" = { mode = "copy", variants = [{ os = "linux" }] }
+# Waterfox recognizes itself by the executable it runs as, /opt/waterfox/waterfox-bin,
+# which the image's own entry does not name (it launches /usr/bin/waterfox, the
+# wrapper). The browser found no entry for itself, so every "set default" wrote a
+# hidden userapp-*.desktop over the list above; this entry names the real binary
+# and keeps the list authoritative.
+"~/.local/share/applications/waterfox.desktop" = { variants = [{ os = "linux" }] }
 "~/.config/umbriel/config.toml" = { mode = "template", variants = [{ os = "linux" }] }
 "~/.local/share/applications/dev.zellij.Zellij.desktop" = { mode = "template", variants = [{ os = "linux" }] }
 # The mailto handler; a copy, unlike the zellij entry, because matcha's own
