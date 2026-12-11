@@ -5,10 +5,23 @@
     "pr": "",
     "sessionUrl": false
   },
-  "model": "opus[1m]",
+  "model": "claude-baseten-deepseek-v4-1-flash-1017-fast",
+  "enforceAvailableModels": true,
+  "availableModels": [
+    "claude-baseten-kimi-k3-1-pro",
+    "claude-baseten-deepseek-v4-1-flash-1017-fast",
+    "claude-baseten-glm-5-3-flash",
+    "claude-haiku-4-5"
+  ],
   "modelSettings": {
-    "claude-opus-5": {
-      "effortLevel": "xhigh"
+    "claude-baseten-kimi-k3-1-pro": {
+      "autoCompactWindow": 1000000
+    },
+    "claude-baseten-deepseek-v4-1-flash-1017-fast": {
+      "autoCompactWindow": 1000000
+    },
+    "claude-baseten-glm-5-3-flash": {
+      "autoCompactWindow": 1000000
     }
   },
   "switchModelsOnFlag": false,
@@ -25,7 +38,9 @@
     "refreshInterval": 10
   },
   "env": {
-    "CLAUDE_CODE_SUBAGENT_MODEL": "sonnet"
+    "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE": "40",
+    "CLAUDE_CODE_AUTO_MODE_MODEL": "claude-haiku-4-5",
+    "CLAUDE_CODE_SUBAGENT_MODEL": "claude-baseten-deepseek-v4-1-flash-1017-fast"
   },
   "permissions": {
     "allow": [
