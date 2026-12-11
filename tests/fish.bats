@@ -577,7 +577,7 @@ have_pickers() {
 @test "the work abbreviations differ from the personal ones" {
     use_home work-home
     run --separate-stderr exp_ a
-    assert_output 'claude agents'
+    assert_output 'opencode'
     run --separate-stderr exp_ gc
     assert_output ""
     # The personal server abbreviations are identity-only.

@@ -68,12 +68,37 @@ load ../helpers
     assert_success
 }
 
-@test "the OpenCode server URL is the tailnet on personal machines" {
-    run grep -qxF 'export OPENCODE_REMOTE_URL=https://opencode.stonecat-jazz.ts.net' \
+@test "the OpenCode server URLs are the tailnet on personal machines" {
+    run grep -qxF 'export OPENCODE_REMOTE_URL=https://agent.stonecat-jazz.ts.net' \
         "$dotfiles_root/personal/.config/shell/env.d/20-personal.sh"
     assert_success
-    run grep -q OPENCODE_REMOTE_URL "$dotfiles_root/work/.config/shell/env.d/30-work.sh"
+    run grep -qxF 'export OPENCODE_ASSISTANT_REMOTE_URL=https://assistant.stonecat-jazz.ts.net' \
+        "$dotfiles_root/personal/.config/shell/env.d/20-personal.sh"
+    assert_success
+    run grep -qE 'OPENCODE_(ASSISTANT_)?REMOTE_URL' "$dotfiles_root/work/.config/shell/env.d/30-work.sh"
     assert_failure
+}
+
+@test "each OpenCode client reads its own password file" {
+    run grep -qxF 'password_file=$config/opencode/remote-password' \
+        "$dotfiles_root/personal/.local/bin/opencode"
+    assert_success
+    run grep -qxF 'password_file=$config/opencode/assistant-password' \
+        "$dotfiles_root/personal/.local/bin/opencode-assistant"
+    assert_success
+    # The assistant has no coding-server fallback.
+    run grep -q 'remote-password' "$dotfiles_root/personal/.local/bin/opencode-assistant"
+    assert_failure
+    run grep -qxF 'opencode_assistant=$config/opencode/assistant-password' \
+        "$dotfiles_root/scripts/decrypt-secrets.sh"
+    assert_success
+    run grep -q 'OPENCODE_ASSISTANT_PASSWORD' "$dotfiles_root/scripts/decrypt-secrets.sh"
+    assert_success
+}
+
+@test "the work profile's a abbreviation runs opencode" {
+    run grep -qxF 'abbr -a a opencode' "$dotfiles_root/work/.config/fish/conf.d/90-work.fish"
+    assert_success
 }
 
 # The terminal URL is a personal-machine route; the work Mac has no remote

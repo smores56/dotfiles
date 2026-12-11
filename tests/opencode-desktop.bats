@@ -40,7 +40,9 @@ launch() {
     run env HOME="$home" XDG_CONFIG_HOME="$home/.config" XDG_CACHE_HOME="$home/.cache" \
         RECORD="$record" PATH="$bin:$PATH" \
         OPENCODE_FUSE_LIB="${fuse_lib:-$BATS_TEST_TMPDIR/no-fuse}" \
-        OPENCODE_REMOTE_URL="${remote_url:-}" sh "$wrapper" "$@"
+        OPENCODE_REMOTE_URL="${remote_url:-}" \
+        OPENCODE_ASSISTANT_REMOTE_URL="${assistant_remote_url:-}" \
+        sh "$wrapper" "$@"
 }
 
 require_python() {
@@ -50,6 +52,11 @@ require_python() {
 seed_password() {
     mkdir -p "$home/.config/opencode"
     printf 'secret\n' >"$home/.config/opencode/remote-password"
+}
+
+seed_assistant_password() {
+    mkdir -p "$home/.config/opencode"
+    printf 'assistant-secret\n' >"$home/.config/opencode/assistant-password"
 }
 
 fake_host() {
@@ -233,6 +240,69 @@ PY
 600"
     run cat "$record.args"
     assert_output "--no-sandbox"
+}
+
+@test "the launcher seeds both servers from their password files and keeps the coding default" {
+    require_python
+    seed_password
+    seed_assistant_password
+    launch
+    assert_success
+
+    db=$home/.config/ai.opencode.desktop/drafts.sqlite
+    run python3 - "$db" <<'PY'
+import json, sqlite3, sys
+
+con = sqlite3.connect(sys.argv[1])
+
+def get(key):
+    row = con.execute(
+        "SELECT value FROM state WHERE name = 'opencode.global.dat' AND key = ?", (key,)
+    ).fetchone()
+    return json.loads(row[0])
+
+server = get("server")
+layout = get("layout")
+entries = {entry["http"]["url"]: entry for entry in server["list"]}
+agent = "https://agent.stonecat-jazz.ts.net"
+assistant = "https://assistant.stonecat-jazz.ts.net"
+assert list(entries) == [agent, assistant], server
+assert entries[agent]["http"]["password"] == "secret", entries
+assert entries[agent]["displayName"] == "smortress", entries
+assert entries[assistant]["http"]["password"] == "assistant-secret", entries
+assert entries[assistant]["displayName"] == "assistant", entries
+assert layout["home"]["selection"]["server"] == agent, layout
+PY
+    assert_success
+}
+
+@test "an assistant password alone seeds and selects the assistant" {
+    require_python
+    seed_assistant_password
+    launch
+    assert_success
+
+    db=$home/.config/ai.opencode.desktop/drafts.sqlite
+    run python3 - "$db" <<'PY'
+import json, sqlite3, sys
+
+con = sqlite3.connect(sys.argv[1])
+
+def get(key):
+    row = con.execute(
+        "SELECT value FROM state WHERE name = 'opencode.global.dat' AND key = ?", (key,)
+    ).fetchone()
+    return json.loads(row[0])
+
+server = get("server")
+layout = get("layout")
+assert len(server["list"]) == 1, server
+entry = server["list"][0]
+assert entry["http"]["url"] == "https://assistant.stonecat-jazz.ts.net", entry
+assert entry["http"]["password"] == "assistant-secret", entry
+assert layout["home"]["selection"]["server"] == "https://assistant.stonecat-jazz.ts.net", layout
+PY
+    assert_success
 }
 
 @test "the seed restores the remote default after a local choice and follows a password rotation" {

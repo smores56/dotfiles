@@ -23,6 +23,7 @@ printf 'TINYFISH_API_KEY=%s\n' "$FAKE_TINYFISH"
 [ -n "$FAKE_SMORTRESS_SSH_KEY" ] && printf 'SMORTRESS_SSH_KEY=%s\n' "$FAKE_SMORTRESS_SSH_KEY"
 [ -n "$FAKE_ZELLIJ_TOKEN" ] && printf 'ZELLIJ_WEB_TOKEN=%s\n' "$FAKE_ZELLIJ_TOKEN"
 [ -n "$FAKE_OPENCODE_PASSWORD" ] && printf 'OPENCODE_SERVICE_PASSWORD=%s\n' "$FAKE_OPENCODE_PASSWORD"
+[ -n "$FAKE_OPENCODE_ASSISTANT_PASSWORD" ] && printf 'OPENCODE_ASSISTANT_PASSWORD=%s\n' "$FAKE_OPENCODE_ASSISTANT_PASSWORD"
 [ -n "$FAKE_MATCHA_PASS" ] && printf 'MATCHA_PASS_THUNDERMAIL=%s\n' "$FAKE_MATCHA_PASS"
 exit 0
 EOF
@@ -62,6 +63,7 @@ EOF
     fake_key=ssh-key-test
     fake_zellij=
     fake_opencode_password=
+    fake_opencode_assistant_password=
     fake_matcha=
     # A personal machine unless a test says otherwise: the script treats every
     # Darwin host as the work Mac, so the real uname would decide on macOS.
@@ -69,6 +71,7 @@ EOF
 
     opencode_env=$home/.config/opencode/.env
     opencode_remote=$home/.config/opencode/remote-password
+    opencode_assistant=$home/.config/opencode/assistant-password
     token=$home/.config/gh/token
     ssh_key=$home/.ssh/id_smortress
     zellij_token=$home/.config/zellij/web-token
@@ -88,6 +91,7 @@ secrets() {
         FAKE_PAT="$fake_pat" FAKE_WORK_PAT="$fake_work_pat" \
         FAKE_SMORTRESS_SSH_KEY="$fake_key" FAKE_ZELLIJ_TOKEN="$fake_zellij" \
         FAKE_OPENCODE_PASSWORD="$fake_opencode_password" \
+        FAKE_OPENCODE_ASSISTANT_PASSWORD="$fake_opencode_assistant_password" \
         FAKE_MATCHA_PASS="$fake_matcha" FAKE_UNAME="$fake_uname" \
         DOTFILES_SECRETS="$cipher" \
         sh "$dotfiles_root/scripts/decrypt-secrets.sh" "$@"
@@ -101,6 +105,7 @@ secrets_default() {
         FAKE_PAT="$fake_pat" FAKE_WORK_PAT="$fake_work_pat" \
         FAKE_SMORTRESS_SSH_KEY="$fake_key" FAKE_ZELLIJ_TOKEN="$fake_zellij" \
         FAKE_OPENCODE_PASSWORD="$fake_opencode_password" \
+        FAKE_OPENCODE_ASSISTANT_PASSWORD="$fake_opencode_assistant_password" \
         FAKE_MATCHA_PASS="$fake_matcha" FAKE_UNAME="$fake_uname" \
         sh "$dotfiles_root/scripts/decrypt-secrets.sh" "$@"
 }
@@ -293,6 +298,45 @@ mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
     assert_equal "$(decrypts)" "$((before + 1))"
 }
 
+@test "the OpenCode assistant password is written for its shim, mode 600" {
+    fake_opencode_assistant_password=assistant-sk
+    run secrets
+    assert_success
+    assert_equal "$(cat "$opencode_assistant" 2>/dev/null)" assistant-sk
+    assert_equal "$(mode_of "$opencode_assistant" 2>/dev/null)" 600
+}
+
+@test "a cipher without the assistant password leaves no file, and is not an error" {
+    fake_opencode_password=sk-test
+    run secrets
+    assert_success
+    run test -e "$opencode_assistant"
+    assert_failure
+}
+
+@test "a deleted assistant password is restored without a changed file" {
+    fake_opencode_assistant_password=assistant-sk
+    run secrets
+    assert_success
+    rm "$opencode_assistant"
+    before=$(decrypts)
+    run secrets
+    assert_success
+    assert_equal "$(cat "$opencode_assistant" 2>/dev/null)" assistant-sk
+    assert_equal "$(decrypts)" "$((before + 1))"
+}
+
+@test "--prune removes the assistant password file" {
+    fake_opencode_assistant_password=assistant-sk
+    run secrets
+    assert_success
+    printf 'changed\n' >"$cipher"
+    fake_opencode_assistant_password=
+    run secrets --prune
+    assert_success
+    refute [ -e "$opencode_assistant" ]
+}
+
 # The work token is set by hand (gh auth login or the token file), never from the
 # cipher, even one that still carries GITHUB_WORK_PAT.
 @test "a work machine writes no token" {
@@ -304,10 +348,12 @@ mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
 
 @test "a work machine removes every cipher-owned file" {
     fake_opencode_password=sk-test
+    fake_opencode_assistant_password=assistant-sk
     run secrets
     assert_success
     assert [ -e "$opencode_env" ]
     assert [ -e "$opencode_remote" ]
+    assert [ -e "$opencode_assistant" ]
     assert [ -e "$ssh_key" ]
     assert [ -e "$token" ]
     mkdir -p "$(dirname "$zellij_token")" "$(dirname "$matcha_pass")"
@@ -319,7 +365,7 @@ mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
     mise_env=desktop-macos,work
     run secrets
     assert_success
-    for f in "$opencode_env" "$opencode_remote" "$ssh_key" "$zellij_token" "$matcha_pass" "$state"; do
+    for f in "$opencode_env" "$opencode_remote" "$opencode_assistant" "$ssh_key" "$zellij_token" "$matcha_pass" "$state"; do
         refute [ -e "$f" ]
     done
     assert_equal "$(cat "$token")" ghp_hand

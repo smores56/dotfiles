@@ -1,9 +1,9 @@
 #!/bin/sh
 # Decrypt secrets/dotfiles.json once (one passphrase prompt) into the mode-600
 # files their consumers read: OpenCode's provider keys, a personal machine's
-# GitHub token, the smortress ssh key, the web terminal's login token, and the
-# matcha password. A work machine installs none of them; its GitHub token is set
-# by hand and never touched.
+# GitHub token, the smortress ssh key, the web terminal's login token, the
+# matcha password and the two OpenCode server passwords. A work machine installs
+# none of them; its GitHub token is set by hand and never touched.
 set -eu
 
 root=$(cd -- "$(dirname -- "$0")/.." && pwd)
@@ -15,10 +15,10 @@ state_dir=${XDG_STATE_HOME:-$HOME/.local/state}
 # process and never inherits a shell. Neuralwatt is a catalog provider and
 # TinyFish a websearch provider, so neither needs a providers block.
 opencode_env=$config/opencode/.env
-# The remote shim authenticates as the owner against smortress's OpenCode
-# server; the password is the agent container's server password (currently
-# the general UI password).
+# The remote shims authenticate as the owner against the coding server and the
+# assistant; each file is its own server's password.
 opencode_remote=$config/opencode/remote-password
+opencode_assistant=$config/opencode/assistant-password
 token=$config/gh/token
 ssh_key=$HOME/.ssh/id_smortress
 # One decrypt at bootstrap rather than one YubiKey touch per attach: the token
@@ -65,7 +65,7 @@ case ",${MISE_ENV-}," in
 esac
 if [ "$(uname -s)" = Darwin ]; then work=1; fi
 if [ -n "$work" ]; then
-    rm -f "$opencode_env" "$opencode_remote" "$ssh_key" "$zellij_token" "$matcha_pass" "$state"
+    rm -f "$opencode_env" "$opencode_remote" "$opencode_assistant" "$ssh_key" "$zellij_token" "$matcha_pass" "$state"
     rm -f "$config/sops/fido2-identity.txt" "$config/sops/keys.age" "$config/sops/age/keys.txt"
     rm -f "$HOME"/.ssh/id_smortress_sudo*
     log "work machine: removed the cipher's secrets and installed none"
@@ -99,11 +99,13 @@ zellij_marker=
 matcha_marker=
 opencode_marker=
 opencode_remote_marker=
+opencode_assistant_marker=
 if [ -n "$state_line" ]; then
     # <cipher sha> <token marker> <ssh key marker> <zellij marker> <matcha
-    # marker> <opencode marker> <opencode remote marker>; a missing marker
-    # forces a decrypt, so a state from an older script still settles.
-    read -r have token_marker ssh_key_marker zellij_marker matcha_marker opencode_marker opencode_remote_marker _rest <<EOF
+    # marker> <opencode marker> <opencode remote marker> <assistant marker>; a
+    # missing marker forces a decrypt, so a state from an older script still
+    # settles.
+    read -r have token_marker ssh_key_marker zellij_marker matcha_marker opencode_marker opencode_remote_marker opencode_assistant_marker _rest <<EOF
 $state_line
 EOF
 fi
@@ -124,6 +126,11 @@ if ! $prune && [ "$want" = "$have" ]; then
         none) opencode_remote_ok=yes ;;
         yes) [ -s "$opencode_remote" ] && { chmod 600 "$opencode_remote"; opencode_remote_ok=yes; } ;;
     esac
+    opencode_assistant_ok=no
+    case $opencode_assistant_marker in
+        none) opencode_assistant_ok=yes ;;
+        yes) [ -s "$opencode_assistant" ] && { chmod 600 "$opencode_assistant"; opencode_assistant_ok=yes; } ;;
+    esac
     ssh_key_ok=no
     case $ssh_key_marker in
         yes) [ -s "$ssh_key" ] && { chmod 600 "$ssh_key"; ssh_key_ok=yes; } ;;
@@ -142,7 +149,7 @@ if ! $prune && [ "$want" = "$have" ]; then
     esac
     if [ "$token_ok" = yes ] && [ "$ssh_key_ok" = yes ] \
             && [ "$zellij_ok" = yes ] && [ "$matcha_ok" = yes ] && [ "$opencode_ok" = yes ] \
-            && [ "$opencode_remote_ok" = yes ]; then
+            && [ "$opencode_remote_ok" = yes ] && [ "$opencode_assistant_ok" = yes ]; then
         exit 0
     fi
 fi
@@ -181,6 +188,7 @@ ssh_key_value=$(printf '%b' "$(value_of SMORTRESS_SSH_KEY)")
 zellij_value=$(value_of ZELLIJ_WEB_TOKEN)
 pat=$(value_of "$pat_name")
 opencode_password=$(value_of OPENCODE_SERVICE_PASSWORD)
+assistant_password=$(value_of OPENCODE_ASSISTANT_PASSWORD)
 
 if [ -z "$neuralwatt" ] || [ -z "$tinyfish" ] || [ -z "$ssh_key_value" ]; then
     log "$cipher needs NEURALWATT_API_KEY, TINYFISH_API_KEY and SMORTRESS_SSH_KEY; leaving the secrets alone"
@@ -207,8 +215,8 @@ write_private() {  # write_private <path> <line>...: atomic, mode 600
 # the shared service gets them from `opencode service set env`.
 write_private "$opencode_env" "NEURALWATT_API_KEY=$neuralwatt" "TINYFISH_API_KEY=$tinyfish"
 opencode_marker=yes
-# The remote default authenticates as the owner; the wrapper reads this file and
-# hands it to the CLI as OPENCODE_PASSWORD.
+# The remote defaults authenticate as the owner; each wrapper reads its own file
+# and hands it to the CLI as OPENCODE_PASSWORD.
 opencode_remote_marker=none
 if [ -n "$opencode_password" ]; then
     write_private "$opencode_remote" "$opencode_password"
@@ -216,6 +224,16 @@ if [ -n "$opencode_password" ]; then
 elif $prune; then
     rm -f "$opencode_remote"
     log "$cipher has no OPENCODE_SERVICE_PASSWORD; removed $opencode_remote"
+fi
+# The coding and assistant servers take separate passwords; a missing assistant
+# key never falls back to the coding one.
+opencode_assistant_marker=none
+if [ -n "$assistant_password" ]; then
+    write_private "$opencode_assistant" "$assistant_password"
+    opencode_assistant_marker=yes
+elif $prune; then
+    rm -f "$opencode_assistant"
+    log "$cipher has no OPENCODE_ASSISTANT_PASSWORD; removed $opencode_assistant"
 fi
 write_private "$ssh_key" "$ssh_key_value"
 ssh_key_marker=yes
@@ -269,5 +287,5 @@ else
 fi
 
 mkdir -p "$(dirname "$state")"
-printf '%s %s %s %s %s %s %s\n' "$want" "$token_marker" "$ssh_key_marker" "$zellij_marker" "$matcha_marker" "$opencode_marker" "$opencode_remote_marker" >"$state"
-log "wrote the OpenCode provider keys and the remote server password"
+printf '%s %s %s %s %s %s %s %s\n' "$want" "$token_marker" "$ssh_key_marker" "$zellij_marker" "$matcha_marker" "$opencode_marker" "$opencode_remote_marker" "$opencode_assistant_marker" >"$state"
+log "wrote the OpenCode provider keys and the two server passwords"

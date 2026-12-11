@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
-"""Seed OpenCode Desktop's server list with the owner's remote server.
+"""Seed OpenCode Desktop's server list with the owner's remote servers.
 
 The desktop app keeps its server list and Home selection in its own SQLite
 store (`drafts.sqlite`), not in a dotfile; the Add server dialog writes the
 same rows. The launcher runs this before the app starts, when the store is
-closed, so a fresh install opens with the remote server already listed and
+closed, so a fresh install opens with the coding server already listed and
 Home selected on it.
 
-The store is app state and stays the app's: the server is added only while it
-is missing, the password follows `remote-password`, and a selection the user
-makes later is left alone. The app ignores `drafts.sqlite` while legacy
-`.dat` files are present, so this skips those; it also skips the CLI's
-database, which shares the filename.
+The store is app state and stays the app's: a server is added only while it is
+missing, its password follows the password file on the command line, and a
+selection the user makes later is left alone. The app ignores `drafts.sqlite`
+while legacy `.dat` files are present, so this skips those; it also skips the
+CLI's database, which shares the filename.
 
 usage: opencode-desktop-seed <drafts.sqlite> <server-url> <password-file>
 """
@@ -37,7 +37,10 @@ STATE_MIGRATION = "20260906234220_state"
 
 DATA_SUFFIXES = ("", "-wal", "-shm")
 
-DISPLAY_NAMES = {"opencode.stonecat-jazz.ts.net": "smortress"}
+DISPLAY_NAMES = {
+    "agent.stonecat-jazz.ts.net": "smortress",
+    "assistant.stonecat-jazz.ts.net": "assistant",
+}
 
 
 def fail(message: str) -> int:

@@ -5,6 +5,7 @@ load helpers
 
 setup() {
     script=$dotfiles_root/personal/.local/bin/opencode
+    assistant_script=$dotfiles_root/personal/.local/bin/opencode-assistant
     local_script=$dotfiles_root/personal/.local/bin/opencode-local
     bin=$BATS_TEST_TMPDIR/bin
     home=$BATS_TEST_TMPDIR/home
@@ -30,19 +31,21 @@ printf '%s\n' "${FAKE_HOSTNAME:-smorespro}"
 EOF
     chmod +x "$home/.opencode/bin/opencode" "$bin/uname"
     export PATH=$bin:$PATH HOME=$home XDG_CONFIG_HOME=$home/.config
-    unset OPENCODE_REMOTE_URL OPENCODE_LOCAL OPENCODE_PASSWORD FAKE_HOSTNAME FAKE_SERVICE_UP
+    unset OPENCODE_REMOTE_URL OPENCODE_ASSISTANT_REMOTE_URL OPENCODE_LOCAL OPENCODE_PASSWORD \
+        FAKE_HOSTNAME FAKE_SERVICE_UP
 }
 
 password_file() { printf '%s/.config/opencode/remote-password' "$home"; }
+assistant_password_file() { printf '%s/.config/opencode/assistant-password' "$home"; }
 local_service() { printf '{"password":"local-pw"}\n' >"$home/.config/opencode/service.json"; }
 
-@test "the default runs the installed binary against smortress" {
+@test "the default runs the installed binary against the agent server" {
     printf 'pw-test\n' >"$(password_file)"
     run sh "$script" run hello
     assert_success
     run cat "$CALLS"
     assert_line 'arg=--server'
-    assert_line 'arg=https://opencode.stonecat-jazz.ts.net'
+    assert_line 'arg=https://agent.stonecat-jazz.ts.net'
     assert_line 'arg=run'
     assert_line 'arg=hello'
     assert_line 'password=pw-test'
@@ -115,7 +118,7 @@ local_service() { printf '{"password":"local-pw"}\n' >"$home/.config/opencode/se
     assert_line 'arg=https://example.test'
     run grep -c '^arg=--server$' "$CALLS"
     assert_output 1
-    refute_line 'arg=https://opencode.stonecat-jazz.ts.net'
+    refute_line 'arg=https://agent.stonecat-jazz.ts.net'
 }
 
 @test "--standalone is the caller's private server" {
@@ -168,4 +171,84 @@ local_service() { printf '{"password":"local-pw"}\n' >"$home/.config/opencode/se
     assert_output --partial "no binary at $home/.opencode/bin/opencode"
     run test -e "$CALLS"
     assert_failure
+}
+
+# --- the assistant client -----------------------------------------------------
+
+@test "the assistant runs against assistant.stonecat-jazz.ts.net with its own password" {
+    printf 'assistant-pw\n' >"$(assistant_password_file)"
+    run sh "$assistant_script" run hello
+    assert_success
+    run cat "$CALLS"
+    assert_line 'arg=--server'
+    assert_line 'arg=https://assistant.stonecat-jazz.ts.net'
+    assert_line 'arg=run'
+    assert_line 'arg=hello'
+    assert_line 'password=assistant-pw'
+}
+
+# The coding password is never a fallback: the assistant names its own missing
+# file and runs nothing, even when the coding file exists.
+@test "the assistant never reads the coding server's password" {
+    printf 'coding-pw\n' >"$(password_file)"
+    run sh "$assistant_script" run hello
+    assert_failure
+    assert_output --partial "no server password at $home/.config/opencode/assistant-password"
+    assert_output --partial "OPENCODE_ASSISTANT_PASSWORD"
+    run test -e "$CALLS"
+    assert_failure
+}
+
+@test "the assistant keeps its own password when both files are present" {
+    printf 'coding-pw\n' >"$(password_file)"
+    printf 'assistant-pw\n' >"$(assistant_password_file)"
+    run sh "$assistant_script" run hello
+    assert_success
+    run cat "$CALLS"
+    assert_line 'password=assistant-pw'
+    refute_line 'password=coding-pw'
+}
+
+# The assistant is not the local coding service: smortress still goes remote.
+@test "the assistant stays remote on the server host" {
+    printf 'assistant-pw\n' >"$(assistant_password_file)"
+    run env FAKE_HOSTNAME=smortress sh "$assistant_script" run hello
+    assert_success
+    run cat "$CALLS"
+    assert_line 'arg=https://assistant.stonecat-jazz.ts.net'
+}
+
+@test "the assistant's explicit server is the caller's, not stacked" {
+    run sh "$assistant_script" --server https://example.test api server.info
+    assert_success
+    run cat "$CALLS"
+    assert_line 'arg=https://example.test'
+    refute_line 'arg=https://assistant.stonecat-jazz.ts.net'
+    run grep -c '^arg=--server$' "$CALLS"
+    assert_output 1
+
+    : >"$CALLS"
+    run sh "$assistant_script" --standalone run hello
+    assert_success
+    run cat "$CALLS"
+    assert_line 'arg=--standalone'
+    refute_line 'arg=--server'
+}
+
+@test "a local-management command stays on the assistant machine too" {
+    run sh "$assistant_script" service status
+    assert_success
+    run cat "$CALLS"
+    assert_line 'arg=service'
+    assert_line 'arg=status'
+    refute_line 'arg=--server'
+    assert_line 'password='
+}
+
+@test "the assistant URL can be overridden without editing the script" {
+    printf 'assistant-pw\n' >"$(assistant_password_file)"
+    run env OPENCODE_ASSISTANT_REMOTE_URL=https://example.test sh "$assistant_script" run hello
+    assert_success
+    run cat "$CALLS"
+    assert_line 'arg=https://example.test'
 }

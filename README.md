@@ -151,11 +151,14 @@ them into mode-600 files that only their one consumer reads.
 | `GITHUB_PERSONAL_PAT` | fine-grained: Contents read/write on my repos, Issues read/write on `smores56/ai-sdlc-state` | `~/.config/gh/token` on personal machines |
 | `SMORTRESS_SSH_KEY` | one ECDSA P-384 private key for `ssh smortress` (the interim type until the fleet's sshd parses the ML-DSA hybrid); revoking a laptop is a tailnet change, rotating the key one sops edit | `~/.ssh/id_smortress`, mode 600 |
 | `ZELLIJ_WEB_TOKEN` | the smortress web terminal's login token (`zellij web --create-token`); it never expires, so this file is the one credential a machine keeps | `~/.config/zellij/web-token`, mode 600, read by `zellij-remote` |
-| `OPENCODE_SERVICE_PASSWORD` | the smortress OpenCode server password (the agent container's server password; currently its general UI password) | `~/.config/opencode/remote-password`, mode 600, read by the `opencode` remote shim and the desktop launcher's seed helper |
+| `OPENCODE_SERVICE_PASSWORD` | the coding OpenCode server's password (the host service the phone pairs with at `agent.*`) | `~/.config/opencode/remote-password`, mode 600, read by the `opencode` remote shim and the desktop launcher's seed helper |
+| `OPENCODE_ASSISTANT_PASSWORD` | the assistant OpenCode server's password, the same value as homelab's `agent-ui-assistant-password.yaml` | `~/.config/opencode/assistant-password`, mode 600, read by the `opencode-assistant` shim and the desktop launcher's seed helper |
 
 `ZELLIJ_WEB_TOKEN` is optional: a cipher without it leaves no token file and
 `zellij-remote` says so, rather than failing a bootstrap for a machine that
-never attaches to the terminal.
+never attaches to the terminal. The two OpenCode passwords are optional in the
+same way: a cipher without one leaves no file, and the matching wrapper names
+the path it expected.
 
 On a personal machine, `NEURALWATT_API_KEY`, `TINYFISH_API_KEY` and
 `SMORTRESS_SSH_KEY` are required: a cipher without one of them fails the run
@@ -179,18 +182,22 @@ The global rules are `common/.config/opencode/AGENTS.md`, linked into place as
 `~/.claude/skills`.
 
 On a personal machine `opencode` is a shim in `~/.local/bin`: it runs the owner's
-installed binary against `https://opencode.stonecat-jazz.ts.net` with the
-password above. `smortress` runs its local service, and `OPENCODE_LOCAL=1` or
-`opencode-local` keeps the local service on `smorespro`. The work Mac has no
-remote route.
+installed binary against `https://agent.stonecat-jazz.ts.net` with the coding
+password above. `opencode-assistant` is its sibling for
+`https://assistant.stonecat-jazz.ts.net`, with its own password file and no
+fallback to the coding one. `smortress` runs its local coding service, and
+`OPENCODE_LOCAL=1` or `opencode-local` keeps that local service on `smorespro`.
+The work Mac has no remote route: there `opencode` is the local client, and its
+`a` abbreviation runs it.
 
 The desktop app keeps its own server list in its app data, not in a dotfile.
-`opencode-desktop` seeds it from the same password file before the app starts,
-while the store is closed: smortress is added and Home starts on it when the
-stored selection is empty, local, or gone; another remote the user picked is
-left alone. The seed is idempotent, refreshes the stored password after a
-rotation, and keeps the store's directory at mode 700 because the app keeps the
-password there. `OPENCODE_LOCAL=1` and `smortress` skip it.
+`opencode-desktop` seeds both entries from the two password files before the app
+starts, while the store is closed: the coding server (`agent.*`) is Home's
+default when the stored selection is empty, local, or gone, the assistant is
+added beside it, and another remote the user picked is left alone. The seed is
+idempotent, refreshes the stored passwords after a rotation, and keeps the
+store's directory at mode 700 because the app keeps the passwords there.
+`OPENCODE_LOCAL=1` and `smortress` skip it.
 
 The desktop app is the self-updating AppImage in `~/Applications`, started by
 `opencode-desktop` from the `desktop-linux` group. The app owns its updates, so

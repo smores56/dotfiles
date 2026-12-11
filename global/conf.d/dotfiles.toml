@@ -55,6 +55,7 @@ exclude = [".agents/**"]
 [dotfile_groups.personal.entries]
 "~/.config/fish/conf.d/85-personal.fish" = { mode = "template" }
 "~/.config/git/machine.inc" = { mode = "template" }
+"~/.local/bin/opencode-assistant" = {}
 
 # smoreswork only: its git identity, work env and fish, and Claude Code, which
 # runs on no other machine.

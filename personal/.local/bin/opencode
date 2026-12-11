@@ -1,5 +1,6 @@
 #!/bin/sh
-# Default the owner's OpenCode client at smortress, with a local escape.
+# Default the owner's coding OpenCode client at agent.stonecat-jazz.ts.net, with
+# a local escape.
 #
 # The server is the same one the phone pairs with: `opencode --server` selects
 # it and OPENCODE_PASSWORD authenticates as the owner. The password is the
@@ -13,7 +14,7 @@ set -eu
 
 real=$HOME/.opencode/bin/opencode
 config=${XDG_CONFIG_HOME:-$HOME/.config}
-url=${OPENCODE_REMOTE_URL:-https://opencode.stonecat-jazz.ts.net}
+url=${OPENCODE_REMOTE_URL:-https://agent.stonecat-jazz.ts.net}
 password_file=$config/opencode/remote-password
 local_url=http://127.0.0.1:49374
 
