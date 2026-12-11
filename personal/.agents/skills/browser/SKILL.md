@@ -5,22 +5,36 @@ description: Drive the headless Chromium on smortress — navigate, click, type,
 
 # browser
 
-A headless Chromium runs as a user service on smortress and exposes CDP on
-`127.0.0.1:9222`. Drive it with **`agent-browser`** (a 22 MB static Rust CLI).
-`agent-browser` never launches its own browser here — it attaches to the service,
-so screenshots, cookies and logins are shared between calls.
+A headless Chromium runs as a **system Podman Quadlet** on smortress and exposes
+CDP on `127.0.0.1:9222`. Drive it with **`agent-browser`** (a 22 MB static Rust
+CLI). `agent-browser` never launches its own browser here — it attaches to the
+container, so screenshots, cookies and logins are shared between calls.
 
 ## The service
 
 ```bash
-systemctl --user status chromium-cdp     # active = CDP on 127.0.0.1:9222
-systemctl --user restart chromium-cdp    # after changing its unit
+systemctl status browser     # active = CDP on 127.0.0.1:9222 (needs sudo)
+podman logs browser          # Chromium's stderr
+curl -s 127.0.0.1:9222/json/version
 ```
 
-`~/.config/systemd/user/chromium-cdp.service` runs
-`~/.local/share/chromium-cdp/chrome-linux64/chrome` with
-`LD_LIBRARY_PATH=~/.local/share/webdriver/lib` (this immutable OS lacks the
-X/GTK/audio libs Chromium links against). `linger` is on, so it starts at boot.
+The unit is `hosts/server/units/quadlet/browser.container` in the `homelab` repo
+and reaches `/usr/share/containers/systemd/browser.container` as part of the
+runtime sysext, so a change ships by merging, publishing the sysext, then
+`sudo systemctl start sysext-update.service` and `sudo systemctl daemon-reload` on
+the host. The image is `ghcr.io/smores56/homelab/browser:latest` (upstream
+`docker.io/chromedp/headless-shell`, `AutoUpdate=registry`).
+
+Two things the unit carries for CJK, and why: the image ships DejaVu and no
+fontconfig default, so the fonts directory is bind-mounted read-only
+(`Volume=/usr/share/fonts/google-noto-sans-cjk-vf-fonts:...`). The font itself
+arrives via the same sysext (`google-noto-sans-cjk-vf-fonts` in
+`hosts/server/sysext/packages.txt`). **Never bind a single file** under
+`/usr/share`: Podman refuses the mount when the path is absent, and the container
+crash-loops. A missing directory mounts empty instead.
+
+The profile is container-local and there is no state dataset, so a container
+restart forgets cookies and logins.
 
 ## Usage
 
@@ -71,13 +85,16 @@ To use the shared browser instead of launching its own, attach in Python:
 - agent-browser: replace `~/.local/bin/agent-browser` with a new pinned release
   (`github.com/vercel-labs/agent-browser/releases`). It is pre-1.0 — pin, and
   smoke-test `open` + `snapshot -i` + `screenshot` after any bump.
-- Chromium: copy a newer `~/.cache/ms-playwright/chromium-*/chrome-linux64` to
-  `~/.local/share/chromium-cdp/`, update the unit's path, restart the service.
-- Missing libs after an OS update: `browser doctor`, then re-download the RPMs
-  (see the comment in the service file).
+- Chromium: bump the pinned tag in `scripts/quadlet-images.sh` (the mirror job
+  pushes `ghcr.io/smores56/homelab/browser:latest`), then let
+  `AutoUpdate=registry` pull it or `sudo systemctl restart browser`.
+- Missing libs in the fallback: `browser doctor`, then re-download the RPMs into
+  `~/.local/share/webdriver/lib`.
 
 ## Known blocks from this host
 
 - Google `/search` → `google.com/sorry` captcha; homepage and doodles are fine.
-- DuckDuckGo lite/html endpoints error out. Brave Search and Bing work.
+- DuckDuckGo `html.duckduckgo.com` renders an interstitial from here; Bing works.
 - For finding pages prefer the `websearch` tool, then open the URL here.
+- The container runs software WebGL only (no GPU); WebGL-heavy pages log a
+  deprecation warning but still render.
