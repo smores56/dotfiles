@@ -183,7 +183,7 @@ setup_file() {
     use_home base-home
     run python3 -c 'import json,sys; print(json.load(open(sys.argv[1])))' "$h/.claude/settings.json"
     assert_output "{'theme': 'dark', 'autoMemoryEnabled': False}"
-    for target in .zshenv .config/shell/env.sh .config/fish/config.fish \
+    for target in .zshenv .config/shell/env.sh .config/fish/conf.d/90-config.fish \
         .config/fish/conf.d/20-abbreviations.fish .config/helix/config.toml \
         .config/helix/languages.toml \
         .config/yazi/yazi.toml \
@@ -201,11 +201,9 @@ setup_file() {
     else
         run links_into_repo "$h/.config/lazygit/config.yml"
         assert_success
-        # The base lane carries the hourly fetch on every Linux host.
-        run links_into_repo "$h/.config/systemd/user/git-fetch.timer"
-        assert_success
-        run links_into_repo "$h/.config/systemd/user/git-fetch.service"
-        assert_success
+        # The hourly fetch is a bootstrap unit now, not a linked file.
+        run test -e "$h/.config/systemd/user/git-fetch.timer"
+        assert_failure
     fi
     # zellij's config is rendered so one environment can size the window's
     # font; without that var the terminal block keeps zellij's own size.
@@ -510,31 +508,12 @@ setup_file() {
         assert_success
         run test -f "$h/.config/mimeapps.list"
         assert_success
-        run links_into_repo "$h/.config/systemd/user/wallpapers.timer"
-        assert_success
-        # The sudo tap on smortress signs through this agent: without the unit
-        # the user has no SSH_AUTH_SOCK to forward.
-        run links_into_repo "$h/.config/systemd/user/ssh-agent.service"
-        assert_success
-        # Every touch ends at this laptop's hidraw device, the forwarded agent
-        # included, so this unit is the one that notifies for local and SSH sudo.
-        run links_into_repo "$h/.config/systemd/user/yubikey-touch-detector.service"
-        assert_success
-        run grep -qF -- '-a %h/.ssh/agent.sock' "$h/.config/systemd/user/ssh-agent.service"
-        assert_success
-        # A socket file outlives the boot that made it, and ssh-agent will not
-        # bind over one: without the cleanup every start after a reboot fails.
-        run grep -qF 'rm -f %h/.ssh/agent.sock' "$h/.config/systemd/user/ssh-agent.service"
-        assert_success
-        # A resident handle loads without a touch, so the agent can come up
-        # holding the credentials: without this every reboot leaves it empty and
-        # every sudo afterwards is a password prompt.
-        run grep -qF 'add-sudo-credential.sh' "$h/.config/systemd/user/ssh-agent.service"
-        assert_success
-        # A user unit cannot follow a checkout that moves, and the Linux desktops
-        # keep theirs among the repositories.
-        run grep -qxF 'ExecStartPost=%h/Repos/github.com/smores56/dotfiles/scripts/add-sudo-credential.sh' \
-            "$h/.config/systemd/user/ssh-agent.service"
+        # The desktop units are bootstrap declarations now, not linked files.
+        for unit in ssh-agent.service wallpapers.timer yubikey-touch-detector.service; do
+            run test -e "$h/.config/systemd/user/$unit"
+            assert_failure
+        done
+        run python3 -c 'import sys,tomllib; d=tomllib.load(open(sys.argv[1],"rb")); u=d["bootstrap"]["linux"]["systemd"]["units"]; a=u["ssh-agent"]; assert "-a %h/.ssh/agent.sock" in a["exec_start"], a; assert any("rm -f %h/.ssh/agent.sock" in x for x in a["exec_start_pre"]), a; assert a["exec_start_post"][0].endswith("scripts/add-sudo-credential.sh"), a; assert a["environment"]["SUDO_CREDENTIAL_WAIT"] == "100", a; w=u["wallpapers"]; assert w["start"] is False and w["wanted_by"] == [], w; y=u["yubikey-touch-detector"]; assert y["start"] is False, y; t=u["wallpapers-timer"]; assert t["on_unit_inactive_sec"] == "3h" and t["unit"] == "wallpapers", t; assert "OnStartupSec=2min" in d["bootstrap"]["files"]["~/.config/systemd/user/dev.mise.wallpapers-timer.timer.d/startup.conf"]["content"]; assert "--notify" in u["yubikey-touch-detector"]["exec_start"]' "$dotfiles_root/global/mise.desktop-linux.toml"
         assert_success
         run grep -q 'SSH_AUTH_SOCK' "$h/.config/shell/env.d/10-ssh-agent.sh"
         assert_success
@@ -1019,38 +998,6 @@ mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
     assert_success
 }
 
-# A fresh host links the wallpaper timer but never enables it, and the wallpaper
-# cache has no other way to come up.
-@test "the bootstrap enables and starts the Linux user units" {
-    task_home units Linux
-    run run_task
-    assert_success
-    for unit in ssh-agent.service yubikey-touch-detector.service wallpapers.timer git-fetch.timer; do
-        run grep -qx "systemctl --user enable --quiet $unit" "$calls"
-        assert_success
-        run grep -qx "systemctl --user start $unit" "$calls"
-        assert_success
-    done
-}
-
-# `enable` rewrites the wants symlink and `start` is a bus round trip, so a run
-# on an already-running unit must not repeat either. The units are checked one by
-# one: git maintenance starts its own timers from the same shim.
-@test "the bootstrap leaves already-running user units alone" {
-    task_home units-up Linux
-    printf '%s\n' ssh-agent.service yubikey-touch-detector.service wallpapers.timer git-fetch.timer >"$h/systemd-state"
-    run run_task
-    assert_success
-    for unit in ssh-agent.service yubikey-touch-detector.service wallpapers.timer git-fetch.timer; do
-        run grep -E "^systemctl --user (enable|start)( [^ ]+)* $unit$" "$calls"
-        assert_failure
-        run grep -qx "systemctl --user is-enabled --quiet $unit" "$calls"
-        assert_success
-        run grep -qx "systemctl --user is-active --quiet $unit" "$calls"
-        assert_success
-    done
-}
-
 # Background maintenance is per-user state: git's scheduler plus a registration
 # for every checkout. The bootstrap is the only step that can create both, and
 # registration is idempotent, so re-runs only pick up new clones.
@@ -1094,7 +1041,7 @@ mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
     mkdir -p "$co"
     cp -a "$dotfiles_root/scripts" "$co/scripts"
     printf '#!/bin/sh\nexit 1\n' >"$co/scripts/decrypt-secrets.sh"
-    printf '#!/bin/sh\n: >"%s/later-step"\n' "$BATS_TEST_TMPDIR" >"$co/scripts/add-sudo-credential.sh"
+    printf '#!/bin/sh\n: >"%s/later-step"\n' "$BATS_TEST_TMPDIR" >"$co/scripts/check-sudo-pins.sh"
     task_script=$co/scripts/bootstrap-task.sh
     run run_task
     assert_failure
@@ -1195,7 +1142,7 @@ mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
 @test "the bootstrap turns off the scheduled prefetch" {
     task_home maintenance-prefetch Linux
     mkdir -p "$h/.config/systemd/user"
-    : >"$h/.config/systemd/user/git-fetch.timer"
+    : >"$h/.config/systemd/user/dev.mise.git-fetch-timer.timer"
     root=$BATS_TEST_TMPDIR/repos-prefetch
     git init -q "$root/github.com/me/plain"
     run run_task SMORES_REPOS_ROOT="$root"
@@ -1210,7 +1157,7 @@ mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
 @test "a Mac bootstrap turns off the scheduled prefetch" {
     task_home maintenance-prefetch-mac Darwin
     mkdir -p "$h/Library/LaunchAgents"
-    : >"$h/Library/LaunchAgents/dev.sammohr.git-fetch.plist"
+    : >"$h/Library/LaunchAgents/dev.mise.git-fetch.plist"
     root=$BATS_TEST_TMPDIR/repos-prefetch-mac
     git init -q "$root/github.com/me/plain"
     run run_task SMORES_REPOS_ROOT="$root"
@@ -1221,28 +1168,11 @@ mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
     assert_output false
 }
 
-# A fresh host has the fetch timer linked but never enabled, so nothing refreshes
-# origin/* until someone fetches by hand.
-@test "the bootstrap enables the hourly fetch timer" {
-    task_home fetch-linux Linux
-    run run_task
-    assert_success
-    run grep -q 'systemctl --user enable --quiet git-fetch.timer' "$calls"
-    assert_success
-    run grep -q 'systemctl --user start git-fetch.timer' "$calls"
-    assert_success
-}
-
-# The unit is the whole job: one for-each-repo line over the registered list.
-# A gc started from an unattended fetch is the disruptive case, so it is off.
-@test "the fetch unit runs the fetch script and the timer catches up" {
-    unit=$dotfiles_root/common/.config/systemd/user/git-fetch.service
-    timer=$dotfiles_root/common/.config/systemd/user/git-fetch.timer
-    run grep -qx 'ExecStart=%h/.local/bin/git-fetch-all' "$unit"
-    assert_success
-    run grep -q '^OnCalendar=' "$timer"
-    assert_success
-    run grep -q '^Persistent=true' "$timer"
+# The timer is the whole job: one fixed hourly tick over the registered list.
+# The service is declared stopped, so only the timer starts it, and the start
+# limits are carried by a drop-in because systemd has no bootstrap key for them.
+@test "the fetch timer and service are declared for bootstrap" {
+    run python3 -c 'import sys,tomllib; d=tomllib.load(open(sys.argv[1],"rb")); u=d["bootstrap"]["linux"]["systemd"]["units"]; s=u["git-fetch"]; t=u["git-fetch-timer"]; assert s["exec_start"] == "~/.local/bin/git-fetch-all", s; assert s["type"] == "oneshot" and s["start"] is False and s["wanted_by"] == [], s; assert t["on_calendar"] == "*-*-* *:17:00", t; assert t["persistent"] is True and t["unit"] == "git-fetch" and t["start"] is False, t; f=d["bootstrap"]["files"]["~/.config/systemd/user/dev.mise.git-fetch.service.d/limits.conf"]["content"]; assert "StartLimitBurst=3" in f, f' "$dotfiles_root/global/config.toml"
     assert_success
 }
 
@@ -1592,53 +1522,52 @@ push_dotfiles_files() {
     assert_success
 }
 
-# The personal tailscale and ssh-agent route lives outside the checkout once
-# loaded, so the bootstrap has to remove the jobs, wrappers and node state.
-@test "a Mac bootstrap removes the retired personal route" {
-    task_home old-route Darwin
-    mkdir -p "$h/Library/LaunchAgents" "$h/.local/state/tailscale"
-    : >"$h/Library/LaunchAgents/dev.sammohr.tailscaled.plist"
-    : >"$h/Library/LaunchAgents/dev.sammohr.ssh-agent.plist"
-    : >"$h/.local/bin/tailscale"
-    : >"$h/.local/bin/tailscaled"
-    : >"$h/.local/bin/ssh-agent-smortress"
-    : >"$h/.local/state/tailscale/tailscaled.state"
-    run run_task
+# The retired route must never exist on the Mac: the work group asserts the
+# wrappers and plists absent, and the final hook boots out the loaded jobs.
+@test "the retired personal route is asserted absent" {
+    run python3 -c 'import sys,tomllib; d=tomllib.load(open(sys.argv[1],"rb"))["dotfile_groups"]["work"]["entries"]; want=["~/Library/LaunchAgents/dev.sammohr.tailscaled.plist","~/Library/LaunchAgents/dev.sammohr.git-fetch.plist","~/Library/LaunchAgents/dev.sammohr.ssh-agent.plist","~/.local/bin/tailscale","~/.local/bin/tailscaled","~/.local/bin/ssh-agent-smortress"]; missing=[k for k in want if d.get(k,{}).get("mode") != "absent"]; assert not missing, missing' "$dotfiles_root/global/conf.d/dotfiles.toml"
     assert_success
-    for label in dev.sammohr.tailscaled dev.sammohr.ssh-agent; do
-        run grep -q "launchctl bootout gui/$(id -u) $label" "$calls"
-        assert_success
-    done
-    for f in "$h/.local/bin/tailscale" "$h/.local/bin/tailscaled" \
-        "$h/.local/bin/ssh-agent-smortress" \
-        "$h/Library/LaunchAgents/dev.sammohr.tailscaled.plist" \
-        "$h/Library/LaunchAgents/dev.sammohr.ssh-agent.plist" \
-        "$h/.local/state/tailscale"; do
-        run test -e "$f"
-        assert_failure
-    done
+    run grep -q 'retire-old-units.sh' "$dotfiles_root/global/conf.d/bootstrap.toml"
+    assert_success
+    run grep -q 'tailscale' "$dotfiles_root/global/conf.d/bootstrap.toml"
+    assert_failure
+    run grep -q 'remove_old_work_route' "$dotfiles_root/scripts/bootstrap-task.sh"
+    assert_failure
 }
 
-# The agent is the Mac's replacement for the prefetch's missing ref update.
-@test "the bootstrap loads the Mac fetch agent" {
-    task_home mac-agent Darwin
-    mkdir -p "$h/Library/LaunchAgents"
-    : >"$h/Library/LaunchAgents/dev.sammohr.git-fetch.plist"
-    run run_task
+# Retirement records ownership before the prune, then removes those units and
+# leaves a distro or user unit with the same name alone.
+@test "retirement touches only checkout-owned old units" {
+    h=$BATS_TEST_TMPDIR/retire-home
+    co=$BATS_TEST_TMPDIR/retire-checkout
+    mkdir -p "$h/.config/systemd/user" "$h/bin" "$co/common/.config/systemd/user"
+    printf '#!/bin/sh\nprintf "%%s\\n" "$*" >>"$CALLS"\n' >"$h/bin/systemctl"
+    chmod +x "$h/bin/systemctl"
+    ln -s "$co/common/.config/systemd/user/git-fetch.timer" "$h/.config/systemd/user/git-fetch.timer"
+    : >"$h/.config/systemd/user/ssh-agent.service"
+    calls=$BATS_TEST_TMPDIR/retire-calls
+    : >"$calls"
+    run env -i HOME="$h" PATH="$h/bin:/usr/bin:/bin" CALLS="$calls" \
+        sh "$dotfiles_root/scripts/retire-old-units.sh" record "$co"
     assert_success
-    run grep -q "launchctl bootstrap gui/$(id -u) $h/Library/LaunchAgents/dev.sammohr.git-fetch.plist" "$calls"
+    run env -i HOME="$h" PATH="$h/bin:/usr/bin:/bin" CALLS="$calls" \
+        sh "$dotfiles_root/scripts/retire-old-units.sh" apply "$co"
     assert_success
+    run test -e "$h/.config/systemd/user/git-fetch.timer"
+    assert_failure
+    run test -f "$h/.config/systemd/user/ssh-agent.service"
+    assert_success
+    run grep -q 'stop git-fetch.timer' "$calls"
+    assert_success
+    run grep -q 'ssh-agent.service' "$calls"
+    assert_failure
 }
 
-# The plist is the whole job: an hourly calendar, the shared script, and a
-# bounded log because launchd discards stdio. Parse it, do not grep it: XML a
-# Linux gate never feeds to launchd must still fail here.
-@test "the Mac fetch agent runs hourly and logs" {
-    plist=$dotfiles_root/common/Library/LaunchAgents/dev.sammohr.git-fetch.plist
-    run python3 -c 'import plistlib,sys; d=plistlib.load(open(sys.argv[1],"rb")); a=" ".join(d["ProgramArguments"]); assert d["StartCalendarInterval"] == {"Minute": 17}, d["StartCalendarInterval"]; assert "git-fetch-all" in a, a; assert "Library/Logs/git-fetch.log" in a, a; assert "umask 077" in a, a' "$plist"
-    assert_success
-    # The base lane carries it for macOS only.
-    run grep -q 'dev.sammohr.git-fetch.plist.*os = "macos"' "$dotfiles_root/global/conf.d/dotfiles.toml"
+# The agent is the Mac's replacement for the prefetch's missing ref update: an
+# hourly calendar, the shared script, and a bounded log because launchd discards
+# stdio.
+@test "the Mac fetch agent is declared for bootstrap" {
+    run python3 -c 'import sys,tomllib; d=tomllib.load(open(sys.argv[1],"rb")); a=d["bootstrap"]["macos"]["launchd"]["agents"]["git-fetch"]; args=" ".join(a["args"]); assert a["program"] == "/bin/sh", a; assert a["start_calendar_interval"] == [{"minute": 17}], a; assert "git-fetch-all" in args and "Library/Logs/git-fetch.log" in args and "umask 077" in args, args' "$dotfiles_root/global/config.toml"
     assert_success
 }
 

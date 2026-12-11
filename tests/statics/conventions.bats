@@ -7,13 +7,13 @@ load ../shell-scripts-lib
 
 # The verbs scripts/ starts with. A new operation reuses one, so the same act
 # reads the same in scripts/ and tests/; a new verb is a deliberate addition.
-verbs='add bootstrap build check decrypt detect install link migrate prune'
+verbs='add bootstrap build check decrypt detect install link migrate prune retire'
 
 # A script's suite is tests/<name>.bats. These are the declared exceptions: the
 # suites that cover a script under another name, and the scripts another layer
 # runs with no unit suite of their own. script=suite pairs, not an associative
 # array: macOS ships bash 3.2, which bats runs under there.
-suite_of='bootstrap.sh=bootstrap-script install-mise.sh=bootstrap-task install-desktop-theme.sh=desktop-theme'
+suite_of='bootstrap.sh=bootstrap-script install-mise.sh=bootstrap-task install-desktop-theme.sh=desktop-theme retire-old-units.sh=bootstrap-task'
 no_suite='build-cbonsai.sh build-yubikey-touch-detector.sh install-bats-libs.sh install-homebrew.sh'
 
 # Every file in the tree, or about to be, that sh or bash runs: a .sh or .bash

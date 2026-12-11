@@ -7,9 +7,11 @@ zellij_terminal_font_size = 15
 [bootstrap.user]
 login_shell = "/bin/zsh"
 
-# mise refuses the group-writable /Applications. AeroSpace's tap needs Ruby 3
-# to evaluate, so it is by hand: brew install --cask nikitabobko/tap/aerospace
-# (HOMEBREW_CASK_OPTS in 25-macos.sh puts it in ~/Applications).
+# mise refuses the group-writable /Applications, so every cask names appdir;
+# HOMEBREW_CASK_OPTS in 25-macos.sh does the same for manual brew installs.
+# AeroSpace's tap is the one
+# cask still installed by hand: the tap's Ruby runs as this user, and a bootstrap
+# that cannot evaluate it would abort before tools and dotfiles.
 [bootstrap.packages]
 "brew-cask:caffeine" = { version = "latest", appdir = "~/Applications" }
 "brew-cask:steam" = { version = "latest", appdir = "~/Applications" }

@@ -6,7 +6,8 @@ for plugin in ~/.local/share/fish-plugins/{pure,async-prompt,done}
 end
 
 # Interactive fish. The environment came from conf.d/00-env.fish and the
-# abbreviations from the rest of conf.d, which fish reads before this file.
+# abbreviations from the other conf.d files; mise owns config.fish and activates
+# there, after this file.
 status is-interactive; or return
 
 # Settings the plugins read when they load.

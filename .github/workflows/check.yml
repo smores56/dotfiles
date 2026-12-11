@@ -29,8 +29,8 @@ jobs:
       - &mise
         uses: jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d # v5.2.9
         with:
-          version: 2026.12.5
-          sha256: 144e9d71401f86e975375a1b466e8ee419f2e0c3f7a5d5d217e436545e1cc624
+          version: 2026.12.6
+          sha256: 78c52668fc94bc7e4b82a902f9a192f80296edd7a04990c4ff4da47d174ccdef
           install: false
       - name: Install the test runner and its assertion libraries
         env:
@@ -50,10 +50,10 @@ jobs:
       matrix:
         include:
           - os: ubuntu-latest
-            sha256: 144e9d71401f86e975375a1b466e8ee419f2e0c3f7a5d5d217e436545e1cc624
+            sha256: 78c52668fc94bc7e4b82a902f9a192f80296edd7a04990c4ff4da47d174ccdef
             disable_tools: ""
           - os: ubuntu-24.04-arm
-            sha256: 6a229559d0f862ab0d336bea6878fe969b4833c3ee334506fb1c9b20c65365c6
+            sha256: 1ce80ad2b79f13e322c33ae25ecb221b1951fc25c85d5c52a19d05d5d6772395
             # Upstream publishes no linux-arm64 asset; the lock coverage check
             # holds its `platforms` list to what upstream publishes.
             disable_tools: github:olastor/age-plugin-fido2-hmac
@@ -62,7 +62,7 @@ jobs:
       - *checkout
       - uses: jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d # v5.2.9
         with:
-          version: 2026.12.5
+          version: 2026.12.6
           sha256: ${{ matrix.sha256 }}
           install: false
       - name: Link the global config the way bootstrap does

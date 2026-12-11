@@ -16,6 +16,9 @@ load ../helpers
             harper) pkg='github:Automattic/harper' ;;
             markdown-oxide) pkg='github:Feel-ix-343/markdown-oxide' ;;
             basedpyright) pkg='pipx:basedpyright' ;;
+            # The launcher installs mise before any config loads; it is not a
+            # pinned [tools] entry.
+            mise) continue ;;
             *) helix_missing="$helix_missing $server(no pin)"; continue ;;
         esac
         grep -qF "\"$pkg\" = " "$dotfiles_root/global/config.toml" || helix_missing="$helix_missing $server($pkg)"

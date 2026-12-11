@@ -323,7 +323,7 @@ cloned, through `~/.config/git/template/hooks/post-checkout`. A personal root is
 only `refs/prefetch/`, so no remote-tracking branch ever moves. That is why the
 prefetch task is off (`maintenance.prefetch.enabled=false` in
 `~/.config/git/local.inc`) and `~/.local/bin/git-fetch-all` runs hourly instead:
-`git-fetch.timer` on Linux, `dev.sammohr.git-fetch` on the Mac. It fetches every
+`dev.mise.git-fetch-timer.timer` on Linux, `dev.mise.git-fetch` on the Mac. It fetches every
 registered remote and prunes branches deleted upstream, then fast-forwards a
 clean checkout sitting on its upstream — a dirty tree, a local commit or a merge
 in progress is left alone. When it moved the dotfiles checkout it runs

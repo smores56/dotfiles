@@ -26,7 +26,7 @@ formatter = { command = "rumdl", args = ["fmt", "--silent", "-"] }
 [[language]]
 name = "toml"
 auto-format = true
-language-servers = ["taplo"]
+language-servers = ["taplo", "mise"]
 
 [language-server.ruff]
 command = "ruff"
@@ -35,6 +35,12 @@ args = ["server"]
 [language-server.taplo]
 command = "taplo"
 args = ["lsp", "stdio"]
+
+# mise checks the mise tables taplo's schema does not know: unknown settings,
+# task dependencies and cycles. Bootstrap installs the binary, not [tools].
+[language-server.mise]
+command = "mise"
+args = ["lsp"]
 
 # harper-ls defaults to a TCP listener; Helix speaks LSP over the process's
 # stdin/stdout, so --stdio is required for the server to answer at all.

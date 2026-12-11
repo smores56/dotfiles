@@ -30,12 +30,6 @@ exclude = ["__pycache__", ".config/sops/**", "/fonts", ".agents/**"]
 # The backup terminal, rendered to match Zellij's terminal block: same font,
 # palette and opacity, and the same per-machine font size.
 "~/.config/ghostty/config" = { mode = "template" }
-# git's prefetch prunes only its own shadow refs; this is the hourly leg that
-# moves origin/*, as one timer on Linux and one LaunchAgent on macOS. Per-file
-# because the desktop-linux group also places files in ~/.config/systemd/user.
-"~/.config/systemd/user/git-fetch.service" = { variants = [{ os = "linux" }] }
-"~/.config/systemd/user/git-fetch.timer" = { variants = [{ os = "linux" }] }
-"~/Library/LaunchAgents/dev.sammohr.git-fetch.plist" = { variants = [{ os = "macos" }] }
 # Google Sans Code v7.001 (googlefonts/googlesans-code, GoogleSansCode-v7.001.zip
 # sha256 eebba2a438882396e8530cad6d6cb80182b0afb6e9e0ad07b7340359a53ba2e9),
 # renamed because mise reads "[MONO,wght]" as a glob. Only the desktop-linux
@@ -68,6 +62,14 @@ exclude = [".agents/**"]
 root = "work"
 
 [dotfile_groups.work.entries]
+# The retired personal tailscale and ssh-agent route must never return to the
+# work Mac; the loaded jobs are booted out by the final hook.
+"~/Library/LaunchAgents/dev.sammohr.tailscaled.plist" = { mode = "absent", variants = [{ os = "macos" }] }
+"~/Library/LaunchAgents/dev.sammohr.git-fetch.plist" = { mode = "absent", variants = [{ os = "macos" }] }
+"~/Library/LaunchAgents/dev.sammohr.ssh-agent.plist" = { mode = "absent", variants = [{ os = "macos" }] }
+"~/.local/bin/tailscale" = { mode = "absent", variants = [{ os = "macos" }] }
+"~/.local/bin/tailscaled" = { mode = "absent", variants = [{ os = "macos" }] }
+"~/.local/bin/ssh-agent-smortress" = { mode = "absent", variants = [{ os = "macos" }] }
 "~/.config/git/machine.inc" = { mode = "template" }
 # Claude Code rewrites settings.json, so only the keys this repo owns merge in;
 # its own approvals in the permission arrays are replaced on every apply.
@@ -89,7 +91,6 @@ exclude = ["/*"]
 
 [dotfile_groups.desktop-linux.entries]
 "~/.local/bin/wallpapers" = { variants = [{ os = "linux" }] }
-"~/.config/systemd/user" = { mode = "symlink-each", variants = [{ os = "linux" }] }
 # Quadlet units: the Stremio server builds its image from the Containerfile in
 # the same directory, so the server and its GPU passthrough survive a reinstall.
 "~/.config/containers/systemd" = { mode = "symlink-each", variants = [{ os = "linux" }] }
@@ -151,6 +152,12 @@ exclude = ["/*"]
 "~/.config/glance/glance.yml" = { mode = "copy", variants = [{ os = "linux" }] }
 
 [dotfiles]
+# ssh refuses a group- or other-readable home, key or config. A permissions-only
+# entry repairs the live paths without creating them; the checkout's own config
+# modes stay in bootstrap-task, because apply does not follow a link to its
+# source.
+"~/.ssh" = { permissions = "0700" }
+"~/.ssh/id_smortress" = { permissions = "0600", variants = [{ os = "linux" }] }
 # A bash login reads only ~/.bash_profile, a non-login one only ~/.bashrc.
 "~/.bash_profile/shell-env" = { block = '[ -r "$HOME/.config/shell/env.sh" ] && . "$HOME/.config/shell/env.sh"' }
 "~/.bashrc/shell-env" = { block = '[ -r "$HOME/.config/shell/env.sh" ] && . "$HOME/.config/shell/env.sh"' }

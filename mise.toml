@@ -1,7 +1,7 @@
 # The repo's own dev tasks. Everything a machine gets, tools and dotfiles and
 # the bootstrap, lives in global/ (~/.config/mise): smortress personal,
 # smorespro desktop-linux,personal, smoreswork desktop-macos,work.
-min_version = "2026.12.5"
+min_version = "2026.12.6"
 
 # The obvious gate is the narrow one: the suites the changed paths select, plus
 # the statics tags.sh --run always appends, so an inner loop pays only for what
