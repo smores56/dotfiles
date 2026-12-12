@@ -212,8 +212,8 @@ EOF
     assert_success
 
     db=$home/.config/ai.opencode.desktop/drafts.sqlite
-    run python3 - "$db" <<'PY'
-import json, sqlite3, sys
+    run python3 - "$db" "$home" <<'PY'
+import hashlib, json, os, sqlite3, sys
 
 con = sqlite3.connect(sys.argv[1])
 
@@ -230,6 +230,11 @@ entry = server["list"][0]
 assert entry["http"]["url"] == "https://example.test", entry
 assert entry["http"]["password"] == "secret", entry
 assert layout["home"]["selection"]["server"] == "https://example.test", layout
+project = hashlib.sha1(("directory:" + os.path.realpath(sys.argv[2])).encode()).hexdigest()
+assert server["usedProjectIDs"]["https://example.test"] == [project], server
+assert server["usedProjectIDs"]["local"] == [project], server
+assert server["lastProjectID"]["https://example.test"] == project, server
+assert server["lastProjectID"]["local"] == project, server
 assert con.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'state'").fetchone()
 assert "20260906234220_state" in [row[0] for row in con.execute("SELECT id FROM migration")]
 PY
@@ -242,6 +247,75 @@ PY
     assert_output "--no-sandbox"
 }
 
+@test "the seed keeps a selected home directory and clears a stale one" {
+    require_python
+    seed_password
+    remote_url=https://example.test
+    launch
+    assert_success
+
+    db=$home/.config/ai.opencode.desktop/drafts.sqlite
+    python3 - "$db" "$home" <<'PY'
+import json, os, sqlite3, sys
+
+con = sqlite3.connect(sys.argv[1])
+row = con.execute(
+    "SELECT value FROM state WHERE name = 'opencode.global.dat' AND key = 'layout'"
+).fetchone()[0]
+layout = json.loads(row)
+layout["home"]["selection"] = {"server": "https://example.test", "directory": os.path.realpath(sys.argv[2])}
+con.execute(
+    "UPDATE state SET value = ? WHERE name = 'opencode.global.dat' AND key = 'layout'",
+    (json.dumps(layout),),
+)
+con.commit()
+PY
+
+    launch
+    assert_success
+    run python3 - "$db" "$home" <<'PY'
+import json, os, sqlite3, sys
+
+con = sqlite3.connect(sys.argv[1])
+row = con.execute(
+    "SELECT value FROM state WHERE name = 'opencode.global.dat' AND key = 'layout'"
+).fetchone()[0]
+selection = json.loads(row)["home"]["selection"]
+assert selection == {"server": "https://example.test", "directory": os.path.realpath(sys.argv[2])}, selection
+PY
+    assert_success
+
+    python3 - "$db" <<'PY'
+import json, sqlite3, sys
+
+con = sqlite3.connect(sys.argv[1])
+row = con.execute(
+    "SELECT value FROM state WHERE name = 'opencode.global.dat' AND key = 'layout'"
+).fetchone()[0]
+layout = json.loads(row)
+layout["home"]["selection"] = {"server": "https://example.test", "directory": "/stale/project"}
+con.execute(
+    "UPDATE state SET value = ? WHERE name = 'opencode.global.dat' AND key = 'layout'",
+    (json.dumps(layout),),
+)
+con.commit()
+PY
+
+    launch
+    assert_success
+    run python3 - "$db" <<'PY'
+import json, sqlite3, sys
+
+con = sqlite3.connect(sys.argv[1])
+row = con.execute(
+    "SELECT value FROM state WHERE name = 'opencode.global.dat' AND key = 'layout'"
+).fetchone()[0]
+selection = json.loads(row)["home"]["selection"]
+assert selection == {"server": "https://example.test"}, selection
+PY
+    assert_success
+}
+
 @test "the launcher seeds both servers from their password files and keeps the coding default" {
     require_python
     seed_password
@@ -250,8 +324,8 @@ PY
     assert_success
 
     db=$home/.config/ai.opencode.desktop/drafts.sqlite
-    run python3 - "$db" <<'PY'
-import json, sqlite3, sys
+    run python3 - "$db" "$home" <<'PY'
+import hashlib, json, os, sqlite3, sys
 
 con = sqlite3.connect(sys.argv[1])
 
@@ -272,6 +346,14 @@ assert entries[agent]["displayName"] == "smortress", entries
 assert entries[assistant]["http"]["password"] == "assistant-secret", entries
 assert entries[assistant]["displayName"] == "assistant", entries
 assert layout["home"]["selection"]["server"] == agent, layout
+agent_project = hashlib.sha1(("directory:" + os.path.realpath(sys.argv[2])).encode()).hexdigest()
+assistant_project = hashlib.sha1(b"directory:/opt/data").hexdigest()
+assert server["usedProjectIDs"][agent] == [agent_project], server
+assert server["usedProjectIDs"][assistant] == [assistant_project], server
+assert server["usedProjectIDs"]["local"] == [agent_project], server
+assert server["lastProjectID"][agent] == agent_project, server
+assert server["lastProjectID"][assistant] == assistant_project, server
+assert server["lastProjectID"]["local"] == agent_project, server
 PY
     assert_success
 }

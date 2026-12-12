@@ -11,15 +11,21 @@ The store is app state and stays the app's: a server is added only while it is
 missing, its password follows the password file on the command line, and a
 selection the user makes later is left alone. A retired server name
 (RETIRED_URLS) is retitled to its successor in place, so a store seeded under
-the old name migrates instead of keeping a dead row. The app ignores `drafts.sqlite`
-while legacy `.dat` files are present, so this skips those; it also skips the
-CLI's database, which shares the filename.
+the old name migrates instead of keeping a dead row. A given project directory
+becomes the only used project on that server, which keeps Home on the server's
+one project after the project list is pruned.
 
-usage: opencode-desktop-seed <drafts.sqlite> <server-url> <password-file>
+The app ignores `drafts.sqlite` while legacy `.dat` files are present, so this
+skips those; it also skips the CLI's database, which shares the filename.
+
+usage:
+  opencode-desktop-seed <drafts.sqlite> <server-url> <password-file> [<project-directory>]
+  opencode-desktop-seed --local <drafts.sqlite> <project-directory>
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import sqlite3
@@ -38,6 +44,44 @@ LAYOUT_KEY = "layout"
 STATE_MIGRATION = "20260906234220_state"
 
 DATA_SUFFIXES = ("", "-wal", "-shm")
+
+
+def project_id(directory: str) -> str:
+    """The server's route-based ID for a directory project (no git remote)."""
+    return hashlib.sha1(("directory:" + directory).encode()).hexdigest()
+
+
+def set_project(server: dict, key: str, directory: str) -> None:
+    """Make the directory's project the one this client has used on that server."""
+    project = project_id(directory)
+    used = server.get("usedProjectIDs")
+    if not isinstance(used, dict):
+        used = {}
+    used[key] = [project]
+    server["usedProjectIDs"] = used
+
+    last = server.get("lastProjectID")
+    if not isinstance(last, dict):
+        last = {}
+    last[key] = project
+    server["lastProjectID"] = last
+
+    closed = server.get("closedProjectIDs")
+    if isinstance(closed, dict):
+        closed.pop(key, None)
+
+
+def secure_store(db: str) -> None:
+    # The store holds the server password now; keep it to its owner.
+    try:
+        os.chmod(os.path.dirname(db) or ".", 0o700)
+    except OSError:
+        pass
+    for suffix in DATA_SUFFIXES:
+        try:
+            os.chmod(db + suffix, 0o600)
+        except OSError:
+            pass
 
 DISPLAY_NAMES = {
     "agent.stonecat-jazz.ts.net": "smortress",
@@ -123,7 +167,7 @@ def create_store(db: str) -> sqlite3.Connection | None:
     return con
 
 
-def seed(db: str, url: str, password: str) -> int:
+def seed(db: str, url: str, password: str, project_directory: str | None = None) -> int:
     con = create_store(db)
     existed = con is None
     if con is None:
@@ -200,6 +244,8 @@ def seed(db: str, url: str, password: str) -> int:
                 hidden.pop(retired, None)
             if isinstance(hostnames, dict):
                 hostnames.pop(retired, None)
+        if project_directory:
+            set_project(server, url, project_directory)
 
         layout, layout_ok = read_json(con, LAYOUT_KEY)
         if layout_ok and layout is None:
@@ -226,6 +272,12 @@ def seed(db: str, url: str, password: str) -> int:
                 selection.pop("directory", None)
                 home["selection"] = selection
                 layout["home"] = home
+            elif project_directory and selection.get("server") == url and selection.get("directory") != project_directory:
+                # The directory belongs to a project the cleanup removed; fall
+                # back to the server's one project. A valid home selection stays.
+                selection.pop("directory", None)
+                home["selection"] = selection
+                layout["home"] = home
 
         with con:
             write_json(con, SERVER_KEY, server)
@@ -234,37 +286,95 @@ def seed(db: str, url: str, password: str) -> int:
     finally:
         con.close()
 
-    # The store holds the server password now; keep it to its owner.
+    secure_store(db)
+    return 0
+
+
+def seed_local(db: str, project_directory: str) -> int:
+    con = create_store(db)
+    existed = con is None
+    if con is None:
+        con = sqlite3.connect(db, timeout=5)
+
     try:
-        os.chmod(os.path.dirname(db) or ".", 0o700)
-    except OSError:
-        pass
-    for suffix in DATA_SUFFIXES:
-        try:
-            os.chmod(db + suffix, 0o600)
-        except OSError:
-            pass
+        con.execute("PRAGMA busy_timeout = 5000")
+
+        cli = con.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name IN ('session', 'session_v2')"
+        ).fetchone()
+        if cli:
+            return fail(f"{db} is the OpenCode CLI database; leaving it alone")
+
+        if existed and not con.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'state'"
+        ).fetchone():
+            return fail(f"{db} has no state table; leaving it alone")
+
+        server, server_ok = read_json(con, SERVER_KEY)
+        if not server_ok:
+            return 0
+        if server is None:
+            server = {}
+        # usedProjectIDs and friends are keyed by ServerScope, where the
+        # sidecar and the canonical local URL both resolve to "local"; the
+        # layout selection keeps the server key "sidecar".
+        set_project(server, "local", project_directory)
+
+        layout, layout_ok = read_json(con, LAYOUT_KEY)
+        if layout_ok and layout is None:
+            layout = {}
+        if layout_ok and layout is not None:
+            home = layout.get("home")
+            if not isinstance(home, dict):
+                home = {}
+            selection = home.get("selection")
+            if not isinstance(selection, dict):
+                selection = {}
+            if selection.get("server") == "sidecar":
+                if selection.get("directory") != project_directory:
+                    selection.pop("directory", None)
+                home["selection"] = selection
+                layout["home"] = home
+
+        with con:
+            write_json(con, SERVER_KEY, server)
+            if layout_ok and layout is not None:
+                write_json(con, LAYOUT_KEY, layout)
+    finally:
+        con.close()
+
+    secure_store(db)
     return 0
 
 
 def main(argv: list[str]) -> int:
-    if len(argv) != 4:
-        return fail("usage: opencode-desktop-seed <drafts.sqlite> <server-url> <password-file>")
-    db, url, password_path = argv[1:4]
-    url = url.rstrip("/")
-    parts = urlsplit(url)
-    if parts.scheme not in ("http", "https") or not parts.netloc:
-        return fail(f"not an http(s) server URL: {url}")
-    if parts.username or parts.password:
-        return fail("the server URL must not contain credentials")
+    local = len(argv) > 1 and argv[1] == "--local"
+    if local:
+        if len(argv) != 4:
+            return fail("usage: opencode-desktop-seed --local <drafts.sqlite> <project-directory>")
+        db, project_directory = argv[2:4]
+        url = password_path = password = None
+    else:
+        if len(argv) not in (4, 5):
+            return fail(
+                "usage: opencode-desktop-seed <drafts.sqlite> <server-url> <password-file> [<project-directory>]"
+            )
+        db, url, password_path = argv[1:4]
+        project_directory = argv[4] if len(argv) == 5 else None
+        url = url.rstrip("/")
+        parts = urlsplit(url)
+        if parts.scheme not in ("http", "https") or not parts.netloc:
+            return fail(f"not an http(s) server URL: {url}")
+        if parts.username or parts.password:
+            return fail("the server URL must not contain credentials")
 
-    try:
-        with open(password_path, "r", encoding="utf-8") as handle:
-            password = handle.read().strip()
-    except OSError as error:
-        return fail(f"cannot read {password_path}: {error}")
-    if not password:
-        return fail(f"{password_path} is empty")
+        try:
+            with open(password_path, "r", encoding="utf-8") as handle:
+                password = handle.read().strip()
+        except OSError as error:
+            return fail(f"cannot read {password_path}: {error}")
+        if not password:
+            return fail(f"{password_path} is empty")
 
     # The app ignores drafts.sqlite until its legacy .dat stores are migrated.
     try:
@@ -275,7 +385,9 @@ def main(argv: list[str]) -> int:
         return 0
 
     try:
-        return seed(db, url, password)
+        if local:
+            return seed_local(db, project_directory)
+        return seed(db, url, password, project_directory)
     except (OSError, sqlite3.Error) as error:
         return fail(f"{type(error).__name__}: {error}")
 

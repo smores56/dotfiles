@@ -197,9 +197,21 @@ The desktop app keeps its own server list in its app data, not in a dotfile.
 starts, while the store is closed: the coding server (`agent.*`) is Home's
 default when the stored selection is empty, local, or gone, the assistant is
 added beside it, and another remote the user picked is left alone. The seed is
-idempotent, refreshes the stored passwords after a rotation, and keeps the
-store's directory at mode 700 because the app keeps the passwords there.
-`OPENCODE_LOCAL=1` and `smortress` skip it.
+idempotent, refreshes the stored passwords after a rotation, keeps the store's
+directory at mode 700 because the app keeps the passwords there, and points
+each seeded server (and the local sidecar) at its home project so Home lists
+one project per server. `OPENCODE_LOCAL=1` and `smortress` skip the remote
+part; the local project is still seeded.
+
+Each server carries one project: the owner's home. `mise run opencode:projects`
+names it `agent` on the coding server, `assistant` on the assistant, and
+`laptop` on the laptop's local server, then deletes every other project row
+(OpenCode has no project-delete API; the helper writes the server database).
+The bootstrap hook runs it, and the desktop launcher only seeds the app's used
+project IDs, not the servers. The assistant's database lives under
+`/var/lib/state/agent/local` (mode 0750, `core:core`), so its cleanup prints
+one `sudo -u core` command on smortress instead of running it; running as
+`core` keeps the database and its WAL files with their owner.
 
 The desktop app is the self-updating AppImage in `~/Applications`, started by
 `opencode-desktop` from the `desktop-linux` group. The app owns its updates, so

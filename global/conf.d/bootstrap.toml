@@ -46,6 +46,11 @@ description = "clear the failed unattended apply marker, link the agent skills, 
 run = '''
 rm -f "${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles-apply.failed"
 sh "{{ mise_config_dir | canonicalize | dirname }}/scripts/link-sdlc-skills.sh"
+# Each OpenCode server carries one project: its owner's home. Name it after the
+# server's role and delete the other projects. The assistant's dataset is
+# root-owned, so this prints that one privileged command instead.
+sh "{{ mise_config_dir | canonicalize | dirname }}/scripts/prune-opencode-projects.sh" \
+    || printf 'opencode project setup failed\n' >&2
 if command -v aerospace >/dev/null 2>&1; then aerospace reload-config || printf 'aerospace reload-config failed\n' >&2; fi
 '''
 

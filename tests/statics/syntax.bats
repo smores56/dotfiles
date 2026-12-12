@@ -43,6 +43,12 @@ usable_shell() {  # usable_shell <shell>: print its path when it runs
     assert_success
 }
 
+@test "python scripts/opencode-projects.py parses" {
+    run python3 -c 'import sys; compile(open(sys.argv[1]).read(), sys.argv[1], "exec")' \
+        "$dotfiles_root/scripts/opencode-projects.py"
+    assert_success
+}
+
 # Noctalia's offline validator cannot load plugin manifests, so the plugin
 # widget type is the one warning this config may produce. Any other warning or
 # error is a real schema problem.

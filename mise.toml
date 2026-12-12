@@ -57,6 +57,10 @@ podman run --rm -e HOME=/root -e TERM=dumb \
 description = "Point git at the repo's hooks (the pre-push gate)"
 run = "git config core.hooksPath .githooks"
 
+[tasks."opencode:projects"]
+description = "Name each OpenCode server's home project and delete every other project"
+run = "sh scripts/prune-opencode-projects.sh"
+
 [tasks."check:sops"]
 description = "check the SOPS readers in the known checkouts"
 run = '''python3 scripts/sops-policy.py check --repo "$PWD"
