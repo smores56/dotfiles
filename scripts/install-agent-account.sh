@@ -182,6 +182,13 @@ PY
     trap - EXIT
 fi
 
+# install -d creates the parents it needs; make sure nothing below the agent's
+# home stayed root-owned, so the server can create its state and log trees.
+run chown -R agent:"$group" "$agent_home"
+if command -v restorecon >/dev/null 2>&1; then
+    run restorecon -RF "$agent_home"
+fi
+
 # Stop the old smores coding server before the agent unit owns 49374; the
 # manager then starts the agent's unit. The agent's manager lingers at boot.
 agent_uid=$(id -u agent 2>/dev/null || printf '<uid>')

@@ -34,6 +34,11 @@ setup() {
     assert_success
 }
 
+@test "the account setup owns the agent's home and state parents" {
+    run grep -qF 'run chown -R agent:"$group" "$agent_home"' "$script"
+    assert_success
+}
+
 @test "the account setup installs the agent unit and coding-server service" {
     run grep -qF 'systemctl --user --machine="agent@.host" start opencode.service' "$script"
     assert_success
