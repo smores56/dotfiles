@@ -69,7 +69,7 @@ load ../helpers
 # terminal block, while Mod+T keeps the machine's session.
 @test "the fallback terminal is Ghostty with Zellij's palette" {
     cfg=$dotfiles_root/common/.config/ghostty/config.tera
-    for line in 'font-family = Google Sans Code' 'font-family = Iosevka Term' \
+    for line in 'font-family = GoogleSansCode Nerd Font Mono' \
         'background-opacity = 0.8' 'background = #232136' \
         'palette = 0=#393552' 'palette = 15=#e0def4'; do
         run grep -qxF "$line" "$cfg" || break

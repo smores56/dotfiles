@@ -143,12 +143,12 @@ case $(uname -s) in
             || fail "a bash login does not read the shared env"
         grep -q 'shell/env.sh' "$HOME/.bashrc" \
             || fail "an interactive bash does not read the shared env"
-        link "$HOME/.local/share/fonts/GoogleSansCode-MONO-VF.ttf"
-        absent "$HOME/Library/Fonts/GoogleSansCode-MONO-VF.ttf"
+        grep -q 'font-family = GoogleSansCode Nerd Font Mono' "$HOME/.config/ghostty/config" \
+            || fail "the Linux terminal does not use the upstream Nerd Font"
         ;;
     Darwin)
-        present "$HOME/Library/Fonts/GoogleSansCode-MONO-VF.ttf"
-        absent "$HOME/.local/share/fonts/GoogleSansCode-MONO-VF.ttf"
+        grep -q 'font-family = GoogleSansCode Nerd Font Mono' "$HOME/.config/ghostty/config" \
+            || fail "the macOS terminal does not use the upstream Nerd Font"
         ;;
 esac
 

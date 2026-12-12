@@ -1,10 +1,10 @@
 # The backup terminal. Zellij's `terminal` window is the primary; this window
 # mirrors the `terminal` block in ~/.config/zellij/config.kdl: the Rose Pine
-# Moon palette, Google Sans Code with the same fallbacks, and the same opacity.
+# Moon palette, the Nerd Font build of Google Sans Code, and the same opacity.
 # The font size follows the same per-machine variable Zellij uses (12 pt on
 # Linux, 15 pt on macOS).
-font-family = Google Sans Code
-font-family = Iosevka Term
+font-family = GoogleSansCode Nerd Font Mono
+font-family = GoogleSansCode NFM
 font-family = Apple Braille
 {% if vars.zellij_terminal_font_size is defined -%}
 font-size = {{ vars.zellij_terminal_font_size }}

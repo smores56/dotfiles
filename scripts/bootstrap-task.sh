@@ -5,6 +5,14 @@ set -eu
 
 log() { printf 'bootstrap: %s\n' "$*" >&2; }
 
+file_digest() {
+    if command -v sha256sum >/dev/null 2>&1; then
+        sha256sum "$1" | cut -d' ' -f1
+    else
+        shasum -a 256 "$1" | cut -d' ' -f1
+    fi
+}
+
 # A fresh machine's caller has neither ~/.local/bin (mise) nor the shims (gh,
 # for decrypt-secrets.sh) on PATH.
 PATH=$HOME/.local/bin:${XDG_DATA_HOME:-$HOME/.local/share}/mise/shims:$PATH
@@ -142,9 +150,66 @@ register_git_maintenance() {
     return 0
 }
 
-# Google Sans Code carries no emoji, so the terminal falls back to Noto Color
-# Emoji for them. One 10 MB file is too big to keep in the repo, so fetch it
-# here; the digest is the pin, and a mismatched download is discarded.
+# The terminal face is the upstream Nerd Font build of Google Sans Code, so the
+# repository no longer vendors TTFs. The release is pinned by version and
+# digest; only the mono faces a terminal uses are extracted.
+install_google_sans_nerd_font() {
+    version=3.5.1
+    digest=b5a2a79b6ac0f021049c63b67bb42a1dcf81d5bc4e447fc6205c79d969605f42
+    url=https://github.com/ryanoasis/nerd-fonts/releases/download/v$version/GoogleSansCode.tar.xz
+    case $(uname -s) in
+        Darwin) dir=$HOME/Library/Fonts ;;
+        *) dir=$HOME/.local/share/fonts ;;
+    esac
+    state=${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles/GoogleSansCodeNerdFont.version
+    faces='GoogleSansCodeNerdFontMono-Regular.ttf GoogleSansCodeNerdFontMono-Italic.ttf GoogleSansCodeNerdFontMono-Bold.ttf GoogleSansCodeNerdFontMono-BoldItalic.ttf'
+    missing=
+    for face in $faces; do
+        [ -f "$dir/$face" ] || missing=1
+    done
+    if [ "$(cat "$state" 2>/dev/null)" = "$version" ] && [ -z "$missing" ]; then
+        return 0
+    fi
+    log "installing Google Sans Code Nerd Font $version"
+    tmp=$(mktemp -d "${TMPDIR:-/tmp}/google-sans-nerd.XXXXXX") || return 1
+    if ! curl -fsSL --retry 3 -o "$tmp/GoogleSansCode.tar.xz" "$url"; then
+        log "could not download Google Sans Code Nerd Font"
+        rm -rf "$tmp"
+        return 1
+    fi
+    if [ "$(file_digest "$tmp/GoogleSansCode.tar.xz")" != "$digest" ]; then
+        log "Google Sans Code Nerd Font checksum mismatch; leaving the old files alone"
+        rm -rf "$tmp"
+        return 1
+    fi
+    if ! tar -xJf "$tmp/GoogleSansCode.tar.xz" -C "$tmp" $faces; then
+        log "could not extract Google Sans Code Nerd Font"
+        rm -rf "$tmp"
+        return 1
+    fi
+    mkdir -p "$dir"
+    # The old dotfiles vendored these two faces; remove them so a stale
+    # `Google Sans Code`/`Iosevka Term` family cannot win a font match.
+    for old in GoogleSansCode-MONO-VF.ttf GoogleSansCode-Italic-MONO-VF.ttf IosevkaTerm-Regular.ttf; do
+        rm -f "$dir/$old"
+    done
+    for face in $faces; do
+        if ! install -m 0644 "$tmp/$face" "$dir/$face"; then
+            rm -rf "$tmp"
+            return 1
+        fi
+    done
+    rm -rf "$tmp"
+    mkdir -p "${state%/*}"
+    printf '%s\n' "$version" >"$state"
+    if [ "$(uname -s)" = Linux ] && command -v fc-cache >/dev/null 2>&1; then
+        fc-cache -f >/dev/null 2>&1 || true
+    fi
+}
+
+# Google Sans Code Nerd Font carries no emoji, so the terminal falls back to
+# Noto Color Emoji for them. One 10 MB file is too big to keep in the repo, so
+# fetch it here; the digest is the pin, and a mismatched download is discarded.
 install_noto_color_emoji() {
     digest=15671215ab769fdc7162a045d56fd7d7e477c51b04e6b3c761d914d8fdd6cc44
     url=https://raw.githubusercontent.com/googlefonts/noto-emoji/99701e07d3d1fe1bdbcdb14964547f0fd592966f/2D/fonts/NotoColorEmoji.ttf
@@ -153,13 +218,6 @@ install_noto_color_emoji() {
         *) dir=$HOME/.local/share/fonts ;;
     esac
     dest=$dir/NotoColorEmoji.ttf
-    file_digest() {
-        if command -v sha256sum >/dev/null 2>&1; then
-            sha256sum "$1" | cut -d' ' -f1
-        else
-            shasum -a 256 "$1" | cut -d' ' -f1
-        fi
-    }
     if [ -f "$dest" ] && [ "$(file_digest "$dest")" = "$digest" ]; then
         return 0
     fi
@@ -207,6 +265,8 @@ if [ "$(uname -s)" = Linux ] && command -v systemctl >/dev/null 2>&1; then
             || log "could not start the YubiKey touch notifier; touch prompts will not notify"
     fi
 fi
+install_google_sans_nerd_font \
+    || log "the terminal font is missing; run scripts/bootstrap-task.sh by hand to see why"
 install_noto_color_emoji \
     || log "terminal emoji will not render; run scripts/bootstrap-task.sh by hand to see why"
 sh "$(dirname "$0")/install-bats-libs.sh" \

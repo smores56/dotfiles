@@ -11,7 +11,7 @@
 # Every machine.
 [dotfile_groups.common]
 root = "common"
-exclude = ["__pycache__", ".config/sops/**", "/fonts", ".agents/**"]
+exclude = ["__pycache__", ".config/sops/**", ".agents/**"]
 
 [dotfile_groups.common.entries]
 # SOPS is a personal-machine reader; the work Mac has neither the tools nor the
@@ -36,21 +36,6 @@ exclude = ["__pycache__", ".config/sops/**", "/fonts", ".agents/**"]
 # The backup terminal, rendered to match Zellij's terminal block: same font,
 # palette and opacity, and the same per-machine font size.
 "~/.config/ghostty/config" = { mode = "template" }
-# Google Sans Code v7.001 (googlefonts/googlesans-code, GoogleSansCode-v7.001.zip
-# sha256 eebba2a438882396e8530cad6d6cb80182b0afb6e9e0ad07b7340359a53ba2e9),
-# renamed because mise reads "[MONO,wght]" as a glob. Only the desktop-linux
-# and desktop-macos profiles select a variant, so smortress skips them; macOS
-# does not reliably register a symlinked font, so it gets copies.
-# Iosevka Term 34.8.1 as Zellij bundles it (zellij-org/zellij 793aa61,
-# zellij-terminal/assets/fonts/IosevkaTerm-Regular.ttf, sha256
-# 2bfd5f0554fbb94bef37bb2a8928f5c244c15f4e6443facb6eaef89e2580cd74): the
-# terminal's fallback face for the symbols and dingbats Google Sans Code lacks.
-"~/.local/share/fonts/GoogleSansCode-MONO-VF.ttf" = { source = "fonts/GoogleSansCode-MONO-VF.ttf", variants = [{ profile = "desktop-linux" }] }
-"~/Library/Fonts/GoogleSansCode-MONO-VF.ttf" = { source = "fonts/GoogleSansCode-MONO-VF.ttf", mode = "copy", variants = [{ profile = "desktop-macos" }] }
-"~/.local/share/fonts/GoogleSansCode-Italic-MONO-VF.ttf" = { source = "fonts/GoogleSansCode-Italic-MONO-VF.ttf", variants = [{ profile = "desktop-linux" }] }
-"~/Library/Fonts/GoogleSansCode-Italic-MONO-VF.ttf" = { source = "fonts/GoogleSansCode-Italic-MONO-VF.ttf", mode = "copy", variants = [{ profile = "desktop-macos" }] }
-"~/.local/share/fonts/IosevkaTerm-Regular.ttf" = { source = "fonts/IosevkaTerm-Regular.ttf", variants = [{ profile = "desktop-linux" }] }
-"~/Library/Fonts/IosevkaTerm-Regular.ttf" = { source = "fonts/IosevkaTerm-Regular.ttf", mode = "copy", variants = [{ profile = "desktop-macos" }] }
 
 # Personal machines (smortress and the laptop): the personal git identity, the
 # smortress SSH routes and the ~/Repos helpers.

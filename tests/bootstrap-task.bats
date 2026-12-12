@@ -481,17 +481,11 @@ setup_file() {
         # AeroSpace is the desktop-macos profile's window manager.
         run test -f "$h/.config/aerospace/aerospace.toml"
         assert_success
-        run test -f "$h/Library/Fonts/GoogleSansCode-MONO-VF.ttf"
-        assert_success
-        run test -f "$h/Library/Fonts/GoogleSansCode-Italic-MONO-VF.ttf"
-        assert_success
         run test -f "$h/.config/zellij/config.kdl"
         assert_success
         run test -e "$h/.local/bin/wallpapers"
         assert_failure
         run test -e "$h/.config/systemd"
-        assert_failure
-        run test -e "$h/.local/share/fonts/GoogleSansCode-MONO-VF.ttf"
         assert_failure
     else
         run links_into_repo "$h/.local/bin/wallpapers"
@@ -517,15 +511,9 @@ setup_file() {
         assert_success
         run grep -q 'SSH_AUTH_SOCK' "$h/.config/shell/env.d/10-ssh-agent.sh"
         assert_success
-        run links_into_repo "$h/.local/share/fonts/GoogleSansCode-MONO-VF.ttf"
-        assert_success
-        run links_into_repo "$h/.local/share/fonts/GoogleSansCode-Italic-MONO-VF.ttf"
-        assert_success
         run links_into_repo "$h/.config/fish/conf.d/80-linux.fish"
         assert_success
         run test -e "$h/.config/aerospace/aerospace.toml"
-        assert_failure
-        run test -e "$h/Library/Fonts/GoogleSansCode-MONO-VF.ttf"
         assert_failure
     fi
 }
@@ -1673,9 +1661,9 @@ push_dotfiles_files() {
     assert_output "$dotfiles_root"
 }
 
-# Google Sans Code carries no emoji, so the terminal falls back to Noto's, which is
-# too big for the repo: the task fetches it, and the pinned digest -- not the
-# download -- decides whether it lands.
+# Google Sans Code Nerd Font carries no emoji, so the terminal falls back to
+# Noto's, which is too big for the repo: the task fetches it, and the pinned
+# digest -- not the download -- decides whether it lands.
 @test "a font download that does not match the pin is discarded" {
     task_home noto FreeBSD
     run run_task
