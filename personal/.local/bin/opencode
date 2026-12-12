@@ -11,6 +11,7 @@
 # `opencode-local` command keep smorespro's local service. An explicit
 # `--server` or `--standalone` is the caller's endpoint, not ours.
 set -eu
+umask 077
 
 real=$HOME/.opencode/bin/opencode
 config=${XDG_CONFIG_HOME:-$HOME/.config}
@@ -24,10 +25,10 @@ if [ ! -x "$real" ]; then
     exit 1
 fi
 
-# smortress serves the same endpoint locally; no shim or remote password needed.
-if [ "$(uname -n)" = smortress ]; then
-    exec "$real" "$@"
-fi
+# smortress serves the agent's local endpoint; the client is a UI over it, not
+# a server. A missing agent server is an error, never a smokes fallback.
+local_only=false
+[ "$(uname -n)" = smortress ] && local_only=true
 
 # An endpoint the caller names is theirs; do not stack --server on --standalone.
 for arg in "$@"; do
@@ -44,34 +45,34 @@ case ${1:-} in
         ;;
 esac
 
-# The desktop app and the CLI share one local store. When the app's service
-# already owns the port, connect to it with the service password instead of
-# asking the CLI to start a second service on the same port. The host's own
-# service.json covers the case where the CLI started the service instead.
+# The local endpoint is the agent's server on 49374. The client reads the
+# coding-server password file, probes the agent server, and fails if it is not
+# there; it never starts a second server as the owner.
 use_local_service() {
-    for service in \
-        "$HOME/.var/app/ai.opencode.opencode/config/opencode/service.json" \
-        "$config/opencode/service.json"; do
-        [ -r "$service" ] || continue
-        password=$(sed -n 's/.*"password"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$service")
-        [ -n "$password" ] || continue
-        if OPENCODE_PASSWORD=$password "$real" --server "$local_url" api server.info >/dev/null 2>&1; then
-            OPENCODE_PASSWORD=$password
-            export OPENCODE_PASSWORD
-            exec "$real" --server "$local_url" "$@"
-        fi
-    done
-    exec "$real" "$@"
+    if [ ! -r "$password_file" ]; then
+        printf 'opencode: no coding-server password at %s\n' "$password_file" >&2
+        printf 'opencode: run scripts/install-agent-account.sh on the host that serves agent\n' >&2
+        exit 1
+    fi
+    password=$(cat "$password_file")
+    if ! OPENCODE_PASSWORD=$password "$real" --server "$local_url" api server.info >/dev/null 2>&1; then
+        printf 'opencode: the agent server at %s is not answering\n' "$local_url" >&2
+        printf 'opencode: start the agent server; do not start a local smokes server\n' >&2
+        exit 1
+    fi
+    OPENCODE_PASSWORD=$password
+    export OPENCODE_PASSWORD
+    exec "$real" --server "$local_url" "$@"
 }
 
-if [ "${OPENCODE_LOCAL:-0}" = 1 ]; then
+if [ "$local_only" = true ] || [ "${OPENCODE_LOCAL:-0}" = 1 ]; then
     use_local_service "$@"
 fi
 
 if [ ! -r "$password_file" ]; then
     printf 'opencode: no server password at %s\n' "$password_file" >&2
     printf 'opencode: add OPENCODE_SERVICE_PASSWORD to secrets/dotfiles.json, then run scripts/decrypt-secrets.sh\n' >&2
-    printf 'opencode: or use OPENCODE_LOCAL=1 to keep the local service\n' >&2
+    printf 'opencode: or use OPENCODE_LOCAL=1 to reach the agent server\n' >&2
     exit 1
 fi
 

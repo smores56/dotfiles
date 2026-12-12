@@ -20,7 +20,8 @@
 # ~/Sync only exists on the Linux desktop: it is the Syncthing file plane, which
 # the server does not expose to the account and the work Mac does not run. The
 # common user-dirs file still declares the path, so `xdg-user-dir SYNC` answers
-# on a desktop that has it.
+# on a desktop that has it. It holds the notes and vault, and the agent shares
+# the smores group on a group-traversable home, so the directory is 700.
 set -eu
 
 root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd -P)
@@ -55,9 +56,26 @@ for name in $names; do
     eval "dir=\${$name:-}"
     [ "$name" = XDG_SYNC_DIR ] && [ "$sync" = false ] && continue
     if [ -n "$dir" ] && [ ! -L "$dir" ]; then
-        mkdir -p "$dir"
+        if [ "$name" = XDG_SYNC_DIR ]; then
+            (umask 077 && mkdir -p "$dir")
+            chmod 700 "$dir"
+        else
+            mkdir -p "$dir"
+        fi
     fi
 done
+
+# The OpenCode client stores the owner's sessions, state and cache here. The
+# agent shares the smores group and the owner's home is group-traversable, so
+# these three directories are 700 and the client inherits umask 077.
+(
+    umask 077
+    for dir in "$HOME/.local/share/opencode" "$HOME/.local/state/opencode" \
+        "$HOME/.cache/opencode"; do
+        mkdir -p "$dir"
+        chmod 700 "$dir"
+    done
+)
 
 if [ -L "$HOME/Repos" ]; then
     log "$HOME/Repos is a symlink (~/Repos); migrate the tree it names, then remove the link"

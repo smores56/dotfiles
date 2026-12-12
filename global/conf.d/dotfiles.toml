@@ -17,9 +17,15 @@ exclude = ["__pycache__", ".config/sops/**", "/fonts", ".agents/**"]
 # SOPS is a personal-machine reader; the work Mac has neither the tools nor the
 # identity, so the policy file stops at Linux.
 "~/.config/sops/sops.yaml" = { variants = [{ os = "linux" }] }
+# OpenCode loads these shared files; copies with fixed modes keep the
+# agent-writable checkout from changing what the owner's client reads.
+"~/.config/opencode/opencode.json" = { mode = "copy", permissions = "0644" }
+"~/.config/opencode/cli.json" = { mode = "copy", permissions = "0644" }
+"~/.config/opencode/AGENTS.md" = { mode = "copy", permissions = "0644" }
 # OpenCode skips a symlinked plugin entrypoint, so this one file is deployed as
-# a copy; the rest of the plugin tree stays linked.
-"~/.config/opencode/plugins/session-bridge/index.ts" = { mode = "copy" }
+# a copy. A helper the entrypoint imports needs its own copy entry; the rest of
+# the plugin tree stays linked.
+"~/.config/opencode/plugins/session-bridge/index.ts" = { mode = "copy", permissions = "0644" }
 # lazygit on macOS reads ~/Library/Application Support unless XDG_CONFIG_HOME is set.
 "~/.config/lazygit" = { source = ".config/lazygit", mode = "symlink-each", variants = [
   { os = "macos", target = "~/Library/Application Support/lazygit" },
@@ -55,7 +61,11 @@ exclude = [".agents/**"]
 [dotfile_groups.personal.entries]
 "~/.config/fish/conf.d/85-personal.fish" = { mode = "template" }
 "~/.config/git/machine.inc" = { mode = "template" }
-"~/.local/bin/opencode-assistant" = {}
+# The launchers read the owner's server passwords. Install copies with a fixed
+# mode so an edit in the agent-writable checkout is not live until an apply.
+"~/.local/bin/opencode" = { mode = "copy", permissions = "0755" }
+"~/.local/bin/opencode-local" = { mode = "copy", permissions = "0755" }
+"~/.local/bin/opencode-assistant" = { mode = "copy", permissions = "0755" }
 
 # smoreswork only: its git identity, work env and fish, and Claude Code, which
 # runs on no other machine.
@@ -116,8 +126,11 @@ exclude = ["/*"]
 # OpenCode Desktop, Obsidian and GIMP are AppImages: each launcher installs
 # the file on first use, so mise owns the entry, icons and wrapper rather than
 # the app.
-"~/.local/bin/opencode-desktop" = { variants = [{ os = "linux" }] }
-"~/.local/share/applications/ai.opencode.desktop" = { variants = [{ os = "linux" }] }
+"~/.local/bin/opencode-desktop" = { mode = "copy", permissions = "0755", variants = [{ os = "linux" }] }
+"~/.local/bin/opencode-desktop-seed" = { mode = "copy", permissions = "0755", variants = [{ os = "linux" }] }
+"~/.local/bin/opencode-rune" = { mode = "copy", permissions = "0755", variants = [{ os = "linux" }] }
+"~/.local/share/applications/ai.opencode.desktop" = { mode = "copy", permissions = "0644", variants = [{ os = "linux" }] }
+"~/.local/share/applications/dev.opencode.rune.desktop" = { mode = "copy", permissions = "0644", variants = [{ os = "linux" }] }
 "~/.local/share/icons/hicolor/32x32/apps/ai.opencode.png" = { variants = [{ os = "linux" }] }
 "~/.local/share/icons/hicolor/64x64/apps/ai.opencode.png" = { variants = [{ os = "linux" }] }
 "~/.local/share/icons/hicolor/128x128/apps/ai.opencode.png" = { variants = [{ os = "linux" }] }

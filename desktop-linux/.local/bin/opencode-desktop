@@ -14,6 +14,11 @@
 # --no-sandbox is upstream's own flag for the AppImage: the squashfs mount is
 # nosuid, so Chromium's setuid sandbox helper cannot run from it.
 set -eu
+umask 077
+# The app must not spawn a coding server as the owner. It uses the seeded
+# remote agent server; the local server is the agent account's.
+OPENCODE_NO_LOCAL_SERVER=1
+export OPENCODE_NO_LOCAL_SERVER
 
 case $(uname -m) in
     x86_64) asset=opencode-desktop-linux-x86_64.AppImage ;;
@@ -80,6 +85,7 @@ seed_remote_servers() {
 # owner's home on this machine. Same store, same closed-app rule, one SQLite
 # write; it keeps Home on one project when a server has stale used IDs.
 seed_local_project() {
+    [ "${OPENCODE_NO_LOCAL_SERVER:-0}" = 1 ] && return 0
     command -v python3 >/dev/null 2>&1 || return 0
     self=$0
     case $self in

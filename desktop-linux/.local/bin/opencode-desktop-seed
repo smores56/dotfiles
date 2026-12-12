@@ -31,6 +31,10 @@ import os
 import sqlite3
 import sys
 import time
+
+# The app store and the files this seed creates are owner-only; the launcher's
+# shell umask does not reach a separately exec'd Python helper.
+os.umask(0o077)
 from urllib.parse import urlsplit
 
 STATE = "opencode.global.dat"

@@ -10,6 +10,7 @@
 #
 # An explicit `--server` or `--standalone` is the caller's endpoint, not ours.
 set -eu
+umask 077
 
 real=$HOME/.opencode/bin/opencode
 config=${XDG_CONFIG_HOME:-$HOME/.config}

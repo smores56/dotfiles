@@ -1,0 +1,31 @@
+#!/bin/sh
+# Run OpenCode Rune against the agent's coding server, not an app-spawned
+# server. Rune reads OPENCODE_SERVER_URL and OPENCODE_SERVER_PASSWORD; the
+# no-local-server switch keeps it from starting one as the owner.
+#
+# The AppImage is user state under ~/Applications. The coding-server password
+# is the owner's 600 remote-password file, the same one the CLI uses; the
+# assistant has its own password and is never read here.
+set -eu
+umask 077
+
+appimage=${OPENCODE_RUNE_APPIMAGE:-$HOME/Applications/OpenCode-Rune.AppImage}
+config=${XDG_CONFIG_HOME:-$HOME/.config}
+password_file=$config/opencode/remote-password
+
+if [ ! -x "$appimage" ]; then
+    printf 'opencode-rune: no AppImage at %s\n' "$appimage" >&2
+    printf 'opencode-rune: set OPENCODE_RUNE_APPIMAGE or install OpenCode Rune there\n' >&2
+    exit 1
+fi
+if [ ! -r "$password_file" ]; then
+    printf 'opencode-rune: no coding-server password at %s\n' "$password_file" >&2
+    printf 'opencode-rune: run scripts/decrypt-secrets.sh or scripts/install-agent-account.sh\n' >&2
+    exit 1
+fi
+
+OPENCODE_NO_LOCAL_SERVER=1
+OPENCODE_SERVER_URL=${OPENCODE_RUNE_SERVER_URL:-http://127.0.0.1:49374}
+OPENCODE_SERVER_PASSWORD=$(cat "$password_file")
+export OPENCODE_NO_LOCAL_SERVER OPENCODE_SERVER_URL OPENCODE_SERVER_PASSWORD
+exec "$appimage" "$@"

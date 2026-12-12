@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=OpenCode Rune
+Comment=OpenCode client over the agent's coding server
+Exec=opencode-rune %U
+Icon=ai.opencode
+Terminal=false
+Categories=Development;

@@ -96,6 +96,42 @@ load ../helpers
     assert_success
 }
 
+# The agent may write the checkout; the installed client files must not change
+# under the owner until an apply. Every source under the client config and every
+# OpenCode launcher is a copy with a fixed mode, so a newly added client file
+# cannot silently deploy as an agent-writable link.
+@test "every OpenCode client source is a fixed-mode copy" {
+    command -v python3 >/dev/null || skip "python3 is not installed"
+    python3 -c 'import tomllib' >/dev/null 2>&1 || skip "python3 has no tomllib"
+    run python3 -c '
+import subprocess, sys, tomllib
+root, config = sys.argv[1], sys.argv[2]
+groups = tomllib.load(open(config, "rb"))["dotfile_groups"]
+sources = [
+    ("common", "common/.config/opencode", "0644", None),
+    ("personal", "personal/.local/bin", "0755", "opencode"),
+    ("desktop-linux", "desktop-linux/.local/bin", "0755", "opencode"),
+    ("desktop-linux", "desktop-linux/.local/share/applications", "0644", "ai.opencode.desktop"),
+    ("desktop-linux", "desktop-linux/.local/share/applications", "0644", "dev.opencode.rune.desktop"),
+]
+missing = []
+for group, prefix, mode, pattern in sources:
+    files = subprocess.check_output(
+        ["git", "-C", root, "ls-files", "--", prefix + "/*"]
+    ).decode().split()
+    for source in files:
+        name = source.rsplit("/", 1)[-1]
+        if pattern and not name.startswith(pattern):
+            continue
+        target = "~/" + source.split("/", 1)[1]
+        entry = groups[group]["entries"].get(target)
+        if not entry or entry.get("mode") != "copy" or entry.get("permissions") != mode:
+            missing.append((source, target, entry))
+assert not missing, missing
+' "$dotfiles_root" "$dotfiles_root/global/conf.d/dotfiles.toml"
+    assert_success
+}
+
 # The agent's shell tool runs a non-interactive bash, which reads no rc file.
 # The configured wrapper sources the shared env before each command; a config
 # that named a plain bash would leave GH_TOKEN behind.

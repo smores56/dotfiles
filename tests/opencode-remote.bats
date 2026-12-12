@@ -37,7 +37,7 @@ EOF
 
 password_file() { printf '%s/.config/opencode/remote-password' "$home"; }
 assistant_password_file() { printf '%s/.config/opencode/assistant-password' "$home"; }
-local_service() { printf '{"password":"local-pw"}\n' >"$home/.config/opencode/service.json"; }
+local_service() { printf 'local-pw\n' >"$(password_file)"; }
 
 @test "the default runs the installed binary against the agent server" {
     printf 'pw-test\n' >"$(password_file)"
@@ -51,33 +51,40 @@ local_service() { printf '{"password":"local-pw"}\n' >"$home/.config/opencode/se
     assert_line 'password=pw-test'
 }
 
-@test "smortress uses its local service and needs no password file" {
+@test "smortress uses its local agent service and the coding password" {
+    local_service
+    export FAKE_SERVICE_UP=1
     run env FAKE_HOSTNAME=smortress sh "$script" run hello
     assert_success
     run cat "$CALLS"
-    assert_line 'arg=run'
-    assert_line 'arg=hello'
-    refute_line 'arg=--server'
-    refute_line 'password=pw-test'
+    assert_line 'arg=--server'
+    assert_line 'arg=http://127.0.0.1:49374'
+    assert_line 'password=local-pw'
 }
 
-@test "OPENCODE_LOCAL=1 uses the local service" {
+@test "OPENCODE_LOCAL=1 uses the agent's local service" {
+    local_service
+    export FAKE_SERVICE_UP=1
     run env OPENCODE_LOCAL=1 sh "$script" run hello
     assert_success
     run cat "$CALLS"
-    refute_line 'arg=--server'
+    assert_line 'arg=--server'
+    assert_line 'arg=http://127.0.0.1:49374'
+    assert_line 'password=local-pw'
 }
 
-@test "opencode-local uses the local service" {
+@test "opencode-local uses the agent's local service" {
+    local_service
+    export FAKE_SERVICE_UP=1
     run sh "$local_script" run hello
     assert_success
     run cat "$CALLS"
     assert_line 'arg=run'
     assert_line 'arg=hello'
-    refute_line 'arg=--server'
+    assert_line 'arg=--server'
 }
 
-@test "a running local service is reused instead of starting another" {
+@test "a running local service is reused with the coding password" {
     local_service
     export FAKE_SERVICE_UP=1
     run sh "$local_script" run hello
@@ -101,13 +108,13 @@ local_service() { printf '{"password":"local-pw"}\n' >"$home/.config/opencode/se
     assert_line 'password=local-pw'
 }
 
-@test "a stopped local service falls back to the CLI's managed service" {
+@test "a stopped local service fails instead of starting a smokes server" {
     local_service
     run sh "$local_script" run hello
-    assert_success
+    assert_failure
+    assert_output --partial 'not answering'
     run cat "$CALLS"
-    refute_line 'arg=--server'
-    refute_line 'password=local-pw'
+    refute_line 'arg=run'
 }
 
 @test "an explicit server is the caller's, not stacked" {
@@ -256,6 +263,13 @@ local_service() { printf '{"password":"local-pw"}\n' >"$home/.config/opencode/se
     assert_line 'arg=status'
     refute_line 'arg=--server'
     assert_line 'password='
+}
+
+@test "the client launchers create owner-only state" {
+    for launcher in opencode opencode-local opencode-assistant; do
+        run grep -qxF 'umask 077' "$dotfiles_root/personal/.local/bin/$launcher"
+        assert_success
+    done
 }
 
 @test "the assistant URL can be overridden without editing the script" {

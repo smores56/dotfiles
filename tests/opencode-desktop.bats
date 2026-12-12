@@ -232,9 +232,7 @@ assert entry["http"]["password"] == "secret", entry
 assert layout["home"]["selection"]["server"] == "https://example.test", layout
 project = hashlib.sha1(("directory:" + os.path.realpath(sys.argv[2])).encode()).hexdigest()
 assert server["usedProjectIDs"]["https://example.test"] == [project], server
-assert server["usedProjectIDs"]["local"] == [project], server
 assert server["lastProjectID"]["https://example.test"] == project, server
-assert server["lastProjectID"]["local"] == project, server
 assert con.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'state'").fetchone()
 assert "20260906234220_state" in [row[0] for row in con.execute("SELECT id FROM migration")]
 PY
@@ -350,10 +348,8 @@ agent_project = hashlib.sha1(("directory:" + os.path.realpath(sys.argv[2])).enco
 assistant_project = hashlib.sha1(b"directory:/opt/data").hexdigest()
 assert server["usedProjectIDs"][agent] == [agent_project], server
 assert server["usedProjectIDs"][assistant] == [assistant_project], server
-assert server["usedProjectIDs"]["local"] == [agent_project], server
 assert server["lastProjectID"][agent] == agent_project, server
 assert server["lastProjectID"][assistant] == assistant_project, server
-assert server["lastProjectID"]["local"] == agent_project, server
 PY
     assert_success
 }
@@ -591,5 +587,12 @@ con = sqlite3.connect(sys.argv[1])
 assert con.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'session'").fetchone()
 assert not con.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'state'").fetchone()
 PY
+    assert_success
+}
+
+@test "the desktop launcher and seed create owner-only state" {
+    run grep -qxF 'umask 077' "$dotfiles_root/desktop-linux/.local/bin/opencode-desktop"
+    assert_success
+    run grep -qxF 'os.umask(0o077)' "$dotfiles_root/desktop-linux/.local/bin/opencode-desktop-seed"
     assert_success
 }

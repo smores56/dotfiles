@@ -30,8 +30,9 @@ On a personal Linux machine, one command does everything. It clones into
 tree is linked into `$HOME`. The server's `/srv` is `sudo`-gated and the
 machine keeps its own workspace there, separate from the operator's clones.
 
-`~/Sync` exists only on the Linux desktop: it is the Syncthing file plane.
-`smortress` has no copy in the account, and the work Mac creates none.
+`~/Sync` exists only on the Linux desktop: it is the Syncthing file plane,
+owned by the user at mode 700 so the `agent` account cannot read the notes or
+vault. `smortress` has no copy in the account, and the work Mac creates none.
 
 ```sh
 curl -fsSL https://bootstrap.sammohr.dev | sh
@@ -115,7 +116,7 @@ and personal share only `common`.
 | --- | --- | --- |
 | `common` | all | fish, helix, mitos, zellij, yazi, lazygit, gh, `sdlc`, the shared env, global mise config, the terminal fonts, which only the desktop profiles deploy |
 | `personal` | smortress, smorespro | personal git identity, the tailnet `smortress` route, and the `r`/`gc`/`sm`/`sn` helpers |
-| `desktop-linux` | smorespro | clipboard and trash helpers, the `td` todo abbreviation, the native desktop apps (Dolphin, Thunderbird, Waterfox, 1Password, and the OpenCode, Obsidian and GIMP AppImages) with the file-preview stack, wallpapers, and the Rosé Pine Moon GTK/KDE theme |
+| `desktop-linux` | smorespro | clipboard and trash helpers, the `td` todo abbreviation, the native desktop apps (Dolphin, Thunderbird, Waterfox, 1Password, and the OpenCode, OpenCode Rune, Obsidian and GIMP AppImages) with the file-preview stack, wallpapers, and the Rosé Pine Moon GTK/KDE theme |
 | `desktop-macos` | smoreswork | AeroSpace, the screenshot helper, Zellij.app, macOS defaults, the zsh login shell and the non-work casks |
 | `work` | smoreswork | work env and git identity, work remotes over https, Claude Code (rules, settings, skills, `ccstatusline`), Docker Desktop; no personal secrets |
 
@@ -173,8 +174,9 @@ still ends up in `$SHELL`. Setting or unsetting the service env stops the
 service, and its next start reads the new values. The TUI
 settings live in `common/.config/opencode/cli.json` (theme, permissions, tabs); the
 machine-private `service.json` and the decrypted `.env` sit beside it, unmanaged.
-The global rules are `common/.config/opencode/AGENTS.md`, linked into place as
-`~/.config/opencode/AGENTS.md`; `scripts/link-sdlc-skills.sh` merges the
+The global rules are `common/.config/opencode/AGENTS.md`, copied 0444 as
+`~/.config/opencode/AGENTS.md` and restored at boot; `scripts/link-sdlc-skills.sh`
+merges the
 `ai-sdlc` skills and the selected profile's `.agents/skills` into
 `~/.agents/skills`, and the work profile gets the same set under
 `~/.claude/skills`.
@@ -183,14 +185,27 @@ On a personal machine `opencode` is a shim in `~/.local/bin`: it runs the owner'
 installed binary against `https://agent.stonecat-jazz.ts.net` with the coding
 password above. `opencode-assistant` is its sibling for
 `https://assistant.stonecat-jazz.ts.net`, with its own password file and no
-fallback to the coding one. `smortress` runs its local coding service and its
-local assistant endpoint (49376); `OPENCODE_LOCAL=1` or `opencode-local` keeps
-the coding service local on `smorespro`. The work Mac has no remote route: there
-`opencode` is the local client, and its `a` abbreviation runs it.
+fallback to the coding one. On `smortress` the coding server is the `agent`
+account's user unit; `OPENCODE_LOCAL=1` or `opencode-local` connects to the
+agent server at 49374 with the coding password, and fails rather than starting
+a second server as the owner. An explicit `opencode serve` or `--standalone` is
+the owner's own command; the default, app, CLI-local and Rune paths use the
+agent server. The work Mac has no remote route: there `opencode`
+is the local client, and its `a` abbreviation runs it.
 
-The assistant container only mounts its own data plane, so the remote CLI needs
-a working directory the container also has. Run a smoke turn from `/tmp`; in the
-desktop app, select a server-side directory (`/srv/files`) for a real session.
+The assistant container mounts the personal data plane and the book library, so
+the remote CLI needs a working directory the container also has. Run a smoke
+turn from `/tmp`; in the desktop app, select a server-side directory
+(`/srv/files`) for a real session.
+
+The agent boundary is checked live on each host with
+`sudo scripts/check-agent-boundary.sh`: the account and shared repos, the
+owner's `~/Sync` and client stores, the assistant password, the data plane and
+assistant mounts, the coding servers, and the TinyFish query filter. The script
+is root-run because
+the negative checks use `runuser -u agent`, `podman exec` and the proxy journal.
+The setup and proof live in the agent-writable checkout; review them before
+running with `sudo`.
 
 The desktop app keeps its own server list in its app data, not in a dotfile.
 `opencode-desktop` seeds both entries from the two password files before the app
@@ -199,19 +214,23 @@ default when the stored selection is empty, local, or gone, the assistant is
 added beside it, and another remote the user picked is left alone. The seed is
 idempotent, refreshes the stored passwords after a rotation, keeps the store's
 directory at mode 700 because the app keeps the passwords there, and points
-each seeded server (and the local sidecar) at its home project so Home lists
-one project per server. `OPENCODE_LOCAL=1` and `smortress` skip the remote
-part; the local project is still seeded.
+each seeded server at its home project so Home lists one project per server.
+The launcher sets `OPENCODE_NO_LOCAL_SERVER=1`: the app is a client over the
+remote agent server, never an app-spawned coding server as the owner.
+`OPENCODE_LOCAL=1` and `smortress` skip the remote part.
+`opencode-rune` runs the OpenCode Rune AppImage against the same agent server,
+with the same no-local-server switch and the coding password.
 
-Each server carries one project: the owner's home. `mise run opencode:projects`
-names it `agent` on the coding server, `assistant` on the assistant, and
-`laptop` on the laptop's local server, then deletes every other project row
-(OpenCode has no project-delete API; the helper writes the server database).
-The bootstrap hook runs it, and the desktop launcher only seeds the app's used
-project IDs, not the servers. The assistant's database lives under
-`/var/lib/state/agent/local` (mode 0750, `core:core`), so its cleanup prints
-one `sudo -u core` command on smortress instead of running it; running as
-`core` keeps the database and its WAL files with their owner.
+Each server carries one project: its own home (the coding server's is the
+`agent` account's home). `mise run opencode:projects` names it `agent` on the
+coding server, `assistant` on the assistant, and `laptop` on the laptop's local
+server, then deletes every other project row (OpenCode has no project-delete
+API; the helper writes the server database). The bootstrap hook runs it, and the
+desktop launcher only seeds the app's used project IDs, not the servers. The
+assistant's database lives under `/var/lib/state/agent/local` (mode 0750,
+`core:core`), so its cleanup prints one `sudo -u core` command on smortress
+instead of running it; running as `core` keeps the database and its WAL files
+with their owner.
 
 The desktop app is the self-updating AppImage in `~/Applications`, started by
 `opencode-desktop` from the `desktop-linux` group. The app owns its updates, so

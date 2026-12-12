@@ -68,6 +68,12 @@ MISE_CONFIG_DIR=$from_dir/global DOTFILES_ENVS=$env_set \
     || fail "the checkout did not take the named ref"
 "$mise" bootstrap --from "file://$source?ref=ci-apply" --from-dir "$from_dir" \
     --config-dir global --only files --yes
+# A machine's checkout is group-writable (umask 002); git keeps only the
+# executable bit, so a fresh clone would hide a copy entry that forgot
+# `permissions`. Make the applied sources match the live tree so the mode
+# assertions below fail when the installed mode comes from the source.
+chmod -R g+rwX "$from_dir"
+find "$from_dir" -type d -exec chmod g+s {} +
 "$mise" bootstrap -E "$env_set" --skip packages,user --yes
 # From the home directory, as a machine runs it: the checkout is not the cwd.
 (cd "$HOME" && "$mise" -E "$env_set" dot status)
@@ -75,6 +81,19 @@ MISE_CONFIG_DIR=$from_dir/global DOTFILES_ENVS=$env_set \
 link() { [ -L "$1" ] || fail "$1 is not a link into the checkout"; }
 present() { [ -f "$1" ] || fail "$1 is missing"; }
 absent() { [ ! -e "$1" ] || fail "$1 should not exist"; }
+mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
+regular() { [ -f "$1" ] && [ ! -L "$1" ] || fail "$1 is not a regular file"; }
+mode_is() {
+    regular "$1"
+    [ "$(mode_of "$1")" = "$2" ] || fail "$1 is mode $(mode_of "$1"), not $2"
+}
+
+# The owner's launchers and shared config are installed copies with fixed
+# modes; a link would keep the agent-writable checkout live.
+mode_is "$HOME/.config/opencode/opencode.json" 644
+mode_is "$HOME/.config/opencode/cli.json" 644
+mode_is "$HOME/.config/opencode/AGENTS.md" 644
+mode_is "$HOME/.config/opencode/plugins/session-bridge/index.ts" 644
 
 link "$HOME/.config/fish/conf.d/90-config.fish"
 present "$HOME/.config/fish/config.fish"
@@ -88,6 +107,22 @@ link "$HOME/.local/bin/sdlc"
 present "$HOME/.agents/skills/sdlc/SKILL.md"
 case $env_set in *personal*) present "$HOME/.agents/skills/browser/SKILL.md" ;; esac
 case $env_set in *work*) present "$HOME/.claude/skills/sdlc/SKILL.md" ;; esac
+case $env_set in
+    *personal*)
+        mode_is "$HOME/.local/bin/opencode" 755
+        mode_is "$HOME/.local/bin/opencode-local" 755
+        mode_is "$HOME/.local/bin/opencode-assistant" 755
+        ;;
+esac
+case $env_set in
+    *desktop-linux*)
+        mode_is "$HOME/.local/bin/opencode-desktop" 755
+        mode_is "$HOME/.local/bin/opencode-desktop-seed" 755
+        mode_is "$HOME/.local/bin/opencode-rune" 755
+        mode_is "$HOME/.local/share/applications/ai.opencode.desktop" 644
+        mode_is "$HOME/.local/share/applications/dev.opencode.rune.desktop" 644
+        ;;
+esac
 present "$HOME/.config/git/machine.inc"
 [ "$(git config --global --includes --get user.email)" = "$email" ] \
     || fail "the git identity did not render"

@@ -7,6 +7,8 @@ setup() {
     mkdir -p "$home/.config"
 }
 
+mode() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
+
 # install <env set>: the script as a machine with that DOTFILES_ENVS runs it.
 install() {
     env -u XDG_CONFIG_HOME HOME="$home" DOTFILES_ENVS="${1:-personal}" \
@@ -27,10 +29,21 @@ install() {
     done
 }
 
-@test "the Linux desktop gets ~/Sync beside ~/Repos" {
+@test "the Linux desktop gets a private ~/Sync beside ~/Repos" {
     run install desktop-linux,personal
     assert_success
     run test -d "$home/Repos" -a -d "$home/Sync"
+    assert_success
+    run test "$(mode "$home/Sync")" = 700
+    assert_success
+}
+
+@test "an existing 755 ~/Sync is repaired to 700" {
+    mkdir -p "$home/Sync"
+    chmod 755 "$home/Sync"
+    run install desktop-linux,personal
+    assert_success
+    run test "$(mode "$home/Sync")" = 700
     assert_success
 }
 
@@ -98,6 +111,21 @@ install() {
     assert_success
     run readlink "$home/.config/user-dirs.dirs"
     assert_output "$dotfiles_root/common/.config/user-dirs.dirs"
+}
+
+@test "the OpenCode client stores are owner-only" {
+    for dir in "$home/.local/share/opencode" "$home/.local/state/opencode" \
+        "$home/.cache/opencode"; do
+        mkdir -p "$dir"
+        chmod 755 "$dir"
+    done
+    run install personal
+    assert_success
+    for dir in "$home/.local/share/opencode" "$home/.local/state/opencode" \
+        "$home/.cache/opencode"; do
+        run test "$(mode "$dir")" = 700
+        assert_success
+    done
 }
 
 @test "XDG_CONFIG_HOME names another config dir" {
