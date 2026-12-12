@@ -2,11 +2,10 @@
 Type=Application
 Name=OpenCode
 Comment=Open source AI coding agent
-Exec=opencode-desktop %U
-TryExec=opencode-desktop
+Exec=opencode-rune %U
+TryExec=opencode-rune
 Icon=ai.opencode
 Terminal=false
 Categories=Development;
 Keywords=AI;coding;agent;
-StartupWMClass=ai.opencode.desktop
 MimeType=x-scheme-handler/opencode;

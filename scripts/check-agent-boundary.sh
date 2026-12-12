@@ -101,6 +101,8 @@ if [ "$host" = smorespro ]; then
         grep -q 'OPENCODE_NO_LOCAL_SERVER=1' "$owner_home/.local/bin/opencode-rune"
     check "the Rune desktop entry is installed" \
         test -f "$owner_home/.local/share/applications/dev.opencode.rune.desktop"
+    check "the Electron desktop launcher hands off to Rune" \
+        grep -q 'use opencode-rune' "$owner_home/.local/bin/opencode-desktop"
     check "the local coding server listens on 49374" \
         bash -c "ss -ltn | grep -q '127.0.0.1:49374'"
     check "the owner's ~/Sync is 700" \

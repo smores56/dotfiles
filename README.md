@@ -207,35 +207,34 @@ the negative checks use `runuser -u agent`, `podman exec` and the proxy journal.
 The setup and proof live in the agent-writable checkout; review them before
 running with `sudo`.
 
-The desktop app keeps its own server list in its app data, not in a dotfile.
-`opencode-desktop` seeds both entries from the two password files before the app
-starts, while the store is closed: the coding server (`agent.*`) is Home's
-default when the stored selection is empty, local, or gone, the assistant is
-added beside it, and another remote the user picked is left alone. The seed is
-idempotent, refreshes the stored passwords after a rotation, keeps the store's
-directory at mode 700 because the app keeps the passwords there, and points
-each seeded server at its home project so Home lists one project per server.
-The launcher sets `OPENCODE_NO_LOCAL_SERVER=1`: the app is a client over the
-remote agent server, never an app-spawned coding server as the owner.
-`OPENCODE_LOCAL=1` and `smortress` skip the remote part.
-`opencode-rune` runs the OpenCode Rune AppImage against the same agent server,
-with the same no-local-server switch and the coding password.
+The laptop GUI is OpenCode Rune. `opencode-rune` runs the Rune AppImage from
+`~/Applications` against the agent server: it exports
+`OPENCODE_NO_LOCAL_SERVER=1`, `OPENCODE_SERVER_URL` and the coding-server
+password, so the app never starts a coding server as the owner. The older
+Electron desktop app always spawns its own `opencode-cli serve` as the owner in
+a packaged build, and the `OPENCODE_NO_LOCAL_SERVER` switch it exposes is
+dev-only. `opencode-desktop` therefore refuses by default, names the reason, and
+hands off to Rune; `OPENCODE_DESKTOP_ALLOW=1` is the explicit
+upstream-comparison escape. On that escape the launcher seeds the old app's
+server list from the two password files, as `opencode-desktop-seed` still does.
+`OPENCODE_LOCAL=1` and `smortress` skip the remote part for the CLI.
 
 Each server carries one project: its own home (the coding server's is the
 `agent` account's home). `mise run opencode:projects` names it `agent` on the
 coding server, `assistant` on the assistant, and `laptop` on the laptop's local
 server, then deletes every other project row (OpenCode has no project-delete
-API; the helper writes the server database). The bootstrap hook runs it, and the
-desktop launcher only seeds the app's used project IDs, not the servers. The
+API; the helper writes the server database). The bootstrap hook runs it; the old
+app's seed writes only that app's used project IDs, not the servers. The
 assistant's database lives under `/var/lib/state/agent/local` (mode 0750,
 `core:core`), so its cleanup prints one `sudo -u core` command on smortress
 instead of running it; running as `core` keeps the database and its WAL files
 with their owner.
 
-The desktop app is the self-updating AppImage in `~/Applications`, started by
-`opencode-desktop` from the `desktop-linux` group. The app owns its updates, so
-mise never installs or pins it; the launcher downloads it from the same feed on
-first use. The laptop image carries FUSE 2 for its mount.
+OpenCode Rune is the self-updating AppImage in `~/Applications`, started by
+`opencode-rune` from the `desktop-linux` group. The app owns its updates, so
+mise never installs or pins it. The older Electron app is not a coding client;
+its downloader remains behind `OPENCODE_DESKTOP_ALLOW=1` for comparison. The
+laptop image carries FUSE 2 for the AppImage mount.
 
 OpenCode's desktop app provides its own browser control, so the dotfiles no
 longer start a dedicated agent Waterfox profile or register a local browse MCP

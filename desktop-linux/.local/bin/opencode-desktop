@@ -15,8 +15,18 @@
 # nosuid, so Chromium's setuid sandbox helper cannot run from it.
 set -eu
 umask 077
-# The app must not spawn a coding server as the owner. It uses the seeded
-# remote agent server; the local server is the agent account's.
+# The packaged Electron app always starts its own coding server as the owner;
+# the switch it exposes is dev-only. OpenCode Rune honors the switch and talks
+# to the agent server, so it is the laptop GUI.
+if [ "${OPENCODE_DESKTOP_ALLOW:-0}" != 1 ]; then
+    printf 'opencode-desktop: the Electron app always spawns a smores coding server; use opencode-rune\n' >&2
+    case $0 in
+        */*) here=$(dirname -- "$0") ;;
+        *) here=$(dirname -- "$(command -v -- "$0" 2>/dev/null || printf '%s' "$0")") ;;
+    esac
+    exec "$here/opencode-rune" "$@"
+fi
+# Keep the old path available only for an explicit comparison against upstream.
 OPENCODE_NO_LOCAL_SERVER=1
 export OPENCODE_NO_LOCAL_SERVER
 

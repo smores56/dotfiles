@@ -38,7 +38,7 @@ APP
 # test does not name is absent, so the fallback is the default.
 launch() {
     run env HOME="$home" XDG_CONFIG_HOME="$home/.config" XDG_CACHE_HOME="$home/.cache" \
-        RECORD="$record" PATH="$bin:$PATH" \
+        RECORD="$record" PATH="$bin:$PATH" OPENCODE_DESKTOP_ALLOW=1 \
         OPENCODE_FUSE_LIB="${fuse_lib:-$BATS_TEST_TMPDIR/no-fuse}" \
         OPENCODE_REMOTE_URL="${remote_url:-}" \
         OPENCODE_ASSISTANT_REMOTE_URL="${assistant_remote_url:-}" \
@@ -114,8 +114,8 @@ EOF
 
 @test "the desktop entry, icons, and scheme default come from the desktop-linux group" {
     entry=$dotfiles_root/desktop-linux/.local/share/applications/ai.opencode.desktop
-    for line in 'Exec=opencode-desktop %U' 'TryExec=opencode-desktop' 'Icon=ai.opencode' \
-        'StartupWMClass=ai.opencode.desktop' 'MimeType=x-scheme-handler/opencode;'; do
+    for line in 'Exec=opencode-rune %U' 'TryExec=opencode-rune' 'Icon=ai.opencode' \
+        'MimeType=x-scheme-handler/opencode;'; do
         run grep -qxF "$line" "$entry" || break
     done
     assert_success
@@ -128,6 +128,13 @@ EOF
     run grep -qx 'x-scheme-handler/opencode=ai.opencode.desktop' \
         "$dotfiles_root/desktop-linux/.config/mimeapps.list"
     assert_success
+}
+
+@test "the default launcher hands off to the Rune wrapper" {
+    run env HOME="$home" XDG_CONFIG_HOME="$home/.config" PATH="$bin:$PATH" sh "$wrapper"
+    assert_failure
+    assert_output --partial 'use opencode-rune'
+    assert_output --partial 'no AppImage'
 }
 
 @test "the launcher execs the AppImage when FUSE 2 is present" {
@@ -174,7 +181,7 @@ EOF
     chmod +x "$bin/fusermount"
 
     run env HOME="$home" XDG_CACHE_HOME="$home/.cache" RECORD="$record" FEED="$feed" \
-        PATH="$bin:$PATH" OPENCODE_FUSE_LIB="$fuse_lib" sh "$wrapper"
+        PATH="$bin:$PATH" OPENCODE_FUSE_LIB="$fuse_lib" OPENCODE_DESKTOP_ALLOW=1 sh "$wrapper"
     assert_success
     run test -x "$appimage"
     assert_success
@@ -197,7 +204,7 @@ EOF
     chmod +x "$bin/openssl"
 
     run env HOME="$home" XDG_CACHE_HOME="$home/.cache" RECORD="$record" FEED="$feed" \
-        PATH="$bin:$PATH" sh "$wrapper"
+        PATH="$bin:$PATH" OPENCODE_DESKTOP_ALLOW=1 sh "$wrapper"
     assert_failure
     assert_output --partial 'checksum mismatch'
     run test -e "$appimage"
