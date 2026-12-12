@@ -143,10 +143,11 @@ workspaces = ["primary"]
 # extension blocks. Without a pinned mode Umbriel starts at 3440x1440 and the
 # panel upscales that signal ~1.49x across the 5K2K panel. Pin native.
 mode = "5120x2160@100"
-# 125 PPI at scale 1 is close to the laptop's 130 logical px/in. The panel is
-# not dense enough to need 2x: scale 2 would make every window about twice the
-# laptop's physical size.
-scale = 1.0
+# 1.5 reads well at desk distance on this 125 PPI panel, where a full 2x is
+# physically larger than the laptop's. Native mode keeps it sharp; at the old
+# 3440x1440 the panel upscaled the signal another 1.49x, which looked like 2x
+# applied twice.
+scale = 1.5
 
 [output.eDP-1]
 workspaces = ["secondary"]

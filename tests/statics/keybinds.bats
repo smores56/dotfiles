@@ -58,9 +58,10 @@ PY
 }
 
 # LG's 45GX950A EDID prefers a 3440x1440 fallback, so the 5K2K mode must be
-# pinned or the panel upscales it across the 5K2K panel. Scale 1 at 125 PPI
-# matches the laptop's physical UI size; only the 260 PPI panel needs its 2x.
-@test "the external 5K2K panel pins native mode and scale without doubling" {
+# pinned; otherwise the panel upscales the lower signal across its 5120 pixels
+# on top of the compositor scale. The 45" 125 PPI panel takes 1.5, while the
+# 260 PPI laptop panel keeps its integer 2x.
+@test "the external 5K2K panel pins native mode and scales 1.5 without doubling" {
     command -v python3 >/dev/null || skip "python3 missing"
     run python3 - "$umbriel" <<'PY'
 import sys, tomllib
@@ -68,7 +69,7 @@ import sys, tomllib
 umbriel = tomllib.load(open(sys.argv[1], "rb"))["output"]
 
 assert umbriel["DP-1"]["mode"] == "5120x2160@100"
-assert umbriel["DP-1"]["scale"] == 1.0
+assert umbriel["DP-1"]["scale"] == 1.5
 assert umbriel["eDP-1"]["scale"] == 2.0
 PY
     assert_success
