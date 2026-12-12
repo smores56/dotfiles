@@ -32,6 +32,10 @@ setup() {
     assert_success
     run grep -qF 'the proxy logs the refusal' "$script"
     assert_success
+    run grep -qF 'Mcp-Session-Id' "$script"
+    assert_success
+    run grep -qF '"method":"initialize"' "$script"
+    assert_success
 }
 
 @test "the proof never prints a secret" {

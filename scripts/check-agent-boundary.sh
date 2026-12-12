@@ -156,13 +156,29 @@ if [ "$host" = smortress ]; then
         grep -q 'tinyfish_fetch_content' "$assistant_config"
 
     proxy=http://127.0.0.1:18009/mcp
+    # TinyFish serves MCP statefully: a bare tools/call is a 400, so open a
+    # session before the forwarded-search probe.
+    session_headers=$(mktemp)
+    trap 'rm -f "$session_headers"' 0
+    curl -sS -D "$session_headers" -o /dev/null -X POST \
+        -H 'Content-Type: application/json' \
+        -H 'Accept: application/json, text/event-stream' \
+        --data '{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"agent-boundary-proof","version":"0"}}}' \
+        "$proxy" || true
+    session=$(tr -d '\r' <"$session_headers" | awk 'tolower($1) == "mcp-session-id:" {print $2; exit}')
+    if [ -n "$session" ]; then
+        curl -s -o /dev/null -X POST -H 'Content-Type: application/json' \
+            -H "Mcp-Session-Id: $session" \
+            --data '{"jsonrpc":"2.0","method":"notifications/initialized"}' "$proxy" || true
+    fi
     private='{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"search","arguments":{"query":"/srv/files/vault"}}}'
     normal='{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"search","arguments":{"query":"OpenCode agent boundary"}}}'
     status=$(curl -s -o /dev/null -w '%{http_code}' -X POST \
         -H 'Content-Type: application/json' --data "$private" "$proxy" || true)
     check "the proxy refuses a /srv query" test "$status" = 400
     status=$(curl -s -o /dev/null -w '%{http_code}' -X POST \
-        -H 'Content-Type: application/json' --data "$normal" "$proxy" || true)
+        -H 'Content-Type: application/json' -H "Mcp-Session-Id: $session" \
+        --data "$normal" "$proxy" || true)
     check "the proxy forwards a normal search" test "$status" = 200
     check "the proxy logs the refusal" \
         bash -c 'journalctl -u tinyfish-proxy --since "10 min ago" --no-pager | grep -q "/srv/files/vault"'
