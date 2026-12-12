@@ -1,0 +1,9 @@
+# Yazi's preset is already ANSI: only its icon table spells colors in hex.
+# Keep the extra XDG-style folders on one ANSI slot so they follow the terminal
+# palette and match the `blue` the preset already uses for directories.
+[icon]
+prepend_dirs = [
+	{ name = "Applications", text = "󰀻", fg = "blue" },
+	{ name = "Repos", text = "󰳏", fg = "blue" },
+	{ name = "Sync", text = "󰘿", fg = "blue" },
+]
