@@ -44,7 +44,7 @@ exclude = ["__pycache__", ".config/sops/**", "/fonts", ".agents/**"]
 # Iosevka Term 34.8.1 as Zellij bundles it (zellij-org/zellij 793aa61,
 # zellij-terminal/assets/fonts/IosevkaTerm-Regular.ttf, sha256
 # 2bfd5f0554fbb94bef37bb2a8928f5c244c15f4e6443facb6eaef89e2580cd74): the
-# terminal's font_fallback for the symbols and dingbats Google Sans Code lacks.
+# terminal's fallback face for the symbols and dingbats Google Sans Code lacks.
 "~/.local/share/fonts/GoogleSansCode-MONO-VF.ttf" = { source = "fonts/GoogleSansCode-MONO-VF.ttf", variants = [{ profile = "desktop-linux" }] }
 "~/Library/Fonts/GoogleSansCode-MONO-VF.ttf" = { source = "fonts/GoogleSansCode-MONO-VF.ttf", mode = "copy", variants = [{ profile = "desktop-macos" }] }
 "~/.local/share/fonts/GoogleSansCode-Italic-MONO-VF.ttf" = { source = "fonts/GoogleSansCode-Italic-MONO-VF.ttf", variants = [{ profile = "desktop-linux" }] }
@@ -102,6 +102,8 @@ exclude = ["/*"]
 
 [dotfile_groups.desktop-linux.entries]
 "~/.local/bin/wallpapers" = { variants = [{ os = "linux" }] }
+"~/.local/bin/umbriel-focus" = { variants = [{ os = "linux" }] }
+"~/.local/bin/umbriel-layout" = { variants = [{ os = "linux" }] }
 # Quadlet units: the Stremio server builds its image from the Containerfile in
 # the same directory, so the server and its GPU passthrough survive a reinstall.
 "~/.config/containers/systemd" = { mode = "symlink-each", variants = [{ os = "linux" }] }

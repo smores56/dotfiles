@@ -43,12 +43,11 @@ terminal {
     // manager) lands as a tab in the focused session instead of a new one.
     terminal_requests "existing_session"
     font "Google Sans Code"
-    // Google Sans Code lacks the dingbats Claude Code's spinner and tool marks
-    // use (✢✳✶✻✽ ⏺ ⎿); without this macOS draws them from Menlo. Zellij's
-    // Iosevka Term has no braille, so spinners like ⠋⣾ take macOS's own Apple
-    // Braille; Linux has no such family and skips it.
-    font_fallback "Iosevka Term" "Apple Braille"
-    opacity 0.95
+    // Upstream's terminal has no font_fallback key; Ghostty owns its own
+    // fallback, and Zellij's bundled Symbols face draws the Nerd Font icons.
+    // The focused terminal tab shows the desktop through it; 0.8 keeps the
+    // Rose Pine text readable over the wallpaper.
+    opacity 0.8
     macos_option_as_alt "both"
 {%- if vars.zellij_terminal_font_size is defined %}
     font_size {{ vars.zellij_terminal_font_size }}
