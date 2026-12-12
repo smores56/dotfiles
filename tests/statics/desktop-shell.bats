@@ -70,7 +70,7 @@ load ../helpers
 @test "the fallback terminal is Ghostty with Zellij's palette" {
     cfg=$dotfiles_root/common/.config/ghostty/config.tera
     for line in 'font-family = Google Sans Code' 'font-family = Iosevka Term' \
-        'background-opacity = 0.95' 'background = #232136' \
+        'background-opacity = 0.8' 'background = #232136' \
         'palette = 0=#393552' 'palette = 15=#e0def4'; do
         run grep -qxF "$line" "$cfg" || break
     done
@@ -83,6 +83,46 @@ load ../helpers
     assert_success
     run grep -qF '"~/.config/ghostty/config" = { mode = "template" }' \
         "$dotfiles_root/global/conf.d/dotfiles.toml"
+    assert_success
+}
+
+# The standalone terminal's own alpha shows the desktop, and Umbriel's rule
+# blurs what is behind it so the Rose Pine text stays readable.
+@test "Zellij is translucent and the desktop behind it is blurred" {
+    run grep -qx '    opacity 0.8' "$dotfiles_root/common/.config/zellij/config.kdl.tera"
+    assert_success
+    command -v python3 >/dev/null || skip "python3 missing"
+    run python3 - "$dotfiles_root/desktop-linux/.config/umbriel/config.toml.tera" <<'PY'
+import sys, tomllib
+
+umbriel = tomllib.load(open(sys.argv[1], "rb"))
+rule = next(r for r in umbriel["window_rule"]
+            if r["match"].get("app_id") == r"^dev[.]zellij[.]Zellij$")
+assert rule["blur"] is True, rule
+PY
+    assert_success
+}
+
+# The terminal and OpenCode share one tabbed work column, terminal first.
+@test "Zellij and OpenCode open in one tabbed work column" {
+    command -v python3 >/dev/null || skip "python3 missing"
+    run python3 - "$dotfiles_root/desktop-linux/.config/umbriel/config.toml.tera" <<'PY'
+import sys, tomllib
+
+umbriel = tomllib.load(open(sys.argv[1], "rb"))
+rules = umbriel["window_rule"]
+
+def matches(rule, app_id):
+    selector = rule["match"].get("app_id")
+    return app_id in (selector if isinstance(selector, list) else [selector])
+
+zellij = next(r for r in rules if matches(r, "^dev[.]zellij[.]Zellij$"))
+rune = next(r for r in rules if matches(r, "^opencode-rune$"))
+for rule, order in ((zellij, 10), (rune, 20)):
+    assert rule["default_scrolling_column"] == "work", rule
+    assert rule["default_scrolling_column_order"] == order, rule
+    assert rule["default_column_display"] == "tabbed", rule
+PY
     assert_success
 }
 

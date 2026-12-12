@@ -51,8 +51,8 @@ cmd-ctrl-comma = "exec-and-forget /usr/bin/open -b com.apple.systempreferences"
 
 # Session. Cmd+Q is the close chord; Cmd+W still closes natively.
 cmd-q = "close --quit-if-last-window"
-# Lock is macOS's own Cmd+Ctrl+Q, so L restores the standing window layout.
-cmd-ctrl-l = 'exec-and-forget "$HOME/.local/bin/aerospace-layout"'
+# Lock is macOS's own Cmd+Ctrl+Q; Cmd+Alt+L restores the standing layout.
+cmd-alt-l = 'exec-and-forget "$HOME/.local/bin/aerospace-layout"'
 
 # Screenshots: a PC keyboard's Print is F13 here, so the chords match Umbriel's.
 f13 = 'exec-and-forget "$HOME/.local/bin/screenshot" region'
@@ -61,7 +61,7 @@ alt-f13 = 'exec-and-forget "$HOME/.local/bin/screenshot" window'
 
 # Layout: same letters as Umbriel (D tiled, W stacked, V floating, F maximize).
 cmd-ctrl-d = "layout tiles horizontal vertical"
-cmd-ctrl-w = "layout accordion horizontal vertical"
+cmd-ctrl-g = "layout accordion horizontal vertical"
 cmd-ctrl-v = "layout floating tiling"
 cmd-ctrl-f = "fullscreen"
 cmd-ctrl-shift-f = "macos-native-fullscreen"

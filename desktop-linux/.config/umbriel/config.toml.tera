@@ -1,11 +1,12 @@
 # Noctalia owns the bar, launcher, notifications, lock, idle and wallpaper.
 # Rose Pine Moon colours are hardcoded: Umbriel cannot read Noctalia's palette.
 #
-# Umbriel merges this table over its built-in set: chords left unbound here
-# keep their defaults (Mod+h/j/k focus, Mod+Shift+h/j/k/L move, Mod+F1,
-# Mod+Period, Mod+Ctrl+Comma/Period, Mod+P, Mod+Shift+R, and the stock
-# Mod+1..9 / Mod+Shift+1..9 workspace positions). Mod+L is lock below, so the
-# vim right-focus default is the one built-in this table takes over.
+# Umbriel 1.0 replaces the built-in keybinds with this table instead of
+# merging over them, so the built-ins this grammar keeps are written out
+# below: vim focus (Mod+h/j/k; Mod+L is lock), Shift movement, Mod+F1,
+# Mod+Period, Mod+Ctrl+Comma/Period, Mod+P, and the stock Mod+1..9 /
+# Mod+Shift+1..9 workspace positions. Mod+Shift+R is not kept: width-back is
+# Mod+Ctrl+R so the Shift layer stays movement-only.
 #
 # Translated from the niri session. Two niri binds have no drop-in Umbriel
 # action and are deliberately absent: Mod+Alt+Space switch-layout prev (only
@@ -50,15 +51,13 @@ hide_when_typing = true
 [layout]
 gap = 6
 # Extent presets stay unset: Umbriel's native presets are exactly 1.0/3, 0.5
-# and 2.0/3, so Mod+R steps through the same one-third value as the default
-# below instead of a separately rounded copy.
+# and 2.0/3, so Mod+R steps through the same half value as the default below
+# instead of a separately rounded copy.
 
 [layout.scrolling]
-# Umbriel has no fraction literal; this is the exact double for 1.0/3, matching
-# its native first extent preset. External monitors fit three readable
-# columns, and the laptop panel overrides this to full width below; every other
-# output inherits the third.
-default_extent_fraction = 0.3333333333333333
+# The default column is half the viewport. The laptop panel overrides this to
+# full width below; every other output inherits the half.
+default_extent_fraction = 0.5
 # niri leaves an underfull strip at the left edge rather than centering it.
 center_underfull_strip = false
 
@@ -83,6 +82,25 @@ default_scrolling_column = "browsers"
 default_scrolling_column_order = 10
 default_column_display = "tabbed"
 focus_on_activate = true
+
+# The terminal and OpenCode share one tabbed column. Zellij is first in tab
+# order, so the layout restorer can put it in front of OpenCode; the terminal's
+# own alpha shows the desktop, and the compositor blurs what is behind it so
+# the text stays readable.
+[[window_rule]]
+match.app_id = "^dev[.]zellij[.]Zellij$"
+default_scrolling_column = "work"
+default_scrolling_column_order = 10
+default_column_display = "tabbed"
+blur = true
+
+# OpenCode Rune's Wayland app id varies by build; the restorer matches the same
+# set and tabs it manually when none of these is the id in use.
+[[window_rule]]
+match.app_id = ["^opencode-rune$", "^dev[.]opencode[.]rune$", "^ai[.]opencode[.]rune$"]
+default_scrolling_column = "work"
+default_scrolling_column_order = 20
+default_column_display = "tabbed"
 
 [appearance]
 prefer_no_csd = true
@@ -166,7 +184,7 @@ default_extent_fraction = 1.0
 # workspaces in `order`, and the first one to arrive replaces the empty
 # fallback's focus. A laptop-only start therefore lands on "secondary" with its
 # full-width columns instead of the displaced "primary", which keeps the
-# external monitor's third-width layout.
+# external monitor's half-width layout.
 [[workspace]]
 name = "secondary"
 home_output = "eDP-1"
@@ -215,7 +233,13 @@ lid_open = "umbriel msg output-enable eDP-1"
 # The machine's AI client: OpenCode Rune here, Claude on macOS.
 "Mod+A" = { action = "spawn opencode-rune", repeat = false }
 "Mod+B" = "spawn waterfox"
-# Page Up/Down cycle the focused group's tabs.
+# Mod+Up/Down step through tabs inside a group, then the next/previous row at
+# the group edge. Mod+Ctrl is the explicit row-only fallback, and Mod+Alt+Page
+# stays as the direct tab-only alias.
+"Mod+Up" = { action = "spawn umbriel-focus up", repeat = false }
+"Mod+Down" = { action = "spawn umbriel-focus down", repeat = false }
+"Mod+Ctrl+Up" = "window-focus-up"
+"Mod+Ctrl+Down" = "window-focus-down"
 "Mod+Alt+Page_Down" = "column-focus-tab-next"
 "Mod+Alt+Page_Up" = "column-focus-tab-previous"
 "Mod+E" = "spawn thunderbird"
@@ -225,20 +249,50 @@ lid_open = "umbriel msg output-enable eDP-1"
 # Umbriel itself. The overview and utility chords live on Mod+Alt.
 "Mod+Alt+Slash" = "cheatsheet-open"
 "Mod+Alt+O" = { action = "overview-toggle", repeat = false }
+"Mod+Alt+L" = { action = "spawn umbriel-layout", repeat = false }
 "Mod+Q" = { action = "window-close", repeat = false }
 "Ctrl+Alt+Delete" = "session-quit skip-confirmation"
 "Mod+Alt+P" = "dpms-off"
 "Mod+Alt+Escape" = { action = "shortcuts-inhibit-toggle", allow_when_inhibited = true }
 
 # Nav is Mod. Shift adds movement; Page targets the named workspaces.
+# Vim keys are the built-ins 1.0 no longer supplies implicitly.
 "Mod+Left" = "window-focus-or-output-left"
 "Mod+Right" = "window-focus-or-output-right"
-"Mod+Up" = "window-focus-or-output-up"
-"Mod+Down" = "window-focus-or-output-down"
+"Mod+H" = "window-focus-left"
+"Mod+J" = "window-focus-down"
+"Mod+K" = "window-focus-up"
+# Mod+L is lock above, so vim right-focus is the one built-in left out.
 "Mod+Shift+Left" = "window-move-or-output-left"
 "Mod+Shift+Right" = "window-move-or-output-right"
-"Mod+Shift+Up" = "window-move-up"
-"Mod+Shift+Down" = "window-move-down"
+"Mod+Shift+Up" = { action = "spawn umbriel-move up", repeat = false }
+"Mod+Shift+Down" = { action = "spawn umbriel-move down", repeat = false }
+"Mod+Shift+H" = "column-move-left"
+"Mod+Shift+J" = "window-move-down"
+"Mod+Shift+K" = "window-move-up"
+"Mod+Shift+L" = "column-move-right"
+"Mod+F1" = "window-focus-next"
+
+# Positions, not names: each output has one workspace, so past the first
+# position clamps instead of creating a dynamic workspace.
+"Mod+1" = "workspace-switch --index 1"
+"Mod+2" = "workspace-switch --index 2"
+"Mod+3" = "workspace-switch --index 3"
+"Mod+4" = "workspace-switch --index 4"
+"Mod+5" = "workspace-switch --index 5"
+"Mod+6" = "workspace-switch --index 6"
+"Mod+7" = "workspace-switch --index 7"
+"Mod+8" = "workspace-switch --index 8"
+"Mod+9" = "workspace-switch --index 9"
+"Mod+Shift+1" = "window-move-to-workspace --index 1"
+"Mod+Shift+2" = "window-move-to-workspace --index 2"
+"Mod+Shift+3" = "window-move-to-workspace --index 3"
+"Mod+Shift+4" = "window-move-to-workspace --index 4"
+"Mod+Shift+5" = "window-move-to-workspace --index 5"
+"Mod+Shift+6" = "window-move-to-workspace --index 6"
+"Mod+Shift+7" = "window-move-to-workspace --index 7"
+"Mod+Shift+8" = "window-move-to-workspace --index 8"
+"Mod+Shift+9" = "window-move-to-workspace --index 9"
 
 "Mod+Page_Up" = "workspace-switch primary"
 "Mod+Page_Down" = "workspace-switch secondary"
@@ -253,8 +307,15 @@ lid_open = "umbriel msg output-enable eDP-1"
 "Mod+Shift+End" = "column-move-to-last"
 
 # Columns and scrolling-layout extras. Mod+Ctrl is Umbriel-only surface.
-"Mod+BracketLeft" = "window-consume-or-expel-left"
-"Mod+BracketRight" = "window-consume-or-expel-right"
+# Consume-left stays unbound: Mod+Comma opens Noctalia settings above. The
+# rest are the 1.0 built-ins this grammar keeps explicit.
+"Mod+Period" = "window-consume-right"
+"Mod+Ctrl+Comma" = "window-consume-from-left"
+"Mod+Ctrl+Period" = "window-consume-from-right"
+# Comma/Period are the main-layer left/right pair; brackets live on the SYM
+# layer and are too awkward for a repeated tab-group gesture.
+"Mod+Alt+Comma" = { action = "window-consume-or-expel-left", repeat = false }
+"Mod+Alt+Period" = { action = "window-consume-or-expel-right", repeat = false }
 "Mod+R" = "window-cycle-primary-extent"
 "Mod+Ctrl+R" = "window-cycle-primary-extent-back"
 "Mod+F" = "window-toggle-maximize"
@@ -266,9 +327,10 @@ lid_open = "umbriel msg output-enable eDP-1"
 "Mod+Equal" = "window-modify-primary-extent 0.1"
 "Mod+Shift+Minus" = "window-modify-secondary-extent -0.1"
 "Mod+Shift+Equal" = "window-modify-secondary-extent 0.1"
+"Mod+P" = "window-toggle-pinned"
 "Mod+V" = "window-toggle-floating"
 "Mod+Ctrl+V" = "window-focus-switch-floating"
-"Mod+W" = "column-set-display tabbed"
+"Mod+G" = "column-toggle-tabbed"
 "Mod+D" = "column-set-display normal"
 
 # Wheel: Page targets, Shift sends and follows, horizontal moves columns.

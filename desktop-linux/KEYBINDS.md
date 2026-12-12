@@ -21,8 +21,9 @@ are the source of truth; this page is the contract they must keep.
   the only ones, and it never hides a destructive action.
 - Plain **Cmd** stays macOS's: `Cmd+Space` (Spotlight), `Cmd+Tab` (switcher),
   `Cmd+W` (close window).
-- Linux-only **Mod+Alt** is the utility layer; Linux-only **Mod+Ctrl** is the
-  scrolling-layout extras layer. Neither is part of the shared core.
+- Linux-only **Mod+Alt** is the utility layer; Linux-only **Mod+Ctrl** adds the
+  scrolling-layout extras and the row-focus fallback under tab navigation.
+  Neither is part of the shared core.
 
 ## Workspaces
 
@@ -40,8 +41,12 @@ numeric chords clamp to the sole workspace instead of creating one.
 
 | Action | Linux | macOS |
 | --- | --- | --- |
-| focus ←/→/↑/↓ | `Mod+Left/Right/Up/Down` | `ctrl-left/right/up/down` |
-| move window/column ←/→/↑/↓ | `Mod+Shift+Left/Right/Up/Down` | `ctrl-shift-left/right/up/down` |
+| focus ←/→ | `Mod+Left/Right` | `ctrl-left/right` |
+| previous/next tab, then row | `Mod+Up/Down` | `ctrl-up/down` |
+| rows only ↑/↓ | `Mod+Ctrl+Up/Down` | — |
+| move window/column ←/→ | `Mod+Shift+Left/Right` | `ctrl-shift-left/right` |
+| move row / reorder tab ↑/↓ | `Mod+Shift+Up/Down` | `ctrl-shift-up/down` |
+| direct row move ↑/↓ | `Mod+Shift+J/K` | — |
 | focus `primary` / `secondary` | `Mod+Page_Up` / `Mod+Page_Down` | `ctrl-pageUp` / `ctrl-pageDown` |
 | send + follow | `Mod+Shift+Page_Up` / `Mod+Shift+Page_Down` | `ctrl-shift-pageUp` / `ctrl-shift-pageDown` |
 | first/last column | `Mod+Home` / `Mod+End` | — |
@@ -59,7 +64,7 @@ one.
 | Action | Linux | macOS |
 | --- | --- | --- |
 | tiles / flat | `Mod+D` | `cmd-ctrl-d` |
-| tabbed | `Mod+W` | `cmd-ctrl-w` |
+| toggle tabs / stacked | `Mod+G` | `cmd-ctrl-g` |
 | toggle floating | `Mod+V` | `cmd-ctrl-v` |
 | maximize | `Mod+F` | `cmd-ctrl-f` |
 | native fullscreen | `Mod+Shift+F` | `cmd-ctrl-shift-f` |
@@ -68,7 +73,7 @@ one.
 | terminal | `Mod+T` | `cmd-ctrl-t` |
 | opencode / Claude | `Mod+A` | `cmd-ctrl-a` |
 | browser | `Mod+B` | `cmd-ctrl-b` |
-| browser tabs | `Mod+Alt+Page_Up` / `Mod+Alt+Page_Down` | — |
+| restore layout | `Mod+Alt+L` | `cmd-alt-l` |
 | calendar | `Mod+C` | `cmd-ctrl-c` |
 | files | `Mod+O` | `cmd-ctrl-o` |
 | email | `Mod+E` | `cmd-ctrl-e` |
@@ -86,7 +91,21 @@ or switches to its Calendar tab; `cmd-ctrl-c` opens Calendar.app.
 `cmd-ctrl-a` opens the Claude desktop app.
 `Mod+O` opens native Dolphin, whose previews and Space Quick Look come from the
 runtime extension.
-`Mod+Alt+Page_Up` / `Mod+Alt+Page_Down` cycle the focused group's tabs.
+`Mod+Up` / `Mod+Down` walk the focused column's tabs and then its rows;
+`Mod+Alt+Page_Up` / `Mod+Alt+Page_Down` remain tabs-only aliases.
+
+## Tab groups
+
+`Mod+G` toggles the focused column between stacked rows and tabs.
+`Mod+Up/Down` walks the tabs in a group first, then steps to the next/previous
+row when the group ends, so mixed columns behave like one vertical stack.
+`Mod+Ctrl+Up/Down` is the explicit row-only fallback.
+`Mod+Shift+Up/Down` reorders the focused tab inside its group; at the group
+edge it falls through to the normal move, taking the tab out, and a lone window
+meeting a group joins it as a tab. `Mod+Shift+J/K` keep the direct row move.
+`Mod+Ctrl+Comma/Period` pulls the neighbouring column's window in as a tab,
+while `Mod+Alt+Comma/Period` expels the focused window or tab into its own
+column.
 
 ## Terminal window
 
@@ -95,7 +114,9 @@ the machine's one session, whose window the desktop app reuses, or creates it
 when it is absent. Ghostty is the fallback: its desktop entry is the
 `x-terminal-emulator` and `x-scheme-handler/terminal` handler, so a program
 that asks for a terminal gets a standalone Ghostty window with Zellij's
-palette, font and opacity. Zellij remains the `Mod+T` session.
+palette, font and opacity. Zellij remains the `Mod+T` session. The terminal runs
+at 0.8 opacity with a compositor blur behind it, so the desktop shows through
+while the Rose Pine text stays readable.
 
 Closing a window keeps the session running; the tray or `zellij terminal
 --sessions` reopens it. A remote `zellij-remote` window is a separate session
@@ -107,22 +128,31 @@ focused session.
 
 `cmd-ctrl-s` opens Slack on the self-DM, so a stray Enter reaches no one.
 
-`cmd-ctrl-l` runs `aerospace-layout`, which launches whichever of those apps has
-no window, then rebuilds the standing layout from each app's first window: Zellij left of Firefox Developer Edition on `primary`, and Mail over
-Calendar left of Slack on `secondary`. Other windows stay, to the right.
+`cmd-alt-l` runs `aerospace-layout`, which launches whichever of those apps has
+no window, then rebuilds the standing layout from each app's first window:
+Zellij left of Firefox Developer Edition on `primary`, and Mail over Calendar
+left of Slack on `secondary`. Other windows stay, to the right.
 
 ## Linux-only
 
-`Mod+Alt`: `V` clipboard history, `C` control center, `S` Orca, `O` overview,
-`P` power off monitors, `Slash` hotkey cheatsheet, `Escape` keyboard inhibit,
-`Page_Up`/`Page_Down` the focused group's tabs.
+`Mod+Alt`: `L` restores the laptop's coding layout, `V` clipboard history,
+`C` control center, `S` Orca, `O` overview, `P` power off monitors, `Slash`
+hotkey cheatsheet, `Escape` keyboard inhibit, `Comma`/`Period` expel/consume
+with the neighbour, `Page_Up`/`Page_Down` the focused group's tabs (direct tab
+alias for `Mod+Up/Down`).
+
+`Mod+Alt+L` runs `umbriel-layout`: it follows the machine's https handler to the
+current browser, launches the browser, Zellij and OpenCode Rune if needed, puts
+the browser on the left half, and tabs Zellij in front of OpenCode on the right
+half of the workspace it was invoked from.
 
 `Mod+Shift+Space` opens the native 1Password app's Quick Access through its
 `--quick-access` flag. It deliberately overrides Umbriel's packaged
 `window-move-to-scratchpad` default on this chord.
 
 `Mod+Ctrl`: `R` previous width preset, `F` expand column, `V` floating/tiling
-focus, `C` center column. Bare `Mod+R` is the next width preset, `Mod+M` maximize-to-edges, `Mod+BracketLeft/Right` consume/expel. `Ctrl+Alt+Delete` quits
+focus, `C` center column, `Up`/`Down` row-only focus. Bare `Mod+R` is the next
+width preset, `Mod+M` maximize-to-edges, `Mod+G` toggles tabs. `Ctrl+Alt+Delete` quits
 the session.
 
 ## Screenshots
@@ -148,6 +178,12 @@ to the same folder under macOS's own name, without the clipboard copy.
 - `Cmd+Ctrl+V` (floating) shadows paste-and-match-style in apps that use it.
 - `Cmd+Ctrl+F` (maximize) shadows Enter Full Screen; both mean fullscreen.
 - `Cmd+Ctrl+D` is free again: files is `Cmd+Ctrl+O`, so Dictionary lookup works.
+- `Cmd+Alt+L` restores the standing layout; `Cmd+Ctrl+L` stays free.
+- `Mod+G` / `Cmd+Ctrl+G` toggles tabs instead of `Mod+W`, because `Cmd+W` is
+  the close chord on macOS.
+- On Umbriel `Mod+Up/Down` walks tabs and rows together; rows-only is
+  `Mod+Ctrl+Up/Down`. The vertical movement keys stay `Mod+Shift+Up/Down`:
+  arrows reorder tabs first, while `Mod+Shift+J/K` keep the direct row move.
 - `Ctrl+arrows` and `Ctrl+Shift+arrows` displace terminal word-jump and
   word-wise text selection; `Ctrl+PageUp/PageDown` displace browser tab
   cycling. Mission Control's chords are disabled in `mise.desktop-macos.toml`, so this
@@ -155,14 +191,16 @@ to the same folder under macOS's own name, without the clipboard copy.
 - Media, brightness and the app switcher are native on macOS.
 - `ctrl-f13` is the one Ctrl chord off the movement keys: it mirrors
   `Ctrl+Print`, and F13 has no readline or app meaning to displace.
-- Umbriel merges `[keybinds]` over its built-in set, so chords this grammar
-  does not name stay: `Mod+h/j/k` focus and `Mod+Shift+h/j/k/L` move (the vim
-  `Mod+L` is lock here), `Mod+F1` next window, `Mod+Period` consume right,
-  `Mod+Ctrl+Comma/Period` consume from the neighbour, `Mod+P` pin,
-  `Mod+Shift+R` previous width preset, and the stock `Mod+1..9` /
-  `Mod+Shift+1..9` workspace positions. The output inventories hold one
-  workspace each, so positions past the first clamp to it and do nothing.
-  They are extras, not part of the shared contract.
+- Umbriel 1.0 replaced the built-in keybind set with the `[keybinds]` table
+  instead of merging over it, so the extras this grammar keeps are explicit:
+  `Mod+h/j/k` focus and `Mod+Shift+h/j/k/L` move (the vim `Mod+L` is lock
+  here), `Mod+F1` next window, `Mod+Period` consume right,
+  `Mod+Ctrl+Comma/Period` consume from the neighbour, `Mod+P` pin, and the
+  stock `Mod+1..9` / `Mod+Shift+1..9` workspace positions. Width-back moved
+  from `Mod+Shift+R` to `Mod+Ctrl+R` so the Shift layer stays movement-only.
+  The output inventories hold one workspace each, so positions past the first
+  clamp to it and do nothing. They are extras, not part of the shared
+  contract.
 
 ## Implementation notes
 

@@ -1,0 +1,64 @@
+#!/bin/sh
+# Vertical focus that understands both rows and tabs. Inside a tab group it
+# steps through the tabs first; at the group's edge it falls through to the
+# compositor's normal next/previous row, so a column can mix stacked rows and
+# tab groups. Stacking, floating, and scratchpad windows use the normal action.
+set -eu
+
+umbriel=${UMBRIEL_BIN:-umbriel}
+jq=${JQ_BIN:-jq}
+direction=${1:-}
+
+case $direction in
+    up | down) ;;
+    *)
+        printf 'usage: umbriel-focus up|down\n' >&2
+        exit 2
+        ;;
+esac
+
+command -v "$umbriel" >/dev/null 2>&1 || {
+    printf 'umbriel-focus: %s not found\n' "$umbriel" >&2
+    exit 1
+}
+command -v "$jq" >/dev/null 2>&1 || {
+    printf 'umbriel-focus: jq not found\n' >&2
+    exit 1
+}
+
+normalize() {
+    "$jq" -c 'if type == "object" and has("ok") then .ok else . end'
+}
+
+focused=$("$umbriel" focused-window --json 2>/dev/null | normalize || true)
+[ -n "$focused" ] || exit 0
+
+id=$(printf '%s' "$focused" | "$jq" -r '.id // empty' 2>/dev/null || true)
+[ -n "$id" ] || exit 0
+tabbed=$(printf '%s' "$focused" | "$jq" -r '.tabbed // false' 2>/dev/null || true)
+column=$(printf '%s' "$focused" | "$jq" -r '.column // -1' 2>/dev/null || true)
+workspace=$(printf '%s' "$focused" | "$jq" -r '.workspace // ""' 2>/dev/null || true)
+
+if [ "$tabbed" = true ] && [ "$column" -ge 0 ] && [ -n "$workspace" ]; then
+    windows=$("$umbriel" windows --json 2>/dev/null | normalize || true)
+    if [ -n "$windows" ]; then
+        target=$(printf '%s' "$windows" | "$jq" -r \
+            --arg id "$id" --arg ws "$workspace" --argjson col "$column" --arg dir "$direction" '
+            ([.[] | select(.id == $id)][0]) as $current |
+            ([.[] | select(.workspace == $ws and .column == $col and .tabbed == true)]
+                | sort_by(.tab_index)) as $tabs |
+            ($tabs | map(.id) | index($current.id)) as $index |
+            if $index == null then empty
+            elif $dir == "down" and $index + 1 < ($tabs | length) then $tabs[$index + 1].id
+            elif $dir == "up" and $index > 0 then $tabs[$index - 1].id
+            else empty end' 2>/dev/null || true)
+        if [ -n "$target" ]; then
+            "$umbriel" msg window-focus "$target" >/dev/null 2>&1 || true
+            exit 0
+        fi
+    fi
+fi
+
+# Not tabbed, or at the group's edge: the compositor's own vertical focus
+# treats a group as one unit and lands on the next/previous row.
+"$umbriel" msg "window-focus-$direction" >/dev/null 2>&1 || true

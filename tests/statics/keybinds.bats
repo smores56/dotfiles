@@ -19,8 +19,8 @@ setup() {
     assert_success
     run grep -qxF 'home_output = "eDP-1"' "$umbriel"
     assert_success
-    # Each output has a static one-workspace inventory, so the built-in
-    # Mod+1..9 binds clamp to that workspace instead of adding one.
+    # Each output has a static one-workspace inventory, so the stock
+    # positional Mod+1..9 binds clamp to that workspace instead of adding one.
     run grep -qxF 'workspaces = ["primary"]' "$umbriel"
     assert_success
     run grep -qxF 'workspaces = ["secondary"]' "$umbriel"
@@ -31,27 +31,32 @@ setup() {
     assert_success
     run grep -qxF 'order = 2' "$umbriel"
     assert_success
-    run grep -qE '^"Mod\+[1-9]"' "$umbriel"
-    assert_failure
+    # Umbriel 1.0 replaces the built-in keybind set, so the stock positions
+    # are explicit. They stay positional rather than named-workspace binds.
+    for n in 1 2 3 4 5 6 7 8 9; do
+        run grep -qxF "\"Mod+$n\" = \"workspace-switch --index $n\"" "$umbriel" || break
+        run grep -qxF "\"Mod+Shift+$n\" = \"window-move-to-workspace --index $n\"" "$umbriel" || break
+    done
+    assert_success
     run grep -qE '^[[:space:]]*ctrl-[1-9][[:space:]]*=' "$aero"
     assert_failure
 }
 
-# Every external monitor gets three columns; the laptop panel is too narrow
-# for two, so its columns open at full width. Both are column extents, not
-# compositor fullscreen.
-@test "new columns are a third wide externally and full width on the panel" {
+# Every external monitor gets two half-width columns; the laptop panel is too
+# narrow for two, so its columns open at full width. Both are column extents,
+# not compositor fullscreen.
+@test "new columns are half wide externally and full width on the panel" {
     command -v python3 >/dev/null || skip "python3 missing"
     run python3 - "$umbriel" <<'PY'
 import sys, tomllib
 
 umbriel = tomllib.load(open(sys.argv[1], "rb"))
 
-assert umbriel["layout"]["scrolling"]["default_extent_fraction"] == 1.0 / 3
+assert umbriel["layout"]["scrolling"]["default_extent_fraction"] == 0.5
 # Leaving the presets unset keeps Mod+R on Umbriel's native exact thirds.
 assert "extent_presets" not in umbriel["layout"]
 assert umbriel["output"]["eDP-1"]["layout"]["scrolling"]["default_extent_fraction"] == 1.0
-# The external monitor must inherit the global third, even on another port.
+# The external monitor must inherit the global half, even on another port.
 assert "layout" not in umbriel["output"]["DP-1"]
 PY
     assert_success
@@ -87,7 +92,10 @@ PY
 }
 
 @test "Umbriel moves with Shift, not the old Mod+Ctrl layer" {
-    run grep -qE '^"Mod\+Ctrl\+(Left|Right|Up|Down|Page_Up|Page_Down|Home|End|Wheel)' "$umbriel"
+    # Mod+Ctrl+Up/Down is the row-focus fallback under tab navigation; every
+    # other Mod+Ctrl arrow/page/home/end/wheel chord is the old move layer.
+    run sh -c "grep -E '^\"Mod\\+Ctrl\\+(Left|Right|Up|Down|Page_Up|Page_Down|Home|End|Wheel)' '$umbriel' \
+        | grep -vE '^\"Mod\\+Ctrl\\+(Up|Down)\" = \"window-focus-(up|down)\"\$'"
     assert_failure
     for bind in Mod+Shift+Left Mod+Shift+Right Mod+Shift+Up Mod+Shift+Down \
         Mod+Shift+Page_Up Mod+Shift+Page_Down Mod+Shift+Home Mod+Shift+End; do
@@ -102,8 +110,24 @@ PY
     # Space is the one deliberate exception: 1Password Quick Access, not a move.
     run sh -c "grep -oE '^\"Mod\\+Shift\\+[A-Za-z0-9_]+\"' '$umbriel' \
         | sed 's/^\"//;s/\"$//' \
-        | grep -vE '^Mod\\+Shift\\+(Left|Right|Up|Down|Page_Up|Page_Down|Home|End|Minus|Equal|F|Space|WheelDown|WheelUp|WheelLeft|WheelRight)\$'"
+        | grep -vE '^Mod\\+Shift\\+(Left|Right|Up|Down|Page_Up|Page_Down|Home|End|Minus|Equal|F|Space|WheelDown|WheelUp|WheelLeft|WheelRight|H|J|K|L|[1-9])\$'"
     assert_failure
+}
+
+# 1.0 replaced the merge-over-built-ins behavior: a config table is the whole
+# bind set. These are the built-ins this grammar keeps and had to spell out.
+@test "Umbriel 1.0 keeps its built-in extras explicit" {
+    for bind in 'Mod+H' 'Mod+J' 'Mod+K' 'Mod+Shift+H' 'Mod+Shift+J' \
+        'Mod+Shift+K' 'Mod+Shift+L' 'Mod+F1' 'Mod+Period' 'Mod+Ctrl+Comma' \
+        'Mod+Ctrl+Period' 'Mod+P'; do
+        run grep -qF "\"$bind\" = " "$umbriel" || break
+    done
+    assert_success
+    # The old Shift width-back is deliberately moved to Mod+Ctrl+R.
+    run grep -qF '"Mod+Shift+R"' "$umbriel"
+    assert_failure
+    run grep -qxF '"Mod+Ctrl+R" = "window-cycle-primary-extent-back"' "$umbriel"
+    assert_success
 }
 
 @test "macOS keeps ctrl for navigation and cmd-ctrl for actions" {
@@ -123,7 +147,7 @@ PY
 }
 
 @test "both platforms bind the same action letters" {
-    for pair in T:t A:a B:b C:c O:o E:e D:d W:w V:v F:f Comma:comma; do
+    for pair in T:t A:a B:b C:c O:o E:e D:d G:g V:v F:f Comma:comma; do
         nkey=${pair%%:*}
         akey=${pair##*:}
         run -1 grep -qF "\"Mod+$nkey\"" "$umbriel" || break
@@ -133,25 +157,97 @@ PY
 }
 
 # macOS locks on its native Cmd+Ctrl+Q, which AeroSpace must leave alone, so
-# Cmd+Ctrl+L is free for the layout that Umbriel has no counterpart for.
-@test "lock is Mod+L on Linux and native on macOS, where L is the layout" {
+# Cmd+Alt+L restores the standing layout while Cmd+Ctrl+L stays free.
+@test "lock is Mod+L on Linux and native on macOS, where Cmd+Alt+L restores the layout" {
     run grep -qF '"Mod+L" = "spawn noctalia msg session lock"' "$umbriel"
     assert_success
-    run grep -qxF "cmd-ctrl-l = 'exec-and-forget \"\$HOME/.local/bin/aerospace-layout\"'" "$aero"
+    run grep -qxF "cmd-alt-l = 'exec-and-forget \"\$HOME/.local/bin/aerospace-layout\"'" "$aero"
     assert_success
+    run grep -qE '^[[:space:]]*cmd-ctrl-l[[:space:]]*=' "$aero"
+    assert_failure
     run grep -qE '^[[:space:]]*cmd-ctrl-q[[:space:]]*=' "$aero"
     assert_failure
 }
 
 @test "the Linux utility layer is complete" {
     for bind in 'Mod+Alt+V' 'Mod+Alt+C' 'Mod+Alt+S' 'Mod+Alt+O' \
-        'Mod+Alt+P' 'Mod+Alt+Slash' 'Mod+Alt+Escape'; do
+        'Mod+Alt+P' 'Mod+Alt+L' 'Mod+Alt+Slash' 'Mod+Alt+Escape'; do
         run grep -qF "\"$bind\"" "$umbriel" || break
     done
     assert_success
     # switch-layout prev has no Umbriel action; the bind is deliberately gone.
     run grep -qF '"Mod+Alt+Space"' "$umbriel"
     assert_failure
+}
+
+@test "Mod+Alt+L restores the laptop layout through umbriel-layout" {
+    run grep -qxF '"Mod+Alt+L" = { action = "spawn umbriel-layout", repeat = false }' "$umbriel"
+    assert_success
+    run grep -qxF '"~/.local/bin/umbriel-layout" = { variants = [{ os = "linux" }] }' \
+        "$dotfiles_root/global/conf.d/dotfiles.toml"
+    assert_success
+    run test -x "$dotfiles_root/desktop-linux/.local/bin/umbriel-layout"
+    assert_success
+}
+
+# W is Cmd+W close on macOS; G keeps the same chord on both machines.
+@test "Mod+G toggles tabs, and no Mod+W binding reinforces close" {
+    run grep -qxF '"Mod+G" = "column-toggle-tabbed"' "$umbriel"
+    assert_success
+    run grep -qF '"Mod+W" =' "$umbriel"
+    assert_failure
+    run grep -qxF 'cmd-ctrl-g = "layout accordion horizontal vertical"' "$aero"
+    assert_success
+    run grep -qF 'cmd-ctrl-w' "$aero"
+    assert_failure
+}
+
+@test "consume/expel uses the main-layer comma/period pair, not brackets" {
+    run grep -qxF '"Mod+Alt+Comma" = { action = "window-consume-or-expel-left", repeat = false }' "$umbriel"
+    assert_success
+    run grep -qxF '"Mod+Alt+Period" = { action = "window-consume-or-expel-right", repeat = false }' "$umbriel"
+    assert_success
+    run grep -qE '^"Mod\+Bracket(Left|Right)"' "$umbriel"
+    assert_failure
+}
+
+# Vertical focus walks tabs and rows together; rows-only and tabs-only remain
+# available as explicit fallbacks.
+@test "Mod+Up/Down use the mixed tab/row focus helper" {
+    run grep -qxF '"Mod+Up" = { action = "spawn umbriel-focus up", repeat = false }' "$umbriel"
+    assert_success
+    run grep -qxF '"Mod+Down" = { action = "spawn umbriel-focus down", repeat = false }' "$umbriel"
+    assert_success
+    run grep -qxF '"Mod+Ctrl+Up" = "window-focus-up"' "$umbriel"
+    assert_success
+    run grep -qxF '"Mod+Ctrl+Down" = "window-focus-down"' "$umbriel"
+    assert_success
+    run grep -qxF '"Mod+Alt+Page_Up" = "column-focus-tab-previous"' "$umbriel"
+    assert_success
+    run grep -qxF '"Mod+Alt+Page_Down" = "column-focus-tab-next"' "$umbriel"
+    assert_success
+    run grep -qxF '"~/.local/bin/umbriel-focus" = { variants = [{ os = "linux" }] }' \
+        "$dotfiles_root/global/conf.d/dotfiles.toml"
+    assert_success
+    run test -x "$dotfiles_root/desktop-linux/.local/bin/umbriel-focus"
+    assert_success
+}
+
+@test "Mod+Shift+Up/Down reorder tabs through umbriel-move" {
+    run grep -qxF '"Mod+Shift+Up" = { action = "spawn umbriel-move up", repeat = false }' "$umbriel"
+    assert_success
+    run grep -qxF '"Mod+Shift+Down" = { action = "spawn umbriel-move down", repeat = false }' "$umbriel"
+    assert_success
+    # J/K stay the direct row move for callers who want to skip reordering.
+    run grep -qxF '"Mod+Shift+J" = "window-move-down"' "$umbriel"
+    assert_success
+    run grep -qxF '"Mod+Shift+K" = "window-move-up"' "$umbriel"
+    assert_success
+    run grep -qxF '"~/.local/bin/umbriel-move" = { variants = [{ os = "linux" }] }' \
+        "$dotfiles_root/global/conf.d/dotfiles.toml"
+    assert_success
+    run test -x "$dotfiles_root/desktop-linux/.local/bin/umbriel-move"
+    assert_success
 }
 
 @test "the macOS close exception and the Umbriel switcher/overview stay explicit" {
