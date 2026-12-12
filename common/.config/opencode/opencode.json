@@ -45,6 +45,15 @@
   },
   "plugins": [
     "./plugins/session-bridge",
+    {
+      "package": "opencode-retitle",
+      "options": {
+        "turns": 5,
+        "onCompaction": true,
+        "onFork": true,
+        "model": "neuralwatt/nw-small"
+      }
+    },
     "git+https://github.com/khatriafaz/opencode-scratchpad.git#v0.1.0"
   ]
 }
