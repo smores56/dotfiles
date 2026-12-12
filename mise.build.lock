@@ -2,27 +2,27 @@
 
 lockfile_version = 4
 
-[conda-packages.linux-arm64."_openmp_mutex-4.5-20_gnu"]
+[conda-packages.linux-arm64."_openmp_mutex-4.5-20_gnu@c0a10c7ebd82c33a94bf80669094e8e6"]
 url = "https://conda.anaconda.org/conda-forge/linux-aarch64/_openmp_mutex-4.5-20_gnu.conda"
 checksum = "sha256:a2527b1d81792a0ccd2c05850960df119c2b6d8f5fdec97f2db7d25dc23b1068"
 
-[conda-packages.linux-arm64."libgcc-16.2.0-h205dda4_7"]
+[conda-packages.linux-arm64."libgcc-16.2.0-h205dda4_7@c0a10c7ebd82c33a94bf80669094e8e6"]
 url = "https://conda.anaconda.org/conda-forge/linux-aarch64/libgcc-16.2.0-h205dda4_7.conda"
 checksum = "sha256:eae7a3449d5a3b5351c5427137c076cc3fc826645c7bfc42dc10772b783826f1"
 
-[conda-packages.linux-arm64."libgomp-16.2.0-h8acb6b2_7"]
+[conda-packages.linux-arm64."libgomp-16.2.0-h8acb6b2_7@c0a10c7ebd82c33a94bf80669094e8e6"]
 url = "https://conda.anaconda.org/conda-forge/linux-aarch64/libgomp-16.2.0-h8acb6b2_7.conda"
 checksum = "sha256:4406fd67c5beeb99b9372f9bf07aa3e40ca141e337eceebac3ff64aa72799494"
 
-[conda-packages.linux-x64."_openmp_mutex-4.5-20_gnu"]
+[conda-packages.linux-x64."_openmp_mutex-4.5-20_gnu@5ccb58a007fe5626d5765256a0c18b6f"]
 url = "https://conda.anaconda.org/conda-forge/linux-64/_openmp_mutex-4.5-20_gnu.conda"
 checksum = "sha256:1dd3fffd892081df9726d7eb7e0dea6198962ba775bd88842135a4ddb4deb3c9"
 
-[conda-packages.linux-x64."libgcc-16.2.0-ha9f2e26_7"]
+[conda-packages.linux-x64."libgcc-16.2.0-ha9f2e26_7@5ccb58a007fe5626d5765256a0c18b6f"]
 url = "https://conda.anaconda.org/conda-forge/linux-64/libgcc-16.2.0-ha9f2e26_7.conda"
 checksum = "sha256:e031634c3a928f9594eba868bc46ef5230d6571a364a0c63215b06c4563bfcea"
 
-[conda-packages.linux-x64."libgomp-16.2.0-he0feb66_7"]
+[conda-packages.linux-x64."libgomp-16.2.0-he0feb66_7@5ccb58a007fe5626d5765256a0c18b6f"]
 url = "https://conda.anaconda.org/conda-forge/linux-64/libgomp-16.2.0-he0feb66_7.conda"
 checksum = "sha256:92a0bb350c7be6a4eedcb4e111c60aefd176018e6b1c009a6e025dbe9bbcd758"
 
@@ -78,18 +78,18 @@ channel = "conda-forge"
 checksum = "sha256:d69a04914139627f0a6bfd19412d6c7f1e37edc896af84a6011e07e8bc1e69fa"
 url = "https://conda.anaconda.org/conda-forge/linux-aarch64/ncurses-6.6-h2b6f883_1.conda"
 conda_deps = [
-    "libgcc-16.2.0-h205dda4_7",
-    "_openmp_mutex-4.5-20_gnu",
-    "libgomp-16.2.0-h8acb6b2_7",
+    "libgcc-16.2.0-h205dda4_7@c0a10c7ebd82c33a94bf80669094e8e6",
+    "_openmp_mutex-4.5-20_gnu@c0a10c7ebd82c33a94bf80669094e8e6",
+    "libgomp-16.2.0-h8acb6b2_7@c0a10c7ebd82c33a94bf80669094e8e6",
 ]
 
 [tools."conda:ncurses"."platforms.linux-x64"]
 checksum = "sha256:5d46557214ed184381dafe835b7c94a474a1c3b307a08a250b1ea4779b44ffb3"
 url = "https://conda.anaconda.org/conda-forge/linux-64/ncurses-6.6-hdb14827_1.conda"
 conda_deps = [
-    "libgcc-16.2.0-ha9f2e26_7",
-    "_openmp_mutex-4.5-20_gnu",
-    "libgomp-16.2.0-he0feb66_7",
+    "libgcc-16.2.0-ha9f2e26_7@5ccb58a007fe5626d5765256a0c18b6f",
+    "_openmp_mutex-4.5-20_gnu@5ccb58a007fe5626d5765256a0c18b6f",
+    "libgomp-16.2.0-he0feb66_7@5ccb58a007fe5626d5765256a0c18b6f",
 ]
 
 [tools."conda:ncurses"."platforms.macos-arm64"]
@@ -98,21 +98,21 @@ url = "https://conda.anaconda.org/conda-forge/osx-arm64/ncurses-6.6-he64c551_1.c
 conda_deps = []
 
 [[tools.go]]
-version = "1.27.1"
+version = "1.27.5"
 backend = "core:go"
-specifiers = ["1.27.1"]
+specifiers = ["1.27.5"]
 
 [tools.go."platforms.linux-arm64"]
-checksum = "sha256:3450b45a3f9ee8568792736a5c5e70a1f2e9b36c35a8f74958c03e51d7d92bec"
-url = "https://dl.google.com/go/go1.27.1.linux-arm64.tar.gz"
+checksum = "sha256:6646f0fca41f88090aef3ebbfc2b93a80b33c329f16f8a140302809eea0ebbdb"
+url = "https://dl.google.com/go/go1.27.5.linux-arm64.tar.gz"
 
 [tools.go."platforms.linux-x64"]
-checksum = "sha256:63d339f0da5ab53635a56f2490a7984dfe12dfcff22ad749f63edaf590168445"
-url = "https://dl.google.com/go/go1.27.1.linux-amd64.tar.gz"
+checksum = "sha256:174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91"
+url = "https://dl.google.com/go/go1.27.5.linux-amd64.tar.gz"
 
 [tools.go."platforms.macos-arm64"]
-checksum = "sha256:ee215d57e0ec269c60cc9ceca68e6bda321ba9ee5afe24f4b0988703c2d87d12"
-url = "https://dl.google.com/go/go1.27.1.darwin-arm64.tar.gz"
+checksum = "sha256:fc3e42ad253316ca380b8c79650e5949a2070035240bcba14020400eef19d2b0"
+url = "https://dl.google.com/go/go1.27.5.darwin-arm64.tar.gz"
 
 [[tools.zig]]
 version = "0.17.1"

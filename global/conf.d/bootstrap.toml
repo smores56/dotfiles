@@ -2,9 +2,9 @@
 # the checkout the way dotfiles.root does: the config dir is a link into it.
 
 # fish plugins at pinned commits, loaded by the repo's conf.d/90-config.fish:
-# pure v4.19.2, async-prompt v1.3.0, done 1.21.1.
+# pure v4.19.4, async-prompt v1.3.0, done 1.21.1.
 [bootstrap.repos]
-"~/.local/share/fish-plugins/pure" = { url = "https://github.com/pure-fish/pure.git", ref = "39ef70d91421322d1f90828d1838f19891f7772c" }
+"~/.local/share/fish-plugins/pure" = { url = "https://github.com/pure-fish/pure.git", ref = "1e1d7624325a54f09bafcabea1a3d129a4f1c17f" }
 "~/.local/share/fish-plugins/async-prompt" = { url = "https://github.com/acomagu/fish-async-prompt.git", ref = "b90e8a8c6d1634d8f04f1532b164b99530445159" }
 "~/.local/share/fish-plugins/done" = { url = "https://github.com/franciscolourenco/done.git", ref = "998ad4f5fc9cee36c09840a7e635b56428e554f9" }
 

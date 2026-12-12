@@ -28,21 +28,21 @@ dotfiles.root = "{{ mise_config_dir | canonicalize | dirname }}"
 
 [tools]
 # tofu/opentofu for homelab-platform and the Cloudflare state.
-opentofu = "1.13.9"
+opentofu = "1.13.11"
 # butane renders homelab-platform's ignition; scripts/render-ignition.sh pins 0.29.x.
 "aqua:coreos/butane" = "0.29.0"
-python = "3.14.10"
-gh = "2.104.0"
+python = "3.15.3"
+gh = "2.107.0"
 jq = "1.8.2"
 yq = "4.54.3"
-ripgrep = "15.2.0"
+ripgrep = "16.0.0"
 fd = "10.5.2"
-bat = "0.26.1"
+bat = "0.27.0"
 # vfox, not aqua: aqua has no darwin asset and would need cargo on the work Mac.
 eza = "0.23.5"
 "aqua:bootandy/dust" = "1.2.8"
-uv = "0.13.8"
-shellcheck = "0.11.0"
+uv = "0.13.14"
+shellcheck = "0.12.0"
 # shellcheck only lints; shfmt is the shell formatter.
 "aqua:mvdan/sh" = "3.15.0"
 # The homelab-platform gate runs both; yamllint is pipx like basedpyright.
@@ -58,10 +58,10 @@ shellcheck = "0.11.0"
 # Mitos is Helix's selection-first successor; no aqua entry, so its GitHub
 # release assets are the source. The binary is `ms`.
 "github:mitos-editor/mitos" = "0.3.0"
-"aqua:jesseduffield/lazygit" = "0.66.3"
+"aqua:jesseduffield/lazygit" = "0.67.0"
 "aqua:sxyazi/yazi" = "26.9.1"
-"aqua:ajeetdsouza/zoxide" = "0.10.0"
-"aqua:dandavison/delta" = "0.20.1"
+"aqua:ajeetdsouza/zoxide" = "0.11.0"
+"aqua:dandavison/delta" = "0.23.0"
 # The desktop app is the native image package on Linux (the Flatpak cannot use
 # system authentication); this is the CLI that scripts call for `op inject`,
 # `op run` and `op item`. aqua's http entry resolves the same cache.agilebits.com
@@ -69,21 +69,21 @@ shellcheck = "0.11.0"
 "aqua:1password/cli" = "2.43.0"
 # Helix language servers. No npm servers: a mise node would shadow the work
 # Mac's nvm node. No mdformat: its plugins cannot be dependency-locked.
-"aqua:astral-sh/ruff" = "0.17.5"
+"aqua:astral-sh/ruff" = "0.17.7"
 "github:Feel-ix-343/markdown-oxide" = "0.25.12"
-"github:Automattic/harper" = { version = "3.2.0", bin = "harper-ls" }
+"github:Automattic/harper" = { version = "3.4.0", bin = "harper-ls" }
 "github:LuaLS/lua-language-server" = "3.19.2"
 "pipx:yamllint" = "1.38.0"
 "pipx:basedpyright" = "1.40.2"
 "github:umputun/revdiff" = "1.15.0"
 "github:agynio/gh-pr-review" = { version = "1.6.2", bin = "gh-pr-review" }
 # todo.txt TUI; the list is the Syncthing file plane at ~/Sync/todos.
-"github:webstonehq/tuxedo" = "2026.8.1"
+"github:webstonehq/tuxedo" = "2026.12.1"
 # Email TUI; config is ~/.config/matcha, cache ~/.cache/matcha. Passwords come
 # from the OS keyring, or an account's pass_cmd when it has one.
-"github:floatpane/matcha" = "1.6.0"
+"github:floatpane/matcha" = "1.7.0"
 "aqua:tamasfe/taplo" = "0.10.0"
-"aqua:rvben/rumdl" = "0.3.10"
+"aqua:rvben/rumdl" = "0.4.2"
 # yazi's preview stack comes from mise so no host image has to carry it:
 # file detects MIME types, 7zip lists archives (7z and 7zz), chafa is the image
 # driver when no compositor/terminal graphics path applies (umbriel: always),
@@ -93,10 +93,10 @@ shellcheck = "0.11.0"
 "conda:file" = "5.48"
 "conda:7zip" = "26.06"
 "conda:chafa" = "1.18.3"
-"conda:poppler" = "26.11.0"
+"conda:poppler" = "26.12.0"
 "conda:ffmpeg" = "9.1.0"
 "conda:imagemagick" = "7.1.2_31"
-"conda:resvg" = "0.50.0"
+"conda:resvg" = "0.51.0"
 
 # Every shell activates mise from its own startup files; fish splits the one
 # file it has into interactive activation and scripted shims. The repo's fish

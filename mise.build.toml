@@ -7,7 +7,7 @@
 "core:zig" = "0.17.1"
 "conda:ncurses" = "6.6"
 # The detector is pure Go; CGO is off because the gpgme detector is patched out.
-"core:go" = "1.27.1"
+"core:go" = "1.27.5"
 # Builds the local OpenCode GUI plugin. Build-only so it never shadows the work
 # Mac's nvm node.
 bun = "1.4.5"
