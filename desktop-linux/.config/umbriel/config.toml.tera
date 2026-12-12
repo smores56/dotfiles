@@ -138,13 +138,21 @@ background_tint = "#232136FF"
 # to a different port.
 [output.DP-1]
 workspaces = ["primary"]
-# Every display renders at 2x. The panel is 2880x1920 in 280x190 mm (~260 PPI),
-# so scale 1 draws the UI at half its intended physical size and the text is
-# unreadable. 2.0 is the crisp integer scale; fractional scaling would blur.
-scale = 2.0
+# The 45" 5K2K panel is 5120x2160 in 1040x440 mm (~125 PPI), but LG's EDID
+# marks a 3440x1440@85 fallback as preferred and keeps the 5K2K timings in the
+# extension blocks. Without a pinned mode Umbriel starts at 3440x1440 and the
+# panel upscales that signal ~1.49x across the 5K2K panel. Pin native.
+mode = "5120x2160@100"
+# 125 PPI at scale 1 is close to the laptop's 130 logical px/in. The panel is
+# not dense enough to need 2x: scale 2 would make every window about twice the
+# laptop's physical size.
+scale = 1.0
 
 [output.eDP-1]
 workspaces = ["secondary"]
+# The panel is 2880x1920 in 280x190 mm (~260 PPI), so scale 1 draws the UI at
+# half its intended physical size and the text is unreadable. 2.0 is the crisp
+# integer scale; fractional scaling would blur.
 scale = 2.0
 
 # At 1440x960 logical the panel has no room for a second column, so a new

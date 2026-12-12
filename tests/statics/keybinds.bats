@@ -57,6 +57,23 @@ PY
     assert_success
 }
 
+# LG's 45GX950A EDID prefers a 3440x1440 fallback, so the 5K2K mode must be
+# pinned or the panel upscales it across the 5K2K panel. Scale 1 at 125 PPI
+# matches the laptop's physical UI size; only the 260 PPI panel needs its 2x.
+@test "the external 5K2K panel pins native mode and scale without doubling" {
+    command -v python3 >/dev/null || skip "python3 missing"
+    run python3 - "$umbriel" <<'PY'
+import sys, tomllib
+
+umbriel = tomllib.load(open(sys.argv[1], "rb"))["output"]
+
+assert umbriel["DP-1"]["mode"] == "5120x2160@100"
+assert umbriel["DP-1"]["scale"] == 1.0
+assert umbriel["eDP-1"]["scale"] == 2.0
+PY
+    assert_success
+}
+
 # niri's natural-scroll and dwt are opt-in flags and its config left them off;
 # libinput defaults both on for a touchpad, so the config pins them off.
 @test "input and layout keep niri's opt-in defaults off" {
