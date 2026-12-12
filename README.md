@@ -80,6 +80,9 @@ d                    # converge the machine (mise bootstrap --prune-dotfiles --y
 dc                   # jump to the checkout
 td                   # edit the shared todo list in tuxedo (desktop-linux)
 mise dot diff        # preview what an apply would change
+a                    # OpenCode over smortress (personal)
+al                   # OpenCode over this machine's local service (personal)
+as                   # OpenCode over the assistant (personal)
 gc owner/repo        # clone a repository under ~/Repos (personal)
 ```
 
@@ -116,7 +119,7 @@ and personal share only `common`.
 | --- | --- | --- |
 | `common` | all | fish, helix, mitos, zellij, yazi, lazygit, gh, `sdlc`, the shared env, global mise config, the terminal fonts, which only the desktop profiles deploy |
 | `personal` | smortress, smorespro | personal git identity, the tailnet `smortress` route, and the `r`/`gc`/`sm`/`sn` helpers |
-| `desktop-linux` | smorespro | clipboard and trash helpers, the `td` todo abbreviation, the native desktop apps (Dolphin, Thunderbird, Waterfox, 1Password, and the OpenCode, OpenCode Rune, Obsidian and GIMP AppImages) with the file-preview stack, wallpapers, and the Rosé Pine Moon GTK/KDE theme |
+| `desktop-linux` | smorespro | clipboard and trash helpers, the `td` todo abbreviation, the native desktop apps (Dolphin, Thunderbird, Waterfox, 1Password, and the OpenCode Rune, Obsidian and GIMP AppImages) with the file-preview stack, wallpapers, and the Rosé Pine Moon GTK/KDE theme |
 | `desktop-macos` | smoreswork | AeroSpace, the screenshot helper, Zellij.app, macOS defaults, the zsh login shell and the non-work casks |
 | `work` | smoreswork | work env and git identity, work remotes over https, Claude Code (rules, settings, skills, `ccstatusline`), Docker Desktop; no personal secrets |
 
@@ -147,8 +150,8 @@ them into mode-600 files that only their one consumer reads.
 | `GITHUB_PERSONAL_PAT` | fine-grained: Contents read/write on my repos, Issues read/write on `smores56/ai-sdlc-state` | `~/.config/gh/token` on personal machines |
 | `SMORTRESS_SSH_KEY` | one ECDSA P-384 private key for `ssh smortress` (the interim type until the fleet's sshd parses the ML-DSA hybrid); revoking a laptop is a tailnet change, rotating the key one sops edit | `~/.ssh/id_smortress`, mode 600 |
 | `ZELLIJ_WEB_TOKEN` | the smortress web terminal's login token (`zellij web --create-token`); it never expires, so this file is the one credential a machine keeps | `~/.config/zellij/web-token`, mode 600, read by `zellij-remote` |
-| `OPENCODE_SERVICE_PASSWORD` | the coding OpenCode server's password (the host service the phone pairs with at `agent.*`) | `~/.config/opencode/remote-password`, mode 600, read by the `opencode` remote shim and the desktop launcher's seed helper |
-| `OPENCODE_ASSISTANT_PASSWORD` | the assistant OpenCode server's password, the same value as homelab's `agent-ui-assistant-password.yaml` | `~/.config/opencode/assistant-password`, mode 600, read by the `opencode-assistant` shim and the desktop launcher's seed helper |
+| `OPENCODE_SERVICE_PASSWORD` | the coding OpenCode server's password (the host service the phone pairs with at `agent.*`) | `~/.config/opencode/remote-password`, mode 600, read by the `opencode` remote shim and Rune's seed helper |
+| `OPENCODE_ASSISTANT_PASSWORD` | the assistant OpenCode server's password, the same value as homelab's `agent-ui-assistant-password.yaml` | `~/.config/opencode/assistant-password`, mode 600, read by the `opencode-assistant` shim and Rune's seed helper |
 
 `ZELLIJ_WEB_TOKEN` is optional: a cipher without it leaves no token file and
 `zellij-remote` says so, rather than failing a bootstrap for a machine that
@@ -189,13 +192,15 @@ fallback to the coding one. On `smortress` the coding server is the `agent`
 account's user unit; `OPENCODE_LOCAL=1` or `opencode-local` connects to the
 agent server at 49374 with the coding password, and fails rather than starting
 a second server as the owner. An explicit `opencode serve` or `--standalone` is
-the owner's own command; the default, app, CLI-local and Rune paths use the
-agent server. The work Mac has no remote route: there `opencode`
-is the local client, and its `a` abbreviation runs it.
+the owner's own command; the default and CLI-local paths use the agent server.
+The work Mac has no remote route: there `opencode`
+is the local client, and its `a` abbreviation runs it. On a personal machine
+`a` is the coding server, `al` this machine's local service, and `as` the
+assistant.
 
 The assistant container mounts the personal data plane and the book library, so
 the remote CLI needs a working directory the container also has. Run a smoke
-turn from `/tmp`; in the desktop app, select a server-side directory
+turn from `/tmp`; in Rune, select a server-side directory
 (`/srv/files`) for a real session.
 
 The agent boundary is checked live on each host with
@@ -208,35 +213,34 @@ The setup and proof live in the agent-writable checkout; review them before
 running with `sudo`.
 
 The laptop GUI is OpenCode Rune. `opencode-rune` runs the Rune AppImage from
-`~/Applications` against the agent server: it exports
-`OPENCODE_NO_LOCAL_SERVER=1`, `OPENCODE_SERVER_URL` and the coding-server
-password, so the app never starts a coding server as the owner. The older
-Electron desktop app always spawns its own `opencode-cli serve` as the owner in
-a packaged build, and the `OPENCODE_NO_LOCAL_SERVER` switch it exposes is
-dev-only. `opencode-desktop` therefore refuses by default, names the reason, and
-hands off to Rune; `OPENCODE_DESKTOP_ALLOW=1` is the explicit
-upstream-comparison escape. On that escape the launcher seeds the old app's
-server list from the two password files, as `opencode-desktop-seed` still does.
+`~/Applications` over all three servers: this machine's agent service at 49374,
+the coding server at `agent.*`, and the assistant. It exports
+`OPENCODE_NO_LOCAL_SERVER=1` so the app never starts a coding server as the
+owner, and `opencode-rune-seed` writes the three HTTP entries and their
+passwords into Rune's SQLite store before launch (the launcher follows the
+installed AppImage's channel folder; `OPENCODE_RUNE_DATA_DIR` overrides it). A fresh
+store selects the coding server for Home; a local or assistant selection the
+user makes later is kept, and a store the running app holds is left for the
+next launch. The retired Electron app is gone: its launcher, seed helper and
+desktop entry are pruned, and an apply removes the old AppImages.
 `OPENCODE_LOCAL=1` and `smortress` skip the remote part for the CLI.
 
 Each server carries one project: its own home (the coding server's is the
 `agent` account's home). `mise run opencode:projects` names it `agent` on the
 coding server, `assistant` on the assistant, and `laptop` on the laptop's local
 server, then deletes every other project row (OpenCode has no project-delete
-API; the helper writes the server database). The bootstrap hook runs it; the old
-app's seed writes only that app's used project IDs, not the servers. The
+API; the helper writes the server database). The bootstrap hook runs it; Rune's
+seed leaves the servers' project rows alone. The
 assistant's database lives under `/var/lib/state/agent/local` (mode 0750,
 `core:core`), so its cleanup prints one `sudo -u core` command on smortress
 instead of running it; running as `core` keeps the database and its WAL files
 with their owner.
 
-OpenCode Rune is the self-updating AppImage in `~/Applications`, started by
-`opencode-rune` from the `desktop-linux` group. The app owns its updates, so
-mise never installs or pins it. The older Electron app is not a coding client;
-its downloader remains behind `OPENCODE_DESKTOP_ALLOW=1` for comparison. The
-laptop image carries FUSE 2 for the AppImage mount.
+OpenCode Rune is the AppImage in `~/Applications`, started by `opencode-rune`
+from the `desktop-linux` group. The app owns its updates, so mise never
+installs or pins it. The laptop image carries FUSE 2 for the AppImage mount.
 
-OpenCode's desktop app provides its own browser control, so the dotfiles no
+OpenCode Rune provides its own browser control, so the dotfiles no
 longer start a dedicated agent Waterfox profile or register a local browse MCP
 server. Waterfox and 1Password are native image packages on Linux: the browser
 has to be outside Flatpak to talk to the native password app. The daily

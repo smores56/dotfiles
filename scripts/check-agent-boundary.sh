@@ -89,7 +89,7 @@ case $host in
     *) printf 'check-agent-boundary: unknown host %s\n' "$host" >&2; exit 1 ;;
 esac
 if [ "$host" = smorespro ]; then
-    for launcher in opencode-desktop opencode-desktop-seed opencode-rune; do
+    for launcher in opencode-rune opencode-rune-seed; do
         check "the desktop launcher $launcher is 755" \
             test "$(stat -c %a "$owner_home/.local/bin/$launcher")" = 755
         check "the desktop launcher $launcher is a regular file" \
@@ -99,10 +99,20 @@ if [ "$host" = smorespro ]; then
     done
     check "the Rune wrapper disables the app-spawned server" \
         grep -q 'OPENCODE_NO_LOCAL_SERVER=1' "$owner_home/.local/bin/opencode-rune"
+    check "the Rune wrapper seeds the coding and assistant passwords" \
+        grep -q 'assistant_password' "$owner_home/.local/bin/opencode-rune"
     check "the Rune desktop entry is installed" \
         test -f "$owner_home/.local/share/applications/dev.opencode.rune.desktop"
-    check "the Electron desktop launcher hands off to Rune" \
-        grep -q 'use opencode-rune' "$owner_home/.local/bin/opencode-desktop"
+    check "the OpenCode scheme handler is Rune" \
+        grep -qx 'x-scheme-handler/opencode=dev.opencode.rune.desktop' \
+        "$owner_home/.config/mimeapps.list"
+    check "the retired Electron launcher is gone" \
+        test ! -e "$owner_home/.local/bin/opencode-desktop"
+    check "the retired OpenCode desktop entry is gone" \
+        test ! -e "$owner_home/.local/share/applications/ai.opencode.desktop"
+    check "the retired Electron AppImages are gone" \
+        bash -c '! ls "$0"/Applications/opencode-desktop-linux-*.AppImage >/dev/null 2>&1' \
+        "$owner_home"
     check "the local coding server listens on 49374" \
         bash -c "ss -ltn | grep -q '127.0.0.1:49374'"
     check "the owner's ~/Sync is 700" \

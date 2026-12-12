@@ -239,10 +239,10 @@ PY
     assert_success
 }
 
-# The A chord carries the platform's own AI client: OpenCode's desktop AppImage
-# on Linux, Claude's desktop app on the work Mac. O keeps the file browser.
-@test "Mod+A opens OpenCode, cmd-ctrl-a opens Claude, and Mod+O stays files" {
-    run grep -qxF '"Mod+A" = { action = "spawn opencode-desktop", repeat = false }' "$umbriel"
+# The A chord carries the platform's own AI client: OpenCode Rune on Linux,
+# Claude's desktop app on the work Mac. O keeps the file browser.
+@test "Mod+A opens OpenCode Rune, cmd-ctrl-a opens Claude, and Mod+O stays files" {
+    run grep -qxF '"Mod+A" = { action = "spawn opencode-rune", repeat = false }' "$umbriel"
     assert_success
     run grep -qxF 'cmd-ctrl-a = "exec-and-forget /usr/bin/open -b com.anthropic.claudefordesktop"' "$aero"
     assert_success
@@ -255,7 +255,7 @@ PY
     assert_success
     run grep -qxF '| files | `Mod+O` | `cmd-ctrl-o` |' "$page"
     assert_success
-    run grep -qF '`Mod+A` opens the OpenCode desktop app from its self-updating AppImage' "$page"
+    run grep -qF '`Mod+A` opens OpenCode Rune from its AppImage in `~/Applications`' "$page"
     assert_success
     run grep -qF '`cmd-ctrl-a` opens the Claude desktop app' "$page"
     assert_success

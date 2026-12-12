@@ -212,8 +212,8 @@ lid_open = "umbriel msg output-enable eDP-1"
 
 # Applications. Same letters as macOS; Act is Mod.
 "Mod+T" = { action = "spawn zellij-terminal main", repeat = false }
-# The machine's AI client: OpenCode's desktop app here, Claude on macOS.
-"Mod+A" = { action = "spawn opencode-desktop", repeat = false }
+# The machine's AI client: OpenCode Rune here, Claude on macOS.
+"Mod+A" = { action = "spawn opencode-rune", repeat = false }
 "Mod+B" = "spawn waterfox"
 # Page Up/Down cycle the focused group's tabs.
 "Mod+Alt+Page_Down" = "column-focus-tab-next"

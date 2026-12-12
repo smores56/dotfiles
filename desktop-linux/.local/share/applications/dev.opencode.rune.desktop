@@ -1,8 +1,12 @@
 [Desktop Entry]
 Type=Application
 Name=OpenCode Rune
-Comment=OpenCode client over the agent's coding server
+Comment=OpenCode client for this machine, smortress and the assistant
 Exec=opencode-rune %U
+TryExec=opencode-rune
 Icon=ai.opencode
 Terminal=false
 Categories=Development;
+Keywords=AI;coding;agent;
+MimeType=x-scheme-handler/opencode;
+StartupWMClass=opencode-rune

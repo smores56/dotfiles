@@ -82,7 +82,7 @@ one.
 1Password extension carry over from the old Flatpak. `cmd-ctrl-b` opens Firefox
 Developer Edition. `Mod+C` runs native Thunderbird with `-calendar`, which opens
 or switches to its Calendar tab; `cmd-ctrl-c` opens Calendar.app.
-`Mod+A` opens the OpenCode desktop app from its self-updating AppImage.
+`Mod+A` opens OpenCode Rune from its AppImage in `~/Applications`.
 `cmd-ctrl-a` opens the Claude desktop app.
 `Mod+O` opens native Dolphin, whose previews and Space Quick Look come from the
 runtime extension.

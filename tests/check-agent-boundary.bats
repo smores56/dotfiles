@@ -22,7 +22,11 @@ setup() {
     assert_success
     run grep -qF "the owner's ~/Sync is 700" "$script"
     assert_success
-    run grep -qF 'the Electron desktop launcher hands off to Rune' "$script"
+    run grep -qF 'the Rune wrapper disables the app-spawned server' "$script"
+    assert_success
+    run grep -qF 'the retired Electron launcher is gone' "$script"
+    assert_success
+    run grep -qF 'the OpenCode scheme handler is Rune' "$script"
     assert_success
     run grep -qF 'the agent cannot enter ~/Sync' "$script"
     assert_success

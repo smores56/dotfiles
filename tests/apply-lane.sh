@@ -116,10 +116,8 @@ case $env_set in
 esac
 case $env_set in
     *desktop-linux*)
-        mode_is "$HOME/.local/bin/opencode-desktop" 755
-        mode_is "$HOME/.local/bin/opencode-desktop-seed" 755
         mode_is "$HOME/.local/bin/opencode-rune" 755
-        mode_is "$HOME/.local/share/applications/ai.opencode.desktop" 644
+        mode_is "$HOME/.local/bin/opencode-rune-seed" 755
         mode_is "$HOME/.local/share/applications/dev.opencode.rune.desktop" 644
         ;;
 esac
