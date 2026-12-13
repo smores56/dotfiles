@@ -11,9 +11,8 @@
 # the bar visible rather than hiding it.
 set -eu
 
-# The working v1 asset stays pinned until the v2 release from this commit exists.
-version=1
-sha256=ec6e2aa49551253cce76677a22d175d1ceed4c7a93c2339f04a59cf48754954d
+version=2
+sha256=05abcebd45c61c34e2c0606b49686d78533b84122f4f60e06a87c6494a761c0a
 
 # Test seams: a local file:// release, its digest, the install target, and the
 # permission cache. The committed pin and platform paths stay the defaults, so

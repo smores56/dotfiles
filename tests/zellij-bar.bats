@@ -49,8 +49,8 @@ digest() {
 }
 
 @test "the install pins the release version and digest" {
-    version=$(sed -n 's/^version=//p' "$install")
-    run grep -qF 'bar-controller-v$version' "$install"
+    version=$(cat "$plugin/VERSION")
+    run grep -qxF "version=$version" "$install"
     assert_success
     run grep -qxE 'sha256=[0-9a-f]{64}' "$install"
     assert_success
