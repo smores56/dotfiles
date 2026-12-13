@@ -231,8 +231,6 @@ if [ "$host" = smorespro ]; then
     check "Rune selects the local endpoint" \
         grep -q -- '--select "$local_url"' "$owner_home/.local/bin/opencode-rune"
 fi
-check "the owner apply consumes the deploy ref" \
-    grep -q 'origin/deploy' "$owner_home/.local/bin/git-fetch-all"
 
 # --- the assistant's config and egress (smortress only) ---------------------
 

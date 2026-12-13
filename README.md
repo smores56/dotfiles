@@ -209,7 +209,7 @@ The boundary is checked live on each host with
 group, the owner's 700 home with the agent allowed only into `~/Documents`, the
 agent's home read-only to the owner, `/srv` back on `smores`, the separate
 `assistant` principal on smortress and its `/srv` ACLs, the coding container's
-netns and mounts, the local-first default, the deploy ref, and the TinyFish
+netns and mounts, the local-first default, and the TinyFish
 query filter. The script is root-run because the negative checks use `runuser`,
 `getfacl`, `podman inspect` and the proxy journal. The setup and proof live in
 the owner's checkout; review them before running with `sudo`.

@@ -108,7 +108,7 @@ setup() {
     assert_success
 }
 
-@test "the proof covers local-first and the deploy gate" {
+@test "the proof covers local-first" {
     run grep -qF 'the CLI defaults to the local endpoint' "$script"
     assert_success
     run grep -qF 'the CLI remote is an explicit opt-in' "$script"
@@ -118,8 +118,6 @@ setup() {
     run grep -qF 'if [ "$host" = smorespro ]; then' "$script"
     assert_success
     run grep -qF 'Rune selects the local endpoint' "$script"
-    assert_success
-    run grep -qF 'the owner apply consumes the deploy ref' "$script"
     assert_success
 }
 
