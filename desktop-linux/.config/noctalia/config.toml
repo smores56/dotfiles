@@ -67,15 +67,34 @@ format = "{:%-I:%M %p %a, %b %d}"
 vertical_format = "{:%-I:%M %p}"
 tooltip_format = "{:%-I:%M %p %a, %b %d}"
 
+# The wallpaper timer mirrors smortress's canonical tree here, grouped by
+# aspect. Noctalia's picker, launcher provider and rotation all read these
+# folders; per-monitor directories keep each panel's shape, and recursion lets
+# an output without an override (a newly docked monitor) use the whole pool.
 [wallpaper]
 enabled = true
+directory = "~/Pictures/Wallpapers"
+per_monitor_directories = true
 fill_color = "#232136"
 # Fade in from black at startup so Umbriel's first frame (black) and the splash
 # hand into the wallpaper instead of snapping to it.
 transition = ["fade"]
 transition_duration = 1500
 transition_on_startup = true
-automation.enabled = false
+
+[wallpaper.automation]
+enabled = true
+interval_seconds = 1800
+order = "random"
+recursive = true
+
+# DP-1 is the external 5K2K panel and eDP-1 the laptop panel. A rotated panel
+# keeps its folder, so it is cropped into the other shape rather than rebucketed.
+[wallpaper.monitor.DP-1]
+directory = "~/Pictures/Wallpapers/Ultrawide"
+
+[wallpaper.monitor.eDP-1]
+directory = "~/Pictures/Wallpapers/Standard"
 
 [weather]
 enabled = true

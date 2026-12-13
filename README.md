@@ -316,7 +316,9 @@ A few things are set once per host, outside the repository:
 - every Linux host: `sudo tailscale up`, with MagicDNS and HTTPS certificates on
 - smorespro: `sudo tailscale set --operator=$USER` so the bar's Tailnet widget
   can manage the tailnet; the image also re-applies this at boot
-- smortress: `sudo tailscale serve --bg --set-path /wallpapers /srv/wallpapers`
+- smortress: `sudo tailscale serve --bg --set-path /wallpapers /srv/wallpapers`;
+  smorespro mirrors that tree into `~/Pictures/Wallpapers` and Noctalia rotates
+  it, so add wallpapers on smortress — the mirror deletes local extras
 - smorespro: `noctalia msg color-scheme-set community "Rose Pine Moon"`, since
   Noctalia's GUI state overrides its config file
 - personal machines: `opencode service set env SHELL "$HOME/.local/share/mise/shims/fish"`

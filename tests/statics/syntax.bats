@@ -88,6 +88,29 @@ noctalia_config_ok() {
     assert_success
 }
 
+# Noctalia's own rotation replaces the custom picker. The mirrored tree keeps
+# its aspect folders, so each panel rotates images shaped for it.
+@test "Noctalia rotates the mirrored wallpapers per monitor" {
+    python3 -c 'import tomllib' >/dev/null 2>&1 || skip "python3 tomllib missing"
+    run python3 -c '
+import sys, tomllib
+cfg = tomllib.load(open(sys.argv[1], "rb"))
+w = cfg["wallpaper"]
+assert w["directory"] == "~/Pictures/Wallpapers", w["directory"]
+assert w["per_monitor_directories"] is True
+assert w["automation"]["enabled"] is True
+assert w["automation"]["interval_seconds"] == 1800
+assert w["automation"]["order"] == "random"
+assert w["automation"]["recursive"] is True
+assert w["monitor"]["DP-1"]["directory"] == "~/Pictures/Wallpapers/Ultrawide"
+assert w["monitor"]["eDP-1"]["directory"] == "~/Pictures/Wallpapers/Standard"
+script = open(sys.argv[2], "rb").read().decode()
+assert "dest=${WALLPAPERS_DEST:-$HOME/Pictures/Wallpapers}" in script, script
+' "$dotfiles_root/desktop-linux/.config/noctalia/config.toml" \
+        "$dotfiles_root/desktop-linux/.local/bin/wallpapers"
+    assert_success
+}
+
 @test "the Noctalia bar carries the Tailnet widget" {
     python3 -c 'import tomllib' >/dev/null 2>&1 || skip "python3 tomllib missing"
     run python3 -c '
