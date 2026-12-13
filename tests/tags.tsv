@@ -30,8 +30,8 @@ none	common/.config/lazygit/config.yml
 none	common/.config/user-dirs.conf
 # common/.config/user-dirs.dirs: the dir list install-user-dirs.sh creates
 none	common/.config/user-dirs.dirs
-# common/.config/yazi/yazi.toml: yazi config, parsed by syntax.bats
-none	common/.config/yazi/yazi.toml
+# common/.config/yazi/yazi.toml and theme.toml: yazi configs, parsed by syntax.bats
+none	common/.config/yazi/yazi.toml common/.config/yazi/theme.toml
 # scripts/build-cbonsai.sh: build script, syntax-checked by the statics
 none	scripts/build-cbonsai.sh
 # scripts/build-yubikey-touch-detector.sh: build script, syntax-checked by the statics

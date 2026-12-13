@@ -1,11 +1,23 @@
-# Yazi's preset is already ANSI: only its icon table spells colors in hex.
-# The named XDG folder icons use #00bcd4; keep these extra folders on that same
-# cyan rather than the ANSI `blue` slot, which the terminal maps to teal.
+# The folder icons use the same Rosé Pine foam as the KDE folder theme, and
+# Trash the subtle grey of user-trash, so Yazi and Dolphin draw one palette.
+# The Trash home entry is a symlink; files covers it if Yazi does not resolve
+# the target as a directory.
 [icon]
 prepend_dirs = [
-	{ name = "Applications", text = "󰀻" },
-	{ name = "Repos", text = "󰳏" },
-	{ name = "Sync", text = "󰘿" },
+	{ name = "Applications", text = "󰀻", fg = "#9ccfd8" },
+	{ name = "Desktop", text = "", fg = "#9ccfd8" },
+	{ name = "Documents", text = "", fg = "#9ccfd8" },
+	{ name = "Downloads", text = "", fg = "#9ccfd8" },
+	{ name = "Music", text = "", fg = "#9ccfd8" },
+	{ name = "Pictures", text = "", fg = "#9ccfd8" },
+	{ name = "Public", text = "", fg = "#9ccfd8" },
+	{ name = "Repos", text = "󰳏", fg = "#9ccfd8" },
+	{ name = "Sync", text = "󰘿", fg = "#9ccfd8" },
+	{ name = "Trash", text = "󰩹", fg = "#908caa" },
+	{ name = "Videos", text = "", fg = "#9ccfd8" },
+]
+prepend_files = [
+	{ name = "Trash", text = "󰩹", fg = "#908caa" },
 ]
 
 [flavor]

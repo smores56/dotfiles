@@ -22,6 +22,7 @@ common/.config/mitos/config.toml
 common/.config/mitos/languages.toml
 common/.config/user-dirs.conf
 common/.config/user-dirs.dirs
+common/.config/yazi/theme.toml
 common/.config/yazi/yazi.toml
 scripts/build-cbonsai.sh
 scripts/build-yubikey-touch-detector.sh
