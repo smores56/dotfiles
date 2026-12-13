@@ -15,7 +15,6 @@ setup() {
 #!/bin/sh
 printf 'umbriel %s\n' "$*" >>"$CALLS"
 case $1 in
-    focused-window) [ -n "${FAKE_FOCUSED:-}" ] && printf '%s\n' "$FAKE_FOCUSED" ;;
     windows) [ -n "${FAKE_WINDOWS:-}" ] && printf '%s\n' "$FAKE_WINDOWS" ;;
 esac
 exit 0
@@ -25,10 +24,9 @@ EOF
 }
 
 @test "inside a tab group, down focuses the next tab" {
-    export FAKE_FOCUSED='{"id":"tab1","workspace":"w","column":1,"tabbed":true,"tab_index":0}'
     export FAKE_WINDOWS='[
-        {"id":"tab2","workspace":"w","column":1,"tabbed":true,"tab_index":1},
-        {"id":"tab1","workspace":"w","column":1,"tabbed":true,"tab_index":0}
+        {"id":"tab2","workspace":"w","column":1,"tabbed":true,"tab_index":1,"active":false},
+        {"id":"tab1","workspace":"w","column":1,"tabbed":true,"tab_index":0,"active":true}
     ]'
     run "$helper" down
     assert_success
@@ -38,11 +36,10 @@ EOF
 }
 
 @test "tabs are ordered by tab_index, not listing order" {
-    export FAKE_FOCUSED='{"id":"tab1","workspace":"w","column":1,"tabbed":true,"tab_index":0}'
     export FAKE_WINDOWS='[
-        {"id":"tab3","workspace":"w","column":1,"tabbed":true,"tab_index":2},
-        {"id":"tab1","workspace":"w","column":1,"tabbed":true,"tab_index":0},
-        {"id":"tab2","workspace":"w","column":1,"tabbed":true,"tab_index":1}
+        {"id":"tab3","workspace":"w","column":1,"tabbed":true,"tab_index":2,"active":false},
+        {"id":"tab1","workspace":"w","column":1,"tabbed":true,"tab_index":0,"active":true},
+        {"id":"tab2","workspace":"w","column":1,"tabbed":true,"tab_index":1,"active":false}
     ]'
     run "$helper" down
     assert_success
@@ -51,10 +48,9 @@ EOF
 }
 
 @test "the last tab falls through to the next row" {
-    export FAKE_FOCUSED='{"id":"tab2","workspace":"w","column":1,"tabbed":true,"tab_index":1}'
     export FAKE_WINDOWS='[
-        {"id":"tab1","workspace":"w","column":1,"tabbed":true,"tab_index":0},
-        {"id":"tab2","workspace":"w","column":1,"tabbed":true,"tab_index":1}
+        {"id":"tab1","workspace":"w","column":1,"tabbed":true,"tab_index":0,"active":false},
+        {"id":"tab2","workspace":"w","column":1,"tabbed":true,"tab_index":1,"active":true}
     ]'
     run "$helper" down
     assert_success
@@ -64,10 +60,9 @@ EOF
 }
 
 @test "the first tab falls through upward" {
-    export FAKE_FOCUSED='{"id":"tab1","workspace":"w","column":1,"tabbed":true,"tab_index":0}'
     export FAKE_WINDOWS='[
-        {"id":"tab1","workspace":"w","column":1,"tabbed":true,"tab_index":0},
-        {"id":"tab2","workspace":"w","column":1,"tabbed":true,"tab_index":1}
+        {"id":"tab1","workspace":"w","column":1,"tabbed":true,"tab_index":0,"active":true},
+        {"id":"tab2","workspace":"w","column":1,"tabbed":true,"tab_index":1,"active":false}
     ]'
     run "$helper" up
     assert_success
@@ -77,7 +72,9 @@ EOF
 }
 
 @test "a plain stacked window uses the compositor's row focus" {
-    export FAKE_FOCUSED='{"id":"row2","workspace":"w","column":1,"tabbed":false,"tab_index":-1}'
+    export FAKE_WINDOWS='[
+        {"id":"row2","workspace":"w","column":1,"tabbed":false,"tab_index":-1,"active":true}
+    ]'
     run "$helper" down
     assert_success
     run cat "$CALLS"
@@ -85,7 +82,9 @@ EOF
 }
 
 @test "a floating or stacking window falls back to vertical focus" {
-    export FAKE_FOCUSED='{"id":"float","workspace":"w","column":-1,"tabbed":false,"tab_index":-1}'
+    export FAKE_WINDOWS='[
+        {"id":"float","workspace":"w","column":-1,"tabbed":false,"tab_index":-1,"active":true}
+    ]'
     run "$helper" up
     assert_success
     run cat "$CALLS"
@@ -93,7 +92,9 @@ EOF
 }
 
 @test "no focused window is a no-op" {
-    export FAKE_FOCUSED=''
+    export FAKE_WINDOWS='[
+        {"id":"idle","workspace":"w","column":1,"tabbed":false,"tab_index":-1,"active":false,"focused":false}
+    ]'
     run "$helper" down
     assert_success
     run cat "$CALLS"

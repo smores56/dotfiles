@@ -1,8 +1,8 @@
 #!/bin/sh
-# Vertical move that understands tabs. Inside a tab group it reorders the tab;
-# at the group's edge it falls through to the normal up/down move, which takes
-# the tab out of the group or moves it into a group it meets. Plain rows,
-# stacking, floating, and scratchpad windows use the normal move.
+# Vertical move that understands tabs. One `windows` query and one jq pass
+# decide the move; the keypress then costs one IPC action. Inside a tab group it
+# reorders the tab; at the group's edge it falls through to the normal move,
+# which takes the tab out of the group or moves a plain window into one.
 set -eu
 
 umbriel=${UMBRIEL_BIN:-umbriel}
@@ -22,44 +22,33 @@ command -v "$umbriel" >/dev/null 2>&1 || {
     exit 1
 }
 command -v "$jq" >/dev/null 2>&1 || {
-    printf 'umbriel-move: jq not found\n' >&2
+    printf 'umbriel-move: %s not found\n' "$jq" >&2
     exit 1
 }
 
-normalize() {
-    "$jq" -c 'if type == "object" and has("ok") then .ok else . end'
-}
+windows=$("$umbriel" windows --json 2>/dev/null || true)
+[ -n "$windows" ] || exit 0
 
-focused=$("$umbriel" focused-window --json 2>/dev/null | normalize || true)
-[ -n "$focused" ] || exit 0
+action=$(printf '%s' "$windows" | "$jq" -r --arg dir "$direction" '
+    (if type == "object" and has("ok") then .ok else . end) as $windows |
+    ([$windows[] | select(.active == true)][0]
+        // [$windows[] | select(.focused == true)][0]) as $current |
+    if $current == null then "none"
+    elif ($current.tabbed // false) and ($current.column // -1) >= 0 then
+        ([$windows[]
+            | select(.workspace == $current.workspace
+                and .column == $current.column
+                and (.tabbed // false))]
+            | sort_by(.tab_index)) as $tabs |
+        ($tabs | map(.id) | index($current.id)) as $index |
+        if $dir == "up" and $index != null and $index > 0 then
+            "column-move-tab-previous"
+        elif $dir == "down" and $index != null and $index + 1 < ($tabs | length) then
+            "column-move-tab-next"
+        else "window-move-\($dir)" end
+    else "window-move-\($dir)" end' 2>/dev/null || true)
 
-id=$(printf '%s' "$focused" | "$jq" -r '.id // empty' 2>/dev/null || true)
-[ -n "$id" ] || exit 0
-tabbed=$(printf '%s' "$focused" | "$jq" -r '.tabbed // false' 2>/dev/null || true)
-tab_index=$(printf '%s' "$focused" | "$jq" -r '.tab_index // -1' 2>/dev/null || true)
-column=$(printf '%s' "$focused" | "$jq" -r '.column // -1' 2>/dev/null || true)
-workspace=$(printf '%s' "$focused" | "$jq" -r '.workspace // ""' 2>/dev/null || true)
-
-if [ "$tabbed" = true ] && [ "$tab_index" -ge 0 ] && [ "$column" -ge 0 ] && [ -n "$workspace" ]; then
-    windows=$("$umbriel" windows --json 2>/dev/null | normalize || true)
-    if [ -n "$windows" ]; then
-        count=$(printf '%s' "$windows" | "$jq" -r \
-            --arg ws "$workspace" --argjson col "$column" '
-            [.[] | select(.workspace == $ws and .column == $col and .tabbed == true)] | length' \
-            2>/dev/null || true)
-        if [ "${count:-0}" -gt 1 ]; then
-            if [ "$direction" = up ] && [ "$tab_index" -gt 0 ]; then
-                "$umbriel" msg column-move-tab-previous >/dev/null 2>&1 || true
-                exit 0
-            fi
-            if [ "$direction" = down ] && [ "$tab_index" -lt "$((count - 1))" ]; then
-                "$umbriel" msg column-move-tab-next >/dev/null 2>&1 || true
-                exit 0
-            fi
-        fi
-    fi
-fi
-
-# Not a multi-tab group, or at the group's edge: the normal move takes the tab
-# out of the group, or moves a plain window into the group it meets.
-"$umbriel" msg "window-move-$direction" >/dev/null 2>&1 || true
+case $action in
+    '' | none) exit 0 ;;
+    *) exec "$umbriel" msg $action >/dev/null 2>&1 ;;
+esac

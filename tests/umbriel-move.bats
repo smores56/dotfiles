@@ -16,7 +16,6 @@ setup() {
 #!/bin/sh
 printf 'umbriel %s\n' "$*" >>"$CALLS"
 case $1 in
-    focused-window) [ -n "${FAKE_FOCUSED:-}" ] && printf '%s\n' "$FAKE_FOCUSED" ;;
     windows) [ -n "${FAKE_WINDOWS:-}" ] && printf '%s\n' "$FAKE_WINDOWS" ;;
 esac
 exit 0
@@ -26,11 +25,10 @@ EOF
 }
 
 @test "a middle tab moves one place up" {
-    export FAKE_FOCUSED='{"id":"tab2","workspace":"w","column":1,"tabbed":true,"tab_index":1}'
     export FAKE_WINDOWS='[
-        {"id":"tab1","workspace":"w","column":1,"tabbed":true,"tab_index":0},
-        {"id":"tab2","workspace":"w","column":1,"tabbed":true,"tab_index":1},
-        {"id":"tab3","workspace":"w","column":1,"tabbed":true,"tab_index":2}
+        {"id":"tab1","workspace":"w","column":1,"tabbed":true,"tab_index":0,"active":false},
+        {"id":"tab2","workspace":"w","column":1,"tabbed":true,"tab_index":1,"active":true},
+        {"id":"tab3","workspace":"w","column":1,"tabbed":true,"tab_index":2,"active":false}
     ]'
     run "$helper" up
     assert_success
@@ -40,11 +38,10 @@ EOF
 }
 
 @test "a middle tab moves one place down" {
-    export FAKE_FOCUSED='{"id":"tab2","workspace":"w","column":1,"tabbed":true,"tab_index":1}'
     export FAKE_WINDOWS='[
-        {"id":"tab1","workspace":"w","column":1,"tabbed":true,"tab_index":0},
-        {"id":"tab2","workspace":"w","column":1,"tabbed":true,"tab_index":1},
-        {"id":"tab3","workspace":"w","column":1,"tabbed":true,"tab_index":2}
+        {"id":"tab1","workspace":"w","column":1,"tabbed":true,"tab_index":0,"active":false},
+        {"id":"tab2","workspace":"w","column":1,"tabbed":true,"tab_index":1,"active":true},
+        {"id":"tab3","workspace":"w","column":1,"tabbed":true,"tab_index":2,"active":false}
     ]'
     run "$helper" down
     assert_success
@@ -54,10 +51,9 @@ EOF
 }
 
 @test "the first tab moves out upward at the group edge" {
-    export FAKE_FOCUSED='{"id":"tab1","workspace":"w","column":1,"tabbed":true,"tab_index":0}'
     export FAKE_WINDOWS='[
-        {"id":"tab1","workspace":"w","column":1,"tabbed":true,"tab_index":0},
-        {"id":"tab2","workspace":"w","column":1,"tabbed":true,"tab_index":1}
+        {"id":"tab1","workspace":"w","column":1,"tabbed":true,"tab_index":0,"active":true},
+        {"id":"tab2","workspace":"w","column":1,"tabbed":true,"tab_index":1,"active":false}
     ]'
     run "$helper" up
     assert_success
@@ -67,10 +63,9 @@ EOF
 }
 
 @test "the last tab moves out downward at the group edge" {
-    export FAKE_FOCUSED='{"id":"tab2","workspace":"w","column":1,"tabbed":true,"tab_index":1}'
     export FAKE_WINDOWS='[
-        {"id":"tab1","workspace":"w","column":1,"tabbed":true,"tab_index":0},
-        {"id":"tab2","workspace":"w","column":1,"tabbed":true,"tab_index":1}
+        {"id":"tab1","workspace":"w","column":1,"tabbed":true,"tab_index":0,"active":false},
+        {"id":"tab2","workspace":"w","column":1,"tabbed":true,"tab_index":1,"active":true}
     ]'
     run "$helper" down
     assert_success
@@ -80,9 +75,8 @@ EOF
 }
 
 @test "a one-tab group uses the normal move" {
-    export FAKE_FOCUSED='{"id":"only","workspace":"w","column":1,"tabbed":true,"tab_index":0}'
     export FAKE_WINDOWS='[
-        {"id":"only","workspace":"w","column":1,"tabbed":true,"tab_index":0}
+        {"id":"only","workspace":"w","column":1,"tabbed":true,"tab_index":0,"active":true}
     ]'
     run "$helper" down
     assert_success
@@ -91,7 +85,9 @@ EOF
 }
 
 @test "a plain stacked window uses the normal move" {
-    export FAKE_FOCUSED='{"id":"row2","workspace":"w","column":1,"tabbed":false,"tab_index":-1}'
+    export FAKE_WINDOWS='[
+        {"id":"row2","workspace":"w","column":1,"tabbed":false,"tab_index":-1,"active":true}
+    ]'
     run "$helper" up
     assert_success
     run cat "$CALLS"
@@ -99,7 +95,9 @@ EOF
 }
 
 @test "a floating or stacking window falls back to the normal move" {
-    export FAKE_FOCUSED='{"id":"float","workspace":"w","column":-1,"tabbed":false,"tab_index":-1}'
+    export FAKE_WINDOWS='[
+        {"id":"float","workspace":"w","column":-1,"tabbed":false,"tab_index":-1,"active":true}
+    ]'
     run "$helper" down
     assert_success
     run cat "$CALLS"
@@ -107,7 +105,9 @@ EOF
 }
 
 @test "no focused window is a no-op" {
-    export FAKE_FOCUSED=''
+    export FAKE_WINDOWS='[
+        {"id":"idle","workspace":"w","column":1,"tabbed":false,"tab_index":-1,"active":false,"focused":false}
+    ]'
     run "$helper" up
     assert_success
     run cat "$CALLS"
