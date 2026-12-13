@@ -57,9 +57,11 @@ setup() {
 }
 
 @test "the account setup gives the agent a subordinate range for rootless podman" {
-    run grep -qF 'next_subid /etc/subuid' "$script"
+    run grep -qF 'ensure_subid /etc/subuid subuid' "$script"
     assert_success
-    run grep -qF 'next_subid /etc/subgid' "$script"
+    run grep -qF 'ensure_subid /etc/subgid subgid' "$script"
+    assert_success
+    run grep -qF 'subid_free "$file" "$current_start"' "$script"
     assert_success
 }
 

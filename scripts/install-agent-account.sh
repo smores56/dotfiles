@@ -229,17 +229,40 @@ fi
 # The next free 65536 block, after every range already mapped: smores and
 # the agent must not share subordinate UIDs.
 next_subid() { # file
-    awk -F: '{split($2, r, "-"); end = r[2] + 0; if (end > max) max = end}
+    # /etc/subuid rows are user:start:count, not user:start-end.
+    awk -F: '{end = $2 + $3 - 1; if (end > max) max = end}
         END {print (max ? max + 1 : 524288)}' "$1" 2>/dev/null || printf 524288
 }
-if ! grep -q '^agent:' /etc/subuid 2>/dev/null; then
-    start=$(next_subid /etc/subuid)
-    run usermod --add-subuids "$start-$((start + 65535))" agent
-fi
-if ! grep -q '^agent:' /etc/subgid 2>/dev/null; then
-    start=$(next_subid /etc/subgid)
-    run usermod --add-subgids "$start-$((start + 65535))" agent
-fi
+subid_free() { # file start end
+    awk -F: -v s="$2" -v e="$3" '
+        $1 != "agent" {
+            start = $2 + 0
+            end = start + $3 - 1
+            if (s <= end && e >= start) bad = 1
+        }
+        END { exit bad ? 1 : 0 }' "$1"
+}
+ensure_subid() { # file subuid|subgid
+    file=$1
+    kind=$2
+    current_start=$(awk -F: '$1 == "agent" {print $2}' "$file" 2>/dev/null || true)
+    current_count=$(awk -F: '$1 == "agent" {print $3}' "$file" 2>/dev/null || true)
+    if [ -n "$current_start" ]; then
+        current="$current_start-$((current_start + current_count - 1))"
+        subid_free "$file" "$current_start" "$((current_start + current_count - 1))" &&
+            return 0
+        # An old shared range is a collision even when the entry exists. Delete
+        # it before the rootless store is reset, then allocate a fresh block.
+        run usermod "--del-${kind}s" "$current" agent
+    fi
+    start=$(next_subid "$file")
+    while ! subid_free "$file" "$start" "$((start + 65535))"; do
+        start=$((start + 65536))
+    done
+    run usermod "--add-${kind}s" "$start-$((start + 65535))" agent
+}
+ensure_subid /etc/subuid subuid
+ensure_subid /etc/subgid subgid
 
 # The user manager executes a binary under the home; label the tree so SELinux
 # permits it, matching the owner's home label.
