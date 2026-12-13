@@ -23,18 +23,15 @@
 # on a desktop that has it. It holds the notes and vault, and the agent is a
 # separate user with no access to the owner's home, so the directory is 700.
 #
-# The Linux desktop also gets the file managers' view of those dirs. Yazi lists
-# the filesystem and has no places sidebar, so the XDG trash is exposed as a
-# home entry; Thunar's sidebar is its bookmark file, which it seeds.
+# The Linux desktop also gets Thunar's sidebar: its places are the GTK bookmark
+# file, not a list of dirs the app derives itself. Trash is a real Trash place
+# there; the XDG trash gets no ~/Trash symlink beside the user dirs.
 set -eu
 
 root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd -P)
 confdir=${XDG_CONFIG_HOME:-$HOME/.config}
 src=$root/common/.config
 envs=${DOTFILES_ENVS:-${MISE_ENV:-}}
-data_home=${XDG_DATA_HOME:-$HOME/.local/share}
-case $data_home in /*) ;; *) data_home=$HOME/.local/share ;; esac
-
 log() { printf 'install-user-dirs: %s\n' "$*" >&2; }
 
 # One "URI label" line per place; the label may hold spaces.
@@ -49,19 +46,10 @@ bookmark_place_declared() { # name label
     esac
 }
 
-install_trash_link() {
-    trash=$data_home/Trash
-    (umask 077 && mkdir -p "$trash/files" "$trash/info")
-    chmod 700 "$trash" "$trash/files" "$trash/info"
-    if [ ! -e "$HOME/Trash" ] && [ ! -L "$HOME/Trash" ]; then
-        ln -s "$trash/files" "$HOME/Trash"
-    fi
-}
-
 # Thunar's sidebar is the GTK bookmark list: one URI and a space-separated
 # label per line, in a file the app rewrites in place. Rewrite the managed
 # places every run, then keep whatever the operator added, minus the lines this
-# seed used to write for a dir it no longer declares (an old Desktop or Music).
+# seed used to write itself (an old Desktop or Music, or a moved dir).
 seed_thunar_bookmarks() {
     bookmarks=$confdir/gtk-3.0/bookmarks
     if [ -L "$bookmarks" ]; then
@@ -139,7 +127,6 @@ for name in $names; do
 done
 
 if [ "$sync" = true ]; then
-    install_trash_link
     seed_thunar_bookmarks
 fi
 

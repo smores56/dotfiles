@@ -39,36 +39,6 @@ install() {
     assert_success
 }
 
-@test "the Linux desktop exposes the XDG trash in the home directory" {
-    run install desktop-linux,personal
-    assert_success
-    run test -L "$home/Trash"
-    assert_success
-    run readlink "$home/Trash"
-    assert_output "$home/.local/share/Trash/files"
-    run test -d "$home/.local/share/Trash/files" -a -d "$home/.local/share/Trash/info"
-    assert_success
-}
-
-@test "a server gets no home trash link" {
-    run install personal
-    assert_success
-    run test -L "$home/Trash"
-    assert_failure
-    run test -e "$home/Trash"
-    assert_failure
-}
-
-@test "an existing ~/Trash is left alone" {
-    mkdir -p "$home/Trash"
-    run install desktop-linux,personal
-    assert_success
-    run test -d "$home/Trash"
-    assert_success
-    run test -L "$home/Trash"
-    assert_failure
-}
-
 @test "the Linux desktop seeds Thunar's places from the XDG user dirs" {
     run install desktop-linux,personal
     assert_success
@@ -123,37 +93,6 @@ install() {
     # The managed set is not appended to on a second run.
     run grep -cF "file://$home/Repos Repos" "$bookmarks"
     assert_output 1
-}
-
-@test "the desktop trash link follows XDG_DATA_HOME" {
-    data=$BATS_TEST_TMPDIR/data
-    run env -u XDG_CONFIG_HOME -u XDG_STATE_HOME HOME="$home" XDG_DATA_HOME="$data" \
-        DOTFILES_ENVS=desktop-linux,personal \
-        sh "$dotfiles_root/scripts/install-user-dirs.sh"
-    assert_success
-    run test -L "$home/Trash"
-    assert_success
-    run readlink "$home/Trash"
-    assert_output "$data/Trash/files"
-    run test -d "$data/Trash/files" -a -d "$data/Trash/info"
-    assert_success
-    for dir in "$data/Trash" "$data/Trash/files" "$data/Trash/info"; do
-        run test "$(mode "$dir")" = 700
-        assert_success
-    done
-}
-
-@test "the Linux desktop keeps the trash private" {
-    mkdir -p "$home/.local/share/Trash/files" "$home/.local/share/Trash/info"
-    chmod 755 "$home/.local/share/Trash" "$home/.local/share/Trash/files" \
-        "$home/.local/share/Trash/info"
-    run install desktop-linux,personal
-    assert_success
-    for dir in "$home/.local/share/Trash" "$home/.local/share/Trash/files" \
-        "$home/.local/share/Trash/info"; do
-        run test "$(mode "$dir")" = 700
-        assert_success
-    done
 }
 
 @test "an existing 755 ~/Sync is repaired to 700" {
@@ -257,3 +196,13 @@ install() {
     run test -d "$home/Documents"
     assert_success
 }
+
+@test "no home trash link is made" {
+    run install desktop-linux,personal
+    assert_success
+    run test -e "$home/Trash"
+    assert_failure
+    run test -L "$home/Trash"
+    assert_failure
+}
+
