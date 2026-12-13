@@ -9,3 +9,6 @@ common/.config/opencode/.env
 # environments in miserc.local.toml, the dotfile groups in config.local.toml.
 miserc.local.toml
 config.local.toml
+# The bar controller plugin's local build products.
+zellij-bar-controller/target/
+zellij-bar-controller/dist/
