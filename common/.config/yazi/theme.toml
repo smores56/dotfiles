@@ -3,7 +3,11 @@
 # cyan rather than the ANSI `blue` slot, which the terminal maps to teal.
 [icon]
 prepend_dirs = [
-	{ name = "Applications", text = "󰀻", fg = "#00bcd4" },
-	{ name = "Repos", text = "󰳏", fg = "#00bcd4" },
-	{ name = "Sync", text = "󰘿", fg = "#00bcd4" },
+	{ name = "Applications", text = "󰀻" },
+	{ name = "Repos", text = "󰳏" },
+	{ name = "Sync", text = "󰘿" },
 ]
+
+[flavor]
+dark = "noctalia"
+light = "noctalia"
