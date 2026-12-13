@@ -1,5 +1,7 @@
 # Noctalia owns the bar, launcher, notifications, lock, idle and wallpaper.
-# Rose Pine Moon colours are hardcoded: Umbriel cannot read Noctalia's palette.
+# Rose Pine Moon colours are hardcoded as the fallback; Noctalia's builtin
+# umbriel template writes ~/.config/umbriel/noctalia.toml, and the optional
+# include at the bottom merges it in (keys set here still win).
 #
 # Umbriel 1.0 replaces the built-in keybinds with this table instead of
 # merging over them, so the built-ins this grammar keeps are written out
@@ -355,3 +357,8 @@ lid_open = "umbriel msg output-enable eDP-1"
 "XF86AudioStop" = { action = "spawn noctalia msg media stop", allow_when_locked = true }
 "XF86AudioPrev" = { action = "spawn noctalia msg media previous", allow_when_locked = true }
 "XF86AudioNext" = { action = "spawn noctalia msg media next", allow_when_locked = true }
+
+# Noctalia's builtin umbriel template rewrites this file on every palette
+# change; optional so Umbriel still starts before Noctalia has written it.
+[include.optional]
+files = ["noctalia.toml"]

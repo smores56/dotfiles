@@ -230,3 +230,21 @@ PY
         "$dotfiles_root/global/conf.d/dotfiles.toml"
     assert_success
 }
+
+# Noctalia's builtin umbriel template writes the palette file, and Umbriel's
+# optional include merges it in; optional keeps a first boot (Noctalia not yet
+# started, no file) from discarding the whole config.
+@test "Umbriel includes Noctalia's generated palette" {
+    command -v python3 >/dev/null || skip "python3 missing"
+    run python3 - "$dotfiles_root/desktop-linux/.config/umbriel/config.toml.tera" \
+        "$dotfiles_root/desktop-linux/.config/noctalia/config.toml" <<'PY'
+import sys, tomllib
+
+umbriel = tomllib.load(open(sys.argv[1], "rb"))
+assert umbriel["include"]["optional"]["files"] == ["noctalia.toml"]
+
+noctalia = tomllib.load(open(sys.argv[2], "rb"))
+assert "umbriel" in noctalia["theme"]["templates"]["builtin_ids"], noctalia["theme"]
+PY
+    assert_success
+}
