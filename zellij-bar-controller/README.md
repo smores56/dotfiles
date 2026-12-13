@@ -11,9 +11,10 @@ plugin without a pane never gets that dialog (upstream issue #4982), and a
 shared plugin's `load` runs before any pane exists. The controller therefore
 asks from `slot_added`, when it has a slot context. On the first session, the
 bottom row asks for `ReadApplicationState` and `ChangeApplicationState`; click
-it and press `y`. The grant is cached in `~/.cache/zellij/permissions.kdl`, and
-the pane collapses itself once the result arrives. Later sessions only see the
-collapse.
+that row (or enter Pane mode and move focus down to it) and press `y`. The
+grant is cached in `~/.cache/zellij/permissions.kdl`, and the pane collapses
+itself once the result arrives. Later sessions only see the collapse. If the
+grant is denied, the row stays; restart Zellij to be asked again.
 
 One instance serves every client in the session, so two attached clients
 cannot fight over the session-wide bar. The bar itself is still Zellij's

@@ -32,7 +32,9 @@ checkout_copy() {
     local item status=0
     mkdir -p "$1"
     for item in "$dotfiles_root"/* "$dotfiles_root"/.[!.]*; do
-        case ${item##*/} in .git | .worktrees) continue ;; esac
+        # The bar controller crate is built and released on its own; its target
+        # directory can be gigabytes and no dotfile fixture reads it.
+        case ${item##*/} in .git | .worktrees | zellij-bar-controller) continue ;; esac
         cp -a "$item" "$1/"
     done
     # The checkout's own machine layer is state, not fixture content: copying it
