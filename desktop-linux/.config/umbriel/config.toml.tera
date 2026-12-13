@@ -230,12 +230,13 @@ lid_open = "umbriel msg output-enable eDP-1"
 "Ctrl+Print" = { action = "spawn noctalia msg screenshot-fullscreen", repeat = false }
 "Alt+Print" = { action = "spawn noctalia msg screenshot-window", repeat = false }
 
-# Applications. Same letters as macOS; Act is Mod. A, B, E and O raise the
-# app's first window through Umbriel before launching, so an open app does not
-# get a duplicate; B resolves the current https handler instead of Waterfox.
+# Applications. Same letters as macOS; Act is Mod. A, B and O follow their XDG
+# handler and raise the app's first window through Umbriel before launching, so
+# an open app does not get a duplicate. E names Thunderbird because the default
+# mailto handler is Matcha.
 "Mod+T" = { action = "spawn zellij-terminal main", repeat = false }
 # The machine's AI client: OpenCode Rune here, Claude on macOS.
-"Mod+A" = { action = "spawn umbriel-run-or-raise dev.opencode.rune.desktop", repeat = false }
+"Mod+A" = { action = "spawn umbriel-run-or-raise --mime x-scheme-handler/opencode", repeat = false }
 "Mod+B" = { action = "spawn umbriel-run-or-raise", repeat = false }
 # Up/Down stay native stack movement. Tabs follow the browser convention:
 # Mod+Ctrl+Tab steps forward, Mod+Ctrl+Shift+Tab steps back. Mod+Alt+Page is
@@ -248,7 +249,7 @@ lid_open = "umbriel msg output-enable eDP-1"
 "Mod+Alt+Page_Up" = "column-focus-tab-previous"
 "Mod+E" = { action = "spawn umbriel-run-or-raise net.thunderbird.Thunderbird.desktop", repeat = false }
 "Mod+C" = "spawn thunderbird -calendar"
-"Mod+O" = { action = "spawn umbriel-run-or-raise org.kde.dolphin.desktop", repeat = false }
+"Mod+O" = { action = "spawn umbriel-run-or-raise --mime inode/directory", repeat = false }
 
 # Umbriel itself. The overview and utility chords live on Mod+Alt.
 "Mod+Alt+Slash" = "cheatsheet-open"

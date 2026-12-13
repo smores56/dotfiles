@@ -37,7 +37,11 @@ EOF
 
     cat >"$fake/xdg-mime" <<'EOF'
 #!/bin/sh
-printf '%s\n' "${FAKE_MIME_DESKTOP:-}"
+case ${3:-} in
+    inode/directory) printf '%s\n' "${FAKE_DIRECTORY_DESKTOP:-}" ;;
+    x-scheme-handler/opencode) printf '%s\n' "${FAKE_OPENCODE_DESKTOP:-}" ;;
+    *) printf '%s\n' "${FAKE_MIME_DESKTOP:-}" ;;
+esac
 EOF
     chmod +x "$fake/xdg-mime"
 
@@ -66,6 +70,62 @@ EOF
     assert_line 'umbriel windows --json'
     assert_line 'umbriel msg window-focus browser'
     refute_line --partial 'gtk-launch'
+}
+
+@test "--mime follows the default file manager" {
+    cat >"$XDG_DATA_DIRS/applications/org.kde.dolphin.desktop" <<'EOF'
+[Desktop Entry]
+Name=Dolphin
+Exec=dolphin %u
+StartupWMClass=dolphin
+EOF
+    export FAKE_DIRECTORY_DESKTOP=org.kde.dolphin.desktop
+    export FAKE_WINDOWS='[
+        {"id":"files","app_id":"org.kde.dolphin","title":"Dolphin"}
+    ]'
+    run "$helper" --mime inode/directory
+    assert_success
+    run cat "$CALLS"
+    assert_line 'umbriel msg window-focus files'
+    refute_line --partial 'gtk-launch'
+}
+
+@test "--mime follows the default opencode handler" {
+    cat >"$XDG_DATA_HOME/applications/dev.opencode.rune.desktop" <<'EOF'
+[Desktop Entry]
+Name=OpenCode Rune
+StartupWMClass=opencode-rune
+EOF
+    export FAKE_OPENCODE_DESKTOP=dev.opencode.rune.desktop
+    export FAKE_WINDOWS='[
+        {"id":"rune","app_id":"ai.opencode.rune","title":"OpenCode Rune"}
+    ]'
+    run "$helper" --mime x-scheme-handler/opencode
+    assert_success
+    run cat "$CALLS"
+    assert_line 'umbriel msg window-focus rune'
+    refute_line --partial 'gtk-launch'
+}
+
+@test "--mime launches the default handler when it has no window" {
+    cat >"$XDG_DATA_DIRS/applications/org.kde.dolphin.desktop" <<'EOF'
+[Desktop Entry]
+Name=Dolphin
+Exec=dolphin %u
+StartupWMClass=dolphin
+EOF
+    export FAKE_DIRECTORY_DESKTOP=org.kde.dolphin.desktop
+    export FAKE_WINDOWS='[]'
+    run "$helper" --mime inode/directory
+    assert_success
+    run cat "$CALLS"
+    assert_line 'gtk-launch org.kde.dolphin.desktop'
+}
+
+@test "--mime requires a type" {
+    run "$helper" --mime
+    assert_failure
+    assert_output --partial 'usage: umbriel-run-or-raise'
 }
 
 @test "an unset xdg-settings falls back to the https handler" {

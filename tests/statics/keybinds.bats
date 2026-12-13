@@ -338,10 +338,10 @@ PY
 # chords raise an open window before launching a duplicate.
 @test "Mod+A opens OpenCode Rune, cmd-ctrl-a opens Claude, and Mod+O stays files" {
     for bind in \
-        '"Mod+A" = { action = "spawn umbriel-run-or-raise dev.opencode.rune.desktop", repeat = false }' \
+        '"Mod+A" = { action = "spawn umbriel-run-or-raise --mime x-scheme-handler/opencode", repeat = false }' \
         '"Mod+B" = { action = "spawn umbriel-run-or-raise", repeat = false }' \
         '"Mod+E" = { action = "spawn umbriel-run-or-raise net.thunderbird.Thunderbird.desktop", repeat = false }' \
-        '"Mod+O" = { action = "spawn umbriel-run-or-raise org.kde.dolphin.desktop", repeat = false }'; do
+        '"Mod+O" = { action = "spawn umbriel-run-or-raise --mime inode/directory", repeat = false }'; do
         run grep -qxF "$bind" "$umbriel" || break
     done
     assert_success

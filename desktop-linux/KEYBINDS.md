@@ -86,14 +86,17 @@ one.
 by default; when a browser window is already open it focuses that window
 instead of opening another. The same profile and 1Password extension carry over
 from the old Flatpak. `cmd-ctrl-b` opens Firefox Developer Edition.
-`Mod+A`, `Mod+B`, `Mod+E` and `Mod+O` go through `umbriel-run-or-raise`: focus
-the app's first window through Umbriel, or launch its desktop entry when none
-is open. `Mod+C` runs native Thunderbird with `-calendar`, which opens or
-switches to its Calendar tab; `cmd-ctrl-c` opens Calendar.app.
+`Mod+A`, `Mod+B` and `Mod+O` go through `umbriel-run-or-raise`: focus the
+app's first window through Umbriel, or launch its XDG handler when none is
+open. A follows `x-scheme-handler/opencode`, B the current https handler, and
+O `inode/directory`. `Mod+E` still names Thunderbird because the default
+mailto handler is Matcha; `Mod+C` runs native Thunderbird with `-calendar`,
+which opens or switches to its Calendar tab; `cmd-ctrl-c` opens Calendar.app.
 `Mod+A` opens OpenCode Rune from its AppImage in `~/Applications`.
 `cmd-ctrl-a` opens the Claude desktop app.
 `Mod+O` opens native Dolphin, whose previews and Space Quick Look come from the
-runtime extension.
+runtime extension. `Mod+T` keeps the named Zellij session; the XDG terminal
+handler is the Ghostty fallback, not the primary session.
 `Mod+Ctrl+Tab` / `Mod+Ctrl+Shift+Tab` switch tabs; `Mod+Up/Down` stays stack
 movement. `Mod+Alt+Page_Up` / `Mod+Alt+Page_Down` remain tabs-only aliases.
 
