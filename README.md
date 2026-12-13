@@ -152,7 +152,7 @@ them into mode-600 files that only their one consumer reads.
 | `ZELLIJ_WEB_TOKEN` | the smortress web terminal's login token (`zellij web --create-token`); it never expires, so this file is the one credential a machine keeps | `~/.config/zellij/web-token`, mode 600, read by `zellij-remote` |
 | `OPENCODE_SERVICE_PASSWORD` | the coding OpenCode server's password (this machine's agent server and the phone's `agent.*` route) | `~/.config/opencode/remote-password`, mode 600, read by the `opencode` shim and Rune's seed helper |
 | `OPENCODE_ASSISTANT_PASSWORD` | the assistant OpenCode server's password, the same value as homelab's `agent-ui-assistant-password.yaml` | `~/.config/opencode/assistant-password`, mode 600, read by the `opencode-assistant` shim and Rune's seed helper |
-| `FASTMAIL_CALDAV_PASSWORD` | a Fastmail app password with **Calendars** access | `~/.config/noctalia/fastmail-caldav-password` on `desktop-linux`, mode 600, read by the Noctalia calendar's file credential |
+| `FASTMAIL_CALENDAR_APP_PASSWORD` | a Fastmail app password with **Calendars** access | `~/.config/noctalia/fastmail-caldav-password` on `desktop-linux`, mode 600, read by the Noctalia calendar's file credential |
 
 `ZELLIJ_WEB_TOKEN` is optional: a cipher without it leaves no token file and
 `zellij-remote` says so, rather than failing a bootstrap for a machine that

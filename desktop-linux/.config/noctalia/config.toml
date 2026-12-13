@@ -105,14 +105,16 @@ enabled = true
 
 # Fastmail CalDAV. The account lives here, not in the GUI's settings.toml, so
 # an apply restores it; the password is a file credential that bootstrap
-# decrypts from sops (FASTMAIL_CALDAV_PASSWORD). Empty `calendars` syncs every
-# discovered calendar.
+# decrypts from sops (FASTMAIL_CALENDAR_APP_PASSWORD). The login is the
+# fastmail.com account, not the sammohr.dev alias, and Fastmail's documented
+# root answers PROPFIND with 404 while /dav/ is the discovery root. Empty
+# `calendars` syncs every discovered calendar.
 [calendar.account.fastmail]
 type = "caldav"
 name = "Fastmail"
 provider = "custom"
-server_url = "https://caldav.fastmail.com/"
-username = "sam@sammohr.dev"
+server_url = "https://caldav.fastmail.com/dav/"
+username = "sam.mohr@fastmail.com"
 calendars = []
 credential_source = "file"
 password_file = "~/.config/noctalia/fastmail-caldav-password"

@@ -291,13 +291,13 @@ fi
 caldav_marker=none
 case ",${MISE_ENV-}," in
     *,desktop-linux,*)
-        caldav_value=$(value_of FASTMAIL_CALDAV_PASSWORD)
+        caldav_value=$(value_of FASTMAIL_CALENDAR_APP_PASSWORD)
         if [ -n "$caldav_value" ]; then
             write_private "$caldav_password" "$caldav_value"
             caldav_marker=yes
         elif $prune; then
             rm -f "$caldav_password"
-            log "$cipher has no FASTMAIL_CALDAV_PASSWORD; removed $caldav_password"
+            log "$cipher has no FASTMAIL_CALENDAR_APP_PASSWORD; removed $caldav_password"
         fi
         ;;
 esac
