@@ -275,6 +275,35 @@ if command -v restorecon >/dev/null 2>&1; then
     run restorecon -RF "$agent_home"
 fi
 
+# The laptop image trusts only its own repository. Rootless Podman reads the
+# agent's user policy before the system one, so the agent can pull the signed
+# runtime without widening every container on the host.
+agent_repo=${agent_image%%:*}
+if [ -r /etc/pki/containers/homelab.pub ] &&
+    case $agent_repo in
+        ghcr.io/smores56/homelab/*) true ;;
+        *) false ;;
+    esac; then
+    policy_tmp=$(mktemp)
+    cat >"$policy_tmp" <<EOF
+{
+  "default": [{"type": "reject"}],
+  "transports": {
+    "docker": {
+      "$agent_repo": [{
+        "type": "sigstoreSigned",
+        "keyPath": "/etc/pki/containers/homelab.pub",
+        "signedIdentity": {"type": "matchRepository"}
+      }]
+    }
+  }
+}
+EOF
+    run install -m 0644 -o agent -g "$agent_group" "$policy_tmp" \
+        "$agent_home/.config/containers/policy.json"
+    rm -f "$policy_tmp"
+fi
+
 # The agent's 600 service.json and the owner's 600 remote-password carry the
 # same coding-server password. The password goes through a 600 scratch file,
 # never argv; the owner's two provider keys are copied when a service.json
