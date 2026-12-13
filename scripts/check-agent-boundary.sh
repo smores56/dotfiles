@@ -215,8 +215,9 @@ check "the agent can write its podman config directory" \
 for path in "$agent_home/.config/containers/systemd" \
     "$agent_home/.config/systemd" \
     "$agent_home/.local/share/systemd" "$agent_home/.local/share/systemd/user"; do
-    check "the agent unit path $path is root-owned" \
-        test "$(stat -c %U:%a "$path")" = root:755
+    check "the agent unit path $path is root-owned and not agent-writable" \
+        bash -c 'test "$(stat -c %U "$0")" = root &&
+                 ! runuser -u agent -- test -w "$0"' "$path"
 done
 
 # --- local-first clients and the gate ---------------------------------------

@@ -199,7 +199,7 @@ run chown -R -h agent:"$agent_group" "$agent_home"
 # bump, not a boundary: an agent-owned home can still replace its own manager.
 run install -d -m 0700 -o agent -g "$agent_group" "$agent_home/.config"
 run install -d -m 0755 -o agent -g "$agent_group" "$agent_home/.local" \
-    "$agent_home/.local/share"
+    "$agent_home/.local/share" "$agent_home/.config/containers"
 run install -d -m 0755 -o root -g root "$agent_home/.config/systemd" \
     "$agent_home/.config/systemd/user" "$agent_home/.config/containers/systemd" \
     "$agent_home/.config/environment.d" \
