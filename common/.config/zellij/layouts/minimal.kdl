@@ -1,14 +1,8 @@
-// One line of chrome, and only while it has something to say: the bar
-// controller shows the compact bar outside the base mode or with more than one
-// tab, and hides it otherwise. The controller's own row is mounted first so
-// Zellij can draw its first-run permission dialog there; it collapses once the
-// grant is cached. Both rows sit at the bottom, where the compact layout puts
-// them; the compact bar is the visible one.
+// Stock compact layout: one terminal pane and the compact bar at the bottom.
+// The bar controller is a background plugin, not a pane, so closing the last
+// terminal pane still closes its tab instead of leaving a bar-only tab behind.
 layout {
     pane
-    pane size=1 borderless=true {
-        plugin location="file:bar-controller"
-    }
     pane size=1 borderless=true {
         plugin location="compact-bar"
     }

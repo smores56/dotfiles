@@ -35,14 +35,12 @@ ui {
     }
 }
 
-// The bar is a reference, not a fixture: the bar controller shows it only
-// outside the base mode or when a second tab exists. Starting hidden avoids a
-// flash, and its own show/hide actions would otherwise be announced every
-// time. The controller is a one-row layout pane, not a load_plugins
-// background plugin: Zellij 0.46.1 only shows the first-run permission dialog
-// for a plugin that has a pane (upstream #4982). Grant it once from that row;
-// it collapses after the grant is cached.
-bars_hidden_on_start "compact-bar"
+// The bar is a reference, not a fixture: the background bar controller shows
+// it only outside the base mode or when a second tab exists. It stays visible
+// until the controller has its grant, so a missing plugin or permission leaves
+// a usable bar. Zellij 0.46.1 cannot ask a pane-less plugin for permissions
+// (upstream #4982); the installer pre-grants these two in the cache. Delete the
+// bar-controller node in ~/.cache/zellij/permissions.kdl to revoke.
 hidden_bars_notification false
 // The bar itself is the mode cue while it is shown; the corner hints would
 // duplicate it.
@@ -128,4 +126,11 @@ web_client {
         bright_cyan "#ea9a97"
         bright_white "#e0def4"
     }
+}
+
+// Built from zellij-bar-controller/ and installed by the bootstrap from the
+// digest-pinned release; the local location keeps the permission cache key
+// stable across versions. Requires a restart.
+load_plugins {
+    "file:bar-controller"
 }

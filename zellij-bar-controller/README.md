@@ -4,22 +4,23 @@ A Zellij bar plugin that gives the compact bar back to the pane unless it has
 something to say: the input mode differs from the base mode, or the session
 has more than one tab.
 
-It is a shared plugin mounted as a one-row pane in
-`common/.config/zellij/layouts/minimal.kdl`, before the compact bar. The pane
-exists so Zellij's permission dialog has a tab to render in: in 0.46.1 a
-plugin without a pane never gets that dialog (upstream issue #4982), and a
-shared plugin's `load` runs before any pane exists. The controller therefore
-asks from `slot_added`, when it has a slot context. On the first session, the
-bottom row asks for `ReadApplicationState` and `ChangeApplicationState`; click
-that row (or enter Pane mode and move focus down to it) and press `y`. The
-grant is cached in `~/.cache/zellij/permissions.kdl`, and the pane collapses
-itself once the result arrives. Later sessions only see the collapse. If the
-grant is denied, the row stays; restart Zellij to be asked again.
+It is a shared background plugin loaded from the local plugin directory with
+`load_plugins { "file:bar-controller" }`. The local location keeps Zellij's
+permission-cache key (`bar-controller`) stable across releases. One instance
+serves every client in the session, so two attached clients cannot fight over
+the session-wide bar.
 
-One instance serves every client in the session, so two attached clients
-cannot fight over the session-wide bar. The bar itself is still Zellij's
-built-in compact bar: this plugin only calls `show_bars` and `hide_bars`, so
-clicks, tab reordering and the tooltip keep working.
+Zellij 0.46.1 never shows the permission dialog for a plugin without a pane
+(upstream issue #4982), so the installer pre-grants `ReadApplicationState` and
+`ChangeApplicationState` in `~/.cache/zellij/permissions.kdl`. To revoke them,
+delete the `bar-controller` node there and restart Zellij. Until the grant
+exists the controller stays inert and the bar stays visible, so a missing
+plugin or permission fails open.
+
+The bar itself is still Zellij's built-in compact bar: this plugin only calls
+`show_bars` and `hide_bars`, so clicks, tab reordering and the tooltip keep
+working. Because the controller is not a pane, closing the last terminal pane
+still closes its tab.
 
 `VERSION` is the release number, not the crate version. Pushing a change under
 `zellij-bar-controller/` makes `.github/workflows/bar-controller.yml` test and

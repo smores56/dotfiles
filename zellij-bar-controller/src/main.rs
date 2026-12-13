@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use zellij_tile::prelude::*;
 
 const BAR: &str = "compact-bar";
@@ -20,8 +20,6 @@ struct BarController {
     views: BTreeMap<ClientId, View>,
     tabs: usize,
     permitted: bool,
-    permission_requested: bool,
-    slots: BTreeSet<SlotId>,
 }
 
 register_shared_plugin!(BarController);
@@ -33,27 +31,13 @@ impl ZellijSharedPlugin for BarController {
             EventType::TabUpdate,
             EventType::PermissionRequestResult,
         ]);
-    }
-
-    fn slot_added(&mut self, slot: Slot) {
-        self.slots.insert(slot.id);
-        // A shared plugin's load runs before any pane exists, so a permission
-        // request there has no pane for Zellij's dialog. The slot context is
-        // only available here; the controller is a layout pane for that reason.
-        if !self.permission_requested {
-            self.permission_requested = true;
-            request_permission(&[
-                PermissionType::ReadApplicationState,
-                PermissionType::ChangeApplicationState,
-            ]);
-        }
-        if self.permitted {
-            let _ = set_collapsed_slot(slot.id, true);
-        }
-    }
-
-    fn slot_removed(&mut self, slot_id: SlotId) {
-        self.slots.remove(&slot_id);
+        // Zellij 0.46.1 never shows this dialog for a plugin with no pane
+        // (upstream #4982), so the installer pre-grants these two. Without the
+        // grant the controller stays inert and the bar stays visible.
+        request_permission(&[
+            PermissionType::ReadApplicationState,
+            PermissionType::ChangeApplicationState,
+        ]);
     }
 
     fn client_connected(&mut self, client_id: ClientId) {
@@ -82,24 +66,11 @@ impl ZellijSharedPlugin for BarController {
             Event::TabUpdate(tabs) => self.tabs = tabs.len(),
             Event::PermissionRequestResult(status) => {
                 self.permitted = status == PermissionStatus::Granted;
-                if self.permitted {
-                    for slot_id in &self.slots {
-                        let _ = set_collapsed_slot(*slot_id, true);
-                    }
-                    self.reconcile();
-                }
-                return RenderResponse::All;
             }
             _ => return RenderResponse::Nothing,
         }
         self.reconcile();
         RenderResponse::Nothing
-    }
-
-    fn render(&mut self, _rows: usize, _cols: usize, _slot_id: SlotId, _client_id: ClientId) {
-        if !self.permitted {
-            print!("bar-controller: grant ReadApplicationState and ChangeApplicationState (click here, press y)");
-        }
     }
 }
 
