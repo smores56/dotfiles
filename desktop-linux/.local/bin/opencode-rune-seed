@@ -4,8 +4,8 @@
 Rune keeps its server list, credentials and Home selection in its own SQLite
 database (`opencode.sqlite`, under the app's data folder). The launcher runs
 this before the app starts, while the database is closed, so a fresh install
-lists this machine's agent server, smortress and the assistant, with Home
-defaulting to this machine's local agent server.
+lists the `laptop`/`server` coding entries and the assistant, with Home
+defaulting to this machine's local coding entry.
 
 The store is app state and stays the app's: a server is added only while it is
 missing, its password follows the password file on the command line, and a
@@ -89,8 +89,9 @@ def add_server(entries: list[object], url: str, password: str, name: str) -> Non
         if isinstance(username, str) and username.strip():
             http["username"] = username
         record: dict[str, object] = {"type": "http", "http": http}
-        display = kept.get("displayName")
-        record["displayName"] = display if isinstance(display, str) and display else name
+        # The launcher owns the two coding entries' names: a host rename or a
+        # stale store must not leave "smorespro"/"smortress" in the app.
+        record["displayName"] = name
         label = kept.get("label")
         if isinstance(label, str):
             record["label"] = label

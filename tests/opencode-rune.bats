@@ -73,7 +73,7 @@ con.commit()
 PY
 }
 
-@test "a fresh store seeds this machine, smortress, and the assistant, defaulting to this machine" {
+@test "a fresh store seeds laptop, server, and the assistant, defaulting to laptop" {
     run env OPENCODE_RUNE_APPIMAGE="$app" OPENCODE_SERVER_URL=https://parent.test \
         OPENCODE_SERVER_PASSWORD=parent-pw sh "$wrapper"
     assert_success
@@ -88,9 +88,9 @@ import json, sys
 doc = json.load(open(sys.argv[1]))
 entries = {entry["http"]["url"]: entry for entry in doc["server"]["list"]}
 assert list(entries) == sys.argv[2:5], entries
-assert entries[sys.argv[2]]["displayName"] == "smorespro", entries
+assert entries[sys.argv[2]]["displayName"] == "laptop", entries
 assert entries[sys.argv[2]]["http"]["password"] == "coding-pw", entries
-assert entries[sys.argv[3]]["displayName"] == "smortress", entries
+assert entries[sys.argv[3]]["displayName"] == "server", entries
 assert entries[sys.argv[3]]["http"]["password"] == "coding-pw", entries
 assert entries[sys.argv[4]]["displayName"] == "assistant", entries
 assert entries[sys.argv[4]]["http"]["password"] == "assistant-pw", entries
@@ -227,7 +227,7 @@ server = get("server")
 layout = get("layout")
 entries = [(entry["http"]["url"], entry["displayName"]) for entry in server["list"]]
 assert entries == [
-    ("http://127.0.0.1:49374", "smortress"),
+    ("http://127.0.0.1:49374", "server"),
     ("http://127.0.0.1:49376", "assistant"),
 ], entries
 assert layout["home"]["selection"]["server"] == "http://127.0.0.1:49374", layout

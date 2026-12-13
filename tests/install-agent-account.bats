@@ -111,6 +111,8 @@ setup() {
     assert_success
     run grep -qF 'stop opencode.service' "$script"
     assert_success
+    run grep -qF "pkill -u \"\$owner\" -f 'opencode(-cli)? serve( |$)'" "$script"
+    assert_success
     run grep -qF 'enable agent-coding.service' "$script"
     assert_failure
     run grep -qF 'loginctl enable-linger agent' "$script"

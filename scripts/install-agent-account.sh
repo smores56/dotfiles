@@ -433,6 +433,9 @@ fi
 # and the agent's old unit before the container starts.
 run sh -c "systemctl --user -M $owner@.host stop opencode.service 2>/dev/null || true"
 run systemctl --user --machine="agent@.host" stop opencode.service 2>/dev/null || true
+# A manually started server is not a unit. It holds 49374, so the Quadlet
+# cannot publish; this install replaces the owner server.
+run pkill -u "$owner" -f 'opencode(-cli)? serve( |$)' 2>/dev/null || true
 
 # Pull the image as the agent so the rootless store owns it, then start the
 # Quadlet through the agent's manager. Linger starts that manager at boot.

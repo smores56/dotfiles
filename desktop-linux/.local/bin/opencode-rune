@@ -1,6 +1,6 @@
 #!/bin/sh
-# Run OpenCode Rune over the owner's three OpenCode servers: this machine's
-# agent server, the coding server at smortress, and the assistant. Rune keeps
+# Run OpenCode Rune over the owner's three OpenCode servers: the `laptop`
+# agent server, the `server` coding service, and the assistant. Rune keeps
 # its server list in its own database; `opencode-rune-seed` writes the three
 # HTTP entries and their passwords before the app starts, and selects this
 # machine's local agent server on a fresh store. The remote smortress entry is
@@ -34,7 +34,9 @@ assistant_password=$config/opencode/assistant-password
 local_url=http://127.0.0.1:49374
 agent_url=${OPENCODE_REMOTE_URL:-https://agent.stonecat-jazz.ts.net}
 assistant_url=${OPENCODE_ASSISTANT_REMOTE_URL:-https://assistant.stonecat-jazz.ts.net}
-local_name=$(uname -n)
+# The two coding entries are named by role, not by the host's DNS name.
+local_name=laptop
+remote_name=server
 
 if [ ! -x "$appimage" ]; then
     printf 'opencode-rune: no AppImage at %s\n' "$appimage" >&2
@@ -53,6 +55,7 @@ fi
 if [ "$(uname -n)" = smortress ]; then
     agent_url=$local_url
     assistant_url=http://127.0.0.1:49376
+    local_name=server
 fi
 
 # The helper is the launcher's sibling in the checkout, not a PATH tool. A
@@ -68,12 +71,12 @@ if [ -x "$helper" ]; then
     if [ -r "$assistant_password" ]; then
         "$helper" --data "$data" --select "$local_url" \
             --server "$local_url" "$password_file" "$local_name" \
-            --server "$agent_url" "$password_file" smortress \
+            --server "$agent_url" "$password_file" "$remote_name" \
             --server "$assistant_url" "$assistant_password" assistant || true
     else
         "$helper" --data "$data" --select "$local_url" \
             --server "$local_url" "$password_file" "$local_name" \
-            --server "$agent_url" "$password_file" smortress || true
+            --server "$agent_url" "$password_file" "$remote_name" || true
     fi
 fi
 
