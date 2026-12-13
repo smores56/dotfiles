@@ -135,9 +135,7 @@ setup() {
     assert_success
     run grep -qF 'rm -rf "$agent_home/.config/systemd"' "$script"
     assert_success
-    run grep -qF 'chown root:root "$agent_home/.config" "$agent_home/.local"' "$script"
-    assert_success
-    run grep -qF 'chmod 1777 "$agent_home/.config" "$agent_home/.local"' "$script"
+    run grep -qF 'install -d -m 0700 -o agent -g "$agent_group" "$agent_home/.config"' "$script"
     assert_success
     run grep -qF 'install -d -m 0755 -o root -g root "$agent_home/.config/systemd"' "$script"
     assert_success

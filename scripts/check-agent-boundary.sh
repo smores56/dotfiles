@@ -210,12 +210,6 @@ check "the coding Quadlet is root-owned and not a symlink" \
     "$agent_home/.config/containers/systemd/agent-coding.container"
 check "the agent user unit directory is root-owned" \
     test "$(stat -c %U:%a "$agent_home/.config/systemd/user")" = root:755
-check "the agent's config and data parents are sticky and root-owned" \
-    bash -c 'test "$(stat -c %U:%a "$0")" = root:1777' "$agent_home/.config"
-check "the agent's data parent is sticky and root-owned" \
-    bash -c 'test "$(stat -c %U:%a "$0")" = root:1777' "$agent_home/.local"
-check "the agent's shared data directory is sticky and root-owned" \
-    bash -c 'test "$(stat -c %U:%a "$0")" = root:1777' "$agent_home/.local/share"
 for path in "$agent_home/.config/containers" \
     "$agent_home/.config/containers/systemd" "$agent_home/.config/systemd" \
     "$agent_home/.local/share/systemd" "$agent_home/.local/share/systemd/user"; do

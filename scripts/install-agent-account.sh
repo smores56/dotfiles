@@ -147,12 +147,14 @@ run install -d -m 0700 -o agent -g "$agent_group" "$agent_home"
 run chown agent:"$agent_group" "$agent_home"
 run chmod 0700 "$agent_home"
 # -h keeps a symlink planted inside the home from redirecting root's chown at
-# its target. The sticky parents below keep the agent from renaming the
-# root-owned systemd/container directories that anchor its unit search path.
+# its target. The unit directories below are root-owned, but the home must stay
+# agent-owned for rootless Podman.
 run chown -R -h agent:"$agent_group" "$agent_home"
-run chown root:root "$agent_home/.config" "$agent_home/.local" \
-    "$agent_home/.local/share"
-run chmod 1777 "$agent_home/.config" "$agent_home/.local" \
+# Rootless Podman refuses a home whose .config is not owned by the agent, so
+# the home stays agent-owned. The unit directories below are a root-owned speed
+# bump, not a boundary: an agent-owned home can still replace its own manager.
+run install -d -m 0700 -o agent -g "$agent_group" "$agent_home/.config"
+run install -d -m 0755 -o agent -g "$agent_group" "$agent_home/.local" \
     "$agent_home/.local/share"
 run install -d -m 0755 -o root -g root "$agent_home/.config/systemd" \
     "$agent_home/.config/systemd/user" "$agent_home/.config/containers" \

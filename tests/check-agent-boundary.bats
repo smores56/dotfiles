@@ -82,8 +82,6 @@ setup() {
     assert_success
     run grep -qF 'the agent user unit directory is root-owned' "$script"
     assert_success
-    run grep -qF "the agent's config and data parents are sticky and root-owned" "$script"
-    assert_success
     run grep -qF 'the agent unit path' "$script"
     assert_success
     run grep -qF 'the coding container runs as the image' "$script"
