@@ -84,6 +84,21 @@ unit = "fahrenheit"
 [calendar]
 enabled = true
 
+# Fastmail CalDAV. The account lives here, not in the GUI's settings.toml, so
+# an apply restores it; the password is a file credential that bootstrap
+# decrypts from sops (FASTMAIL_CALDAV_PASSWORD). Empty `calendars` syncs every
+# discovered calendar.
+[calendar.account.fastmail]
+type = "caldav"
+name = "Fastmail"
+provider = "custom"
+server_url = "https://caldav.fastmail.com/"
+username = "sam@sammohr.dev"
+calendars = []
+credential_source = "file"
+password_file = "~/.config/noctalia/fastmail-caldav-password"
+color = "primary"
+
 # Top corners mirror the bar's ends: left opens the launcher, right the control
 # center, so a pointer flick reaches the same panels as a click.
 [hot_corners]

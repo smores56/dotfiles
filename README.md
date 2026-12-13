@@ -152,12 +152,13 @@ them into mode-600 files that only their one consumer reads.
 | `ZELLIJ_WEB_TOKEN` | the smortress web terminal's login token (`zellij web --create-token`); it never expires, so this file is the one credential a machine keeps | `~/.config/zellij/web-token`, mode 600, read by `zellij-remote` |
 | `OPENCODE_SERVICE_PASSWORD` | the coding OpenCode server's password (this machine's agent server and the phone's `agent.*` route) | `~/.config/opencode/remote-password`, mode 600, read by the `opencode` shim and Rune's seed helper |
 | `OPENCODE_ASSISTANT_PASSWORD` | the assistant OpenCode server's password, the same value as homelab's `agent-ui-assistant-password.yaml` | `~/.config/opencode/assistant-password`, mode 600, read by the `opencode-assistant` shim and Rune's seed helper |
+| `FASTMAIL_CALDAV_PASSWORD` | a Fastmail app password with **Calendars** access | `~/.config/noctalia/fastmail-caldav-password` on `desktop-linux`, mode 600, read by the Noctalia calendar's file credential |
 
 `ZELLIJ_WEB_TOKEN` is optional: a cipher without it leaves no token file and
 `zellij-remote` says so, rather than failing a bootstrap for a machine that
-never attaches to the terminal. The two OpenCode passwords are optional in the
-same way: a cipher without one leaves no file, and the matching wrapper names
-the path it expected.
+never attaches to the terminal. The two OpenCode passwords and the Fastmail
+CalDAV password are optional in the same way: a cipher without one leaves no
+file, and the matching consumer names the path it expected.
 
 On a personal machine, `NEURALWATT_API_KEY`, `TINYFISH_API_KEY` and
 `SMORTRESS_SSH_KEY` are required: a cipher without one of them fails the run

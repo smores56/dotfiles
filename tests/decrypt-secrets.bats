@@ -25,6 +25,7 @@ printf 'TINYFISH_API_KEY=%s\n' "$FAKE_TINYFISH"
 [ -n "$FAKE_OPENCODE_PASSWORD" ] && printf 'OPENCODE_SERVICE_PASSWORD=%s\n' "$FAKE_OPENCODE_PASSWORD"
 [ -n "$FAKE_OPENCODE_ASSISTANT_PASSWORD" ] && printf 'OPENCODE_ASSISTANT_PASSWORD=%s\n' "$FAKE_OPENCODE_ASSISTANT_PASSWORD"
 [ -n "$FAKE_MATCHA_PASS" ] && printf 'MATCHA_PASS_THUNDERMAIL=%s\n' "$FAKE_MATCHA_PASS"
+[ -n "$FAKE_FASTMAIL_CALDAV" ] && printf 'FASTMAIL_CALDAV_PASSWORD=%s\n' "$FAKE_FASTMAIL_CALDAV"
 exit 0
 EOF
     # The token is exported by the shell env, never handed to gh: any gh call is a
@@ -65,6 +66,7 @@ EOF
     fake_opencode_password=
     fake_opencode_assistant_password=
     fake_matcha=
+    fake_fastmail_caldav=
     # A personal machine unless a test says otherwise: the script treats every
     # Darwin host as the work Mac, so the real uname would decide on macOS.
     fake_uname=Linux
@@ -76,6 +78,7 @@ EOF
     ssh_key=$home/.ssh/id_smortress
     zellij_token=$home/.config/zellij/web-token
     matcha_pass=$home/.config/matcha/passwords.env
+    caldav_password=$home/.config/noctalia/fastmail-caldav-password
     state=$home/.local/state/dotfiles/secrets.sha256
 }
 
@@ -92,7 +95,8 @@ secrets() {
         FAKE_SMORTRESS_SSH_KEY="$fake_key" FAKE_ZELLIJ_TOKEN="$fake_zellij" \
         FAKE_OPENCODE_PASSWORD="$fake_opencode_password" \
         FAKE_OPENCODE_ASSISTANT_PASSWORD="$fake_opencode_assistant_password" \
-        FAKE_MATCHA_PASS="$fake_matcha" FAKE_UNAME="$fake_uname" \
+        FAKE_MATCHA_PASS="$fake_matcha" FAKE_FASTMAIL_CALDAV="$fake_fastmail_caldav" \
+        FAKE_UNAME="$fake_uname" \
         DOTFILES_SECRETS="$cipher" \
         sh "$dotfiles_root/scripts/decrypt-secrets.sh" "$@"
 }
@@ -106,7 +110,8 @@ secrets_default() {
         FAKE_SMORTRESS_SSH_KEY="$fake_key" FAKE_ZELLIJ_TOKEN="$fake_zellij" \
         FAKE_OPENCODE_PASSWORD="$fake_opencode_password" \
         FAKE_OPENCODE_ASSISTANT_PASSWORD="$fake_opencode_assistant_password" \
-        FAKE_MATCHA_PASS="$fake_matcha" FAKE_UNAME="$fake_uname" \
+        FAKE_MATCHA_PASS="$fake_matcha" FAKE_FASTMAIL_CALDAV="$fake_fastmail_caldav" \
+        FAKE_UNAME="$fake_uname" \
         sh "$dotfiles_root/scripts/decrypt-secrets.sh" "$@"
 }
 
@@ -221,6 +226,56 @@ mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
     run secrets --prune
     assert_success
     refute [ -e "$matcha_pass" ]
+}
+
+# Noctalia's CalDAV account names this file; the password never enters TOML.
+@test "the Fastmail CalDAV password is written for Noctalia, mode 600" {
+    fake_fastmail_caldav=caldav-secret
+    mise_env=desktop-linux,personal
+    run secrets
+    assert_success
+    assert_equal "$(cat "$caldav_password" 2>/dev/null)" caldav-secret
+    assert_equal "$(mode_of "$caldav_password")" 600
+}
+
+@test "the Fastmail CalDAV password stays out of the output" {
+    fake_fastmail_caldav=caldav-secret
+    mise_env=desktop-linux,personal
+    run secrets
+    assert_success
+    refute_output --partial 'caldav-secret'
+}
+
+@test "a headless machine writes no Fastmail CalDAV password" {
+    fake_fastmail_caldav=caldav-secret
+    mise_env=personal
+    run secrets
+    assert_success
+    refute [ -e "$caldav_password" ]
+}
+
+@test "a deleted Fastmail CalDAV password is restored without a changed file" {
+    fake_fastmail_caldav=caldav-secret
+    mise_env=desktop-linux,personal
+    run secrets
+    assert_success
+    rm "$caldav_password"
+    run secrets
+    assert_success
+    assert_equal "$(cat "$caldav_password" 2>/dev/null)" caldav-secret
+    assert_equal "$(decrypts)" 2
+}
+
+@test "--prune removes the Fastmail CalDAV password file" {
+    fake_fastmail_caldav=caldav-secret
+    mise_env=desktop-linux,personal
+    run secrets
+    assert_success
+    printf 'changed\n' >"$cipher"
+    fake_fastmail_caldav=
+    run secrets --prune
+    assert_success
+    refute [ -e "$caldav_password" ]
 }
 
 @test "the smortress key stays out of the output" {
@@ -356,16 +411,17 @@ mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
     assert [ -e "$opencode_assistant" ]
     assert [ -e "$ssh_key" ]
     assert [ -e "$token" ]
-    mkdir -p "$(dirname "$zellij_token")" "$(dirname "$matcha_pass")"
+    mkdir -p "$(dirname "$zellij_token")" "$(dirname "$matcha_pass")" "$(dirname "$caldav_password")"
     printf 'web
 ' >"$zellij_token"
     printf 'MATCHA_PASS_THUNDERMAIL=old\n' >"$matcha_pass"
+    printf 'old\n' >"$caldav_password"
     mkdir -p "$(dirname "$token")"
     printf 'ghp_hand\n' >"$token"
     mise_env=desktop-macos,work
     run secrets
     assert_success
-    for f in "$opencode_env" "$opencode_remote" "$opencode_assistant" "$ssh_key" "$zellij_token" "$matcha_pass" "$state"; do
+    for f in "$opencode_env" "$opencode_remote" "$opencode_assistant" "$ssh_key" "$zellij_token" "$matcha_pass" "$caldav_password" "$state"; do
         refute [ -e "$f" ]
     done
     assert_equal "$(cat "$token")" ghp_hand
