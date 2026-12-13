@@ -138,6 +138,21 @@ setup() {
     assert_success
 }
 
+@test "the account setup installs agent-browser, its skill-data, and the CDP gateway" {
+    run grep -qF 'agent-browser-linux-x64' "$script"
+    assert_success
+    run grep -qF 'skill-data' "$script"
+    assert_success
+    run grep -qF 'Environment=AGENT_BROWSER_CDP=http://10.88.0.1:9223' "$script"
+    assert_success
+    run grep -qF 'browser-cdp-proxy.socket' "$script"
+    assert_success
+    run grep -qF 'common/.config/opencode/AGENTS.md' "$script"
+    assert_success
+    run grep -qF 'common/.config/shell/opencode/bash' "$script"
+    assert_success
+}
+
 @test "the account setup owns the agent's home and state parents" {
     run grep -qF 'chown -R -h agent:"$agent_group" "$agent_home"' "$script"
     assert_success

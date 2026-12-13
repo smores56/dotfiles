@@ -17,6 +17,10 @@
 # nothing, so a test can read the plan without root.
 set -eu
 
+script_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+repo_root=$(CDPATH='' cd -- "$script_dir/.." && pwd)
+agent_browser_version=${AGENT_BROWSER_VERSION:-0.45.0}
+
 usage() {
     cat >&2 <<'EOF'
 usage: install-agent-account.sh [--dry-run] [--image IMAGE]
@@ -24,9 +28,12 @@ usage: install-agent-account.sh [--dry-run] [--image IMAGE]
 Run as root. Creates the `agent` system account with its own group, makes the
 owner's home private with a traverse-only ACL for the agent, gives the agent
 read-write ~/Documents and read-only visibility of the agent home, installs the
-owner's OpenCode and mise binaries into the agent's home, writes the rootless
-Podman Quadlet, and starts the agent's server. --image selects the container
-image (default ghcr.io/smores56/homelab/agent-runtime:latest).
+owner's OpenCode and mise binaries plus the pinned agent-browser CLI and
+skill-data into the agent's home, deploys the agent's OpenCode config and shell
+wrapper, writes the rootless Podman Quadlet and the browser CDP gateway, and
+starts the agent's server. --image selects the container image (default
+ghcr.io/smores56/homelab/agent-runtime:latest); AGENT_BROWSER_VERSION selects
+the pinned agent-browser release (default 0.45.0).
 EOF
 }
 
@@ -171,6 +178,10 @@ ensure_subid /etc/subgid subgid
 # The agent may have left symlinks in its home from an earlier compromise. Check
 # every path root is about to create or own before touching it.
 for path in "$agent_home" "$agent_home/.config" "$agent_home/.config/opencode" \
+    "$agent_home/.config/opencode/plugins" \
+    "$agent_home/.config/opencode/plugins/session-bridge" \
+    "$agent_home/.agent-browser" "$agent_home/.agent-browser/skill-data" \
+    "$agent_home/.config/shell" "$agent_home/.config/shell/opencode" \
     "$agent_home/.config/containers" "$agent_home/.config/containers/systemd" \
     "$agent_home/.config/systemd" "$agent_home/.config/systemd/user" \
     "$agent_home/.config/environment.d" "$agent_home/.local" \
@@ -261,6 +272,35 @@ run install -d -m 0755 -o agent -g "$agent_group" "$agent_local"
 run install -m 0755 -o agent -g "$agent_group" "$owner_home/.opencode/bin/opencode" "$agent_bin/opencode"
 run install -m 0755 -o agent -g "$agent_group" "$owner_home/.local/bin/mise" "$agent_local/mise"
 
+# agent-browser is the agent's browser CLI. Its skill-data is the usage guide
+# served by `agent-browser skills get core`; the release tag and the skill-data
+# tree must be the same version.
+if [ "$dry_run" = true ]; then
+    printf 'would: install agent-browser %s and skill-data under %s/.agent-browser\n' \
+        "$agent_browser_version" "$agent_home"
+else
+    command -v curl >/dev/null 2>&1 || die "curl is required to install agent-browser"
+    command -v tar >/dev/null 2>&1 || die "tar is required to install agent-browser"
+    browser_tmp=$(mktemp -d)
+    trap 'rm -rf "$browser_tmp"' EXIT HUP INT TERM
+    curl -fsSL \
+        "https://github.com/vercel-labs/agent-browser/releases/download/v$agent_browser_version/agent-browser-linux-x64" \
+        -o "$browser_tmp/agent-browser"
+    curl -fsSL \
+        "https://github.com/vercel-labs/agent-browser/archive/refs/tags/v$agent_browser_version.tar.gz" \
+        -o "$browser_tmp/source.tar.gz"
+    tar -xzf "$browser_tmp/source.tar.gz" -C "$browser_tmp"
+    install -m 0755 -o agent -g "$agent_group" \
+        "$browser_tmp/agent-browser" "$agent_local/agent-browser"
+    install -d -m 0755 -o agent -g "$agent_group" \
+        "$agent_home/.agent-browser" "$agent_home/.agent-browser/skill-data"
+    cp -a "$browser_tmp/agent-browser-$agent_browser_version/skill-data/." \
+        "$agent_home/.agent-browser/skill-data/"
+    chown -R agent:"$agent_group" "$agent_home/.agent-browser/skill-data"
+    rm -rf "$browser_tmp"
+    trap - EXIT HUP INT TERM
+fi
+
 if id -nG agent | tr ' ' '\n' | grep -qx wheel; then
     die "agent is in wheel; remove it before continuing"
 fi
@@ -313,6 +353,33 @@ owner_password=$owner_home/.config/opencode/remote-password
 owner_service=$owner_home/.config/opencode/service.json
 agent_service=$agent_config/service.json
 run install -d -m 0700 -o agent -g "$agent_group" "$agent_config"
+
+# The agent's OpenCode config is the dotfiles copy: the browser instructions,
+# the session-bridge plugin, and the shell wrapper that exports the CDP
+# endpoint. The dotfiles apply also deploys these; doing it here keeps a
+# rebuild self-contained.
+for source in \
+    "$repo_root/common/.config/opencode/opencode.json" \
+    "$repo_root/common/.config/opencode/AGENTS.md" \
+    "$repo_root/common/.config/opencode/plugins/session-bridge/index.ts" \
+    "$repo_root/common/.config/shell/opencode/bash"; do
+    [ -r "$source" ] || die "missing $source"
+done
+run install -d -m 0755 -o agent -g "$agent_group" \
+    "$agent_config/plugins" "$agent_config/plugins/session-bridge" \
+    "$agent_home/.config/shell" "$agent_home/.config/shell/opencode"
+run install -m 0644 -o agent -g "$agent_group" \
+    "$repo_root/common/.config/opencode/opencode.json" \
+    "$agent_config/opencode.json"
+run install -m 0644 -o agent -g "$agent_group" \
+    "$repo_root/common/.config/opencode/AGENTS.md" "$agent_config/AGENTS.md"
+run install -m 0644 -o agent -g "$agent_group" \
+    "$repo_root/common/.config/opencode/plugins/session-bridge/index.ts" \
+    "$agent_config/plugins/session-bridge/index.ts"
+run install -m 0755 -o agent -g "$agent_group" \
+    "$repo_root/common/.config/shell/opencode/bash" \
+    "$agent_home/.config/shell/opencode/bash"
+
 if [ "$dry_run" = true ]; then
     printf 'would: write %s (port 49374) from %s\n' "$agent_service" "$owner_password"
 else
@@ -414,6 +481,7 @@ Environment=HOME=$agent_home
 Environment=SHELL=/bin/bash
 Environment=TERM=xterm-256color
 Environment=PATH=$agent_local:$agent_home/.local/share/mise/shims:$agent_bin:/usr/local/bin:/usr/bin:/bin
+Environment=AGENT_BROWSER_CDP=http://10.88.0.1:9223
 Volume=$agent_home:$agent_home:rw
 Volume=$owner_home/Documents:$owner_home/Documents:rw
 WorkingDir=$agent_home
@@ -455,6 +523,29 @@ else
     # The previous migration left a wants link to /dev/null; the unit mask above
     # is the real hide, and a broken wants entry only confuses systemd.
     rm -f "$agent_home/.config/systemd/user/default.target.wants/opencode.service"
+fi
+
+# The browser CDP gateway: a user-level socket proxy on the rootful podman
+# bridge, forwarding to the browser container's loopback publish. The units and
+# the wants link are root-owned like the rest of the user-manager control
+# plane; `systemctl enable` as the agent cannot write them.
+for source in \
+    "$repo_root/personal/.config/systemd/user/browser-cdp-proxy.socket" \
+    "$repo_root/personal/.config/systemd/user/browser-cdp-proxy.service"; do
+    [ -r "$source" ] || die "missing $source"
+done
+run install -m 0644 -o root -g root \
+    "$repo_root/personal/.config/systemd/user/browser-cdp-proxy.socket" \
+    "$agent_home/.config/systemd/user/browser-cdp-proxy.socket"
+run install -m 0644 -o root -g root \
+    "$repo_root/personal/.config/systemd/user/browser-cdp-proxy.service" \
+    "$agent_home/.config/systemd/user/browser-cdp-proxy.service"
+run install -d -m 0755 -o root -g root \
+    "$agent_home/.config/systemd/user/sockets.target.wants"
+run ln -sfn "$agent_home/.config/systemd/user/browser-cdp-proxy.socket" \
+    "$agent_home/.config/systemd/user/sockets.target.wants/browser-cdp-proxy.socket"
+if [ "$dry_run" = false ] && [ ! -x /usr/lib/systemd/systemd-socket-proxyd ]; then
+    die "missing /usr/lib/systemd/systemd-socket-proxyd"
 fi
 
 # The old direct server holds 49374; masking a running unit does not stop it,
@@ -500,5 +591,6 @@ fi
 run systemctl --user --machine="agent@.host" daemon-reload
 run systemctl --user --machine="agent@.host" reset-failed agent-coding.service 2>/dev/null || true
 run systemctl --user --machine="agent@.host" start agent-coding.service
+run systemctl --user --machine="agent@.host" start browser-cdp-proxy.socket
 
 printf 'install-agent-account: %s is ready in %s (group %s)\n' agent "$agent_home" "$agent_group"

@@ -48,6 +48,10 @@
 - For web research, fetch and extract in one step; avoid whole-page fetches unless needed.
 - If a result is truncated, read only the section you need.
 
+## Browser
+- Use `agent-browser` for web automation. Before the first browser action, run `agent-browser skills get core` and follow it.
+- The CLI is already attached to the browser container (`AGENT_BROWSER_CDP` is set); do not launch another browser.
+
 ## Questions
 - Ask blocking questions with the dedicated question tool when one exists; otherwise ask in prose. Never use `<question>` markup.
 
