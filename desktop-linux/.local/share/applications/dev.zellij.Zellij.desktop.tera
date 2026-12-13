@@ -11,4 +11,6 @@ StartupNotify=true
 StartupWMClass=dev.zellij.Zellij
 Categories=System;TerminalEmulator;
 MimeType=application/x-terminal-emulator;x-scheme-handler/terminal;
+# Mod+T and zellij-terminal own the session; nothing should launch or dock it.
+NoDisplay=true
 X-TerminalArgExec=-e

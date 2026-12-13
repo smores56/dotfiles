@@ -43,8 +43,10 @@ load ../helpers
 
 @test "every terminal launcher opens the machine's session natively" {
     entry=$dotfiles_root/desktop-linux/.local/share/applications/dev.zellij.Zellij.desktop.tera
+    # NoDisplay keeps it out of the app menu and the launcher providers; Mod+T
+    # and zellij-terminal are the only ways in.
     for line in 'Exec=zellij-terminal main' 'TryExec=zellij' \
-        'StartupWMClass=dev.zellij.Zellij' \
+        'StartupWMClass=dev.zellij.Zellij' 'NoDisplay=true' \
         'MimeType=application/x-terminal-emulator;x-scheme-handler/terminal;'; do
         run grep -qxF "$line" "$entry" || break
     done
