@@ -86,6 +86,10 @@ root = "desktop-linux"
 exclude = ["/*"]
 
 [dotfile_groups.desktop-linux.entries]
+# Thunar's Preferences and Bulk Rename apps live where the launcher starts
+# nothing, so hidden copies here replace the package's entries.
+"~/.local/share/applications/thunar-settings.desktop" = { variants = [{ os = "linux" }] }
+"~/.local/share/applications/thunar-bulk-rename.desktop" = { variants = [{ os = "linux" }] }
 "~/.local/bin/wallpapers" = { variants = [{ os = "linux" }] }
 "~/.local/bin/umbriel-move" = { variants = [{ os = "linux" }] }
 "~/.local/bin/umbriel-layout" = { variants = [{ os = "linux" }] }

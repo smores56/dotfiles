@@ -46,6 +46,13 @@ if [ "$(uname -s)" = Linux ] && command -v systemctl >/dev/null 2>&1; then
 fi
 sh "$checkout/scripts/link-sdlc-skills.sh"'''
 
+# A session sets no XDG_DATA_DIRS, so gettext's default left ~/.local/share out:
+# an app whose desktop entry the dotfiles override under ~/.local/share was
+# listed twice, once by each directory in the search path. The desktop reads this
+# on a new login.
+[env]
+XDG_DATA_DIRS = "{{ env.HOME }}/.local/share:/usr/local/share:/usr/share"
+
 # The desktop hand-off after packages: scripts/install-desktop-theme.sh installs
 # the pinned icon pack and writes the gsettings, before the dotfiles, when the
 # theme paths do not exist yet.

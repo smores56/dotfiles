@@ -42,6 +42,27 @@ setup_file() {
     assert_success
 }
 
+# Thunar installs a Preferences app, a Bulk Rename app and a Home folder entry;
+# the launcher is not where anyone starts those, so hide them from its results.
+@test "only the file manager entry reaches the launcher" {
+    apps=$dotfiles_root/desktop-linux/.local/share/applications
+    run grep -qx 'NoDisplay=true' "$apps/thunar-settings.desktop"
+    assert_success
+    run grep -qx 'Exec=thunar --preferences' "$apps/thunar-settings.desktop"
+    assert_success
+    run grep -qx 'NoDisplay=true' "$apps/thunar-bulk-rename.desktop"
+    assert_success
+}
+
+
+# The override above only wins while ~/.local/share precedes /usr/share in the
+# data path, which a session sets itself.
+@test "the desktop-linux lane puts ~/.local/share in XDG_DATA_DIRS" {
+    run grep -qxF 'XDG_DATA_DIRS = "{{ env.HOME }}/.local/share:/usr/local/share:/usr/share"' \
+        "$dotfiles_root/global/mise.desktop-linux.toml"
+    assert_success
+}
+
 @test "Thunderbird chrome is rendered from the palette" {
     css=$home/.config/thunderbird/userChrome.css
     [ -f "$css" ]
