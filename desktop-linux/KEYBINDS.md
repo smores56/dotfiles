@@ -82,10 +82,14 @@ one.
 | screenshot region / monitor / window | `Print` / `Ctrl+Print` / `Alt+Print` | `f13` / `ctrl-f13` / `alt-f13` |
 | session menu | `Mod+Escape` | — |
 
-`Mod+B` opens the native Waterfox the image installs; the same profile and
-1Password extension carry over from the old Flatpak. `cmd-ctrl-b` opens Firefox
-Developer Edition. `Mod+C` runs native Thunderbird with `-calendar`, which opens
-or switches to its Calendar tab; `cmd-ctrl-c` opens Calendar.app.
+`Mod+B` opens the current https handler, the native Waterfox the image installs
+by default; when a browser window is already open it focuses that window
+instead of opening another. The same profile and 1Password extension carry over
+from the old Flatpak. `cmd-ctrl-b` opens Firefox Developer Edition.
+`Mod+A`, `Mod+B`, `Mod+E` and `Mod+O` go through `umbriel-run-or-raise`: focus
+the app's first window through Umbriel, or launch its desktop entry when none
+is open. `Mod+C` runs native Thunderbird with `-calendar`, which opens or
+switches to its Calendar tab; `cmd-ctrl-c` opens Calendar.app.
 `Mod+A` opens OpenCode Rune from its AppImage in `~/Applications`.
 `cmd-ctrl-a` opens the Claude desktop app.
 `Mod+O` opens native Dolphin, whose previews and Space Quick Look come from the

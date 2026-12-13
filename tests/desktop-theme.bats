@@ -415,7 +415,7 @@ icon_fixture() {
 }
 
 @test "the Umbriel bind launches native Dolphin" {
-    run grep -qxF '"Mod+O" = "spawn dolphin"' \
+    run grep -qxF '"Mod+O" = { action = "spawn umbriel-run-or-raise org.kde.dolphin.desktop", repeat = false }' \
         "$dotfiles_root/desktop-linux/.config/umbriel/config.toml.tera"
     assert_success
 }

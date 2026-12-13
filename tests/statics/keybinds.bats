@@ -334,13 +334,18 @@ PY
 }
 
 # The A chord carries the platform's own AI client: OpenCode Rune on Linux,
-# Claude's desktop app on the work Mac. O keeps the file browser.
+# Claude's desktop app on the work Mac. O keeps the file browser. The app
+# chords raise an open window before launching a duplicate.
 @test "Mod+A opens OpenCode Rune, cmd-ctrl-a opens Claude, and Mod+O stays files" {
-    run grep -qxF '"Mod+A" = { action = "spawn opencode-rune", repeat = false }' "$umbriel"
+    for bind in \
+        '"Mod+A" = { action = "spawn umbriel-run-or-raise dev.opencode.rune.desktop", repeat = false }' \
+        '"Mod+B" = { action = "spawn umbriel-run-or-raise", repeat = false }' \
+        '"Mod+E" = { action = "spawn umbriel-run-or-raise net.thunderbird.Thunderbird.desktop", repeat = false }' \
+        '"Mod+O" = { action = "spawn umbriel-run-or-raise org.kde.dolphin.desktop", repeat = false }'; do
+        run grep -qxF "$bind" "$umbriel" || break
+    done
     assert_success
     run grep -qxF 'cmd-ctrl-a = "exec-and-forget /usr/bin/open -b com.anthropic.claudefordesktop"' "$aero"
-    assert_success
-    run grep -qxF '"Mod+O" = "spawn dolphin"' "$umbriel"
     assert_success
     run grep -qxF 'cmd-ctrl-o = "exec-and-forget /usr/bin/open -b com.apple.finder"' "$aero"
     assert_success

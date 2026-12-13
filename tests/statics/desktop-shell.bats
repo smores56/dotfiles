@@ -199,7 +199,10 @@ assert daily["default_column_display"] == "tabbed", daily
 assert daily["focus_on_activate"] is True, daily
 assert not any(matches(r, "^opencode-browse$") for r in rules), rules
 assert "Mod+Alt+B" not in umbriel["keybinds"], umbriel["keybinds"]
-assert umbriel["keybinds"]["Mod+B"] == "spawn waterfox"
+assert umbriel["keybinds"]["Mod+B"] == {
+    "action": "spawn umbriel-run-or-raise",
+    "repeat": False,
+}, umbriel["keybinds"]["Mod+B"]
 assert umbriel["keybinds"]["Mod+Alt+Page_Down"] == "column-focus-tab-next"
 assert umbriel["keybinds"]["Mod+Alt+Page_Up"] == "column-focus-tab-previous"
 assert umbriel["appearance"]["tab_bar"]["hide_when_single"] is True
