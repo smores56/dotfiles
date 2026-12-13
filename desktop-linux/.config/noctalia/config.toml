@@ -189,6 +189,8 @@ show_weather = true
 
 [shell.launcher]
 app_grid = true
+# Open on the flat All list rather than the Recent tab.
+default_view = "all"
 
 [shell.launcher.providers.session]
 global = true
