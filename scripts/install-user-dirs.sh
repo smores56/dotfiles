@@ -25,7 +25,7 @@
 #
 # The Linux desktop also gets the file managers' view of those dirs. Yazi lists
 # the filesystem and has no places sidebar, so the XDG trash is exposed as a
-# home entry; Thunar's sidebar reads the XDG user dirs themselves.
+# home entry; Thunar's sidebar is its bookmark file, which it seeds.
 set -eu
 
 root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd -P)
@@ -37,6 +37,18 @@ case $data_home in /*) ;; *) data_home=$HOME/.local/share ;; esac
 
 log() { printf 'install-user-dirs: %s\n' "$*" >&2; }
 
+# One "URI label" line per place; the label may hold spaces.
+bookmark_place() { # dir label
+    printf 'file://%s %s\n' "$1" "$2"
+}
+
+bookmark_place_declared() { # name label
+    case " $names " in
+        *" $1 "*) eval "bookmark_dir=\${$1-}"
+            bookmark_place "${bookmark_dir-}" "$2" ;;
+    esac
+}
+
 install_trash_link() {
     trash=$data_home/Trash
     (umask 077 && mkdir -p "$trash/files" "$trash/info")
@@ -44,6 +56,52 @@ install_trash_link() {
     if [ ! -e "$HOME/Trash" ] && [ ! -L "$HOME/Trash" ]; then
         ln -s "$trash/files" "$HOME/Trash"
     fi
+}
+
+# Thunar's sidebar is the GTK bookmark list: one URI and a space-separated
+# label per line, in a file the app rewrites in place. Rewrite the managed
+# places every run, then keep whatever the operator added, minus the lines this
+# seed used to write for a dir it no longer declares (an old Desktop or Music).
+seed_thunar_bookmarks() {
+    bookmarks=$confdir/gtk-3.0/bookmarks
+    if [ -L "$bookmarks" ]; then
+        log "$bookmarks is a symlink; leaving it alone"
+        return 0
+    fi
+    mkdir -p "${bookmarks%/*}"
+    tmp=$(mktemp "$bookmarks.XXXXXX")
+    {
+        bookmark_place "$HOME" Home
+        bookmark_place_declared XDG_DOCUMENTS_DIR Documents
+        bookmark_place_declared XDG_DOWNLOAD_DIR Downloads
+        bookmark_place_declared XDG_PICTURES_DIR Pictures
+        bookmark_place_declared XDG_REPOS_DIR Repos
+        bookmark_place_declared XDG_SYNC_DIR Sync
+        printf 'trash:/// Trash\n'
+        if [ -f "$bookmarks" ]; then
+            while IFS= read -r line; do
+                [ -n "$line" ] || continue
+                uri=${line%% *}
+                label=Unnamed
+                [ "$uri" != "$line" ] && label=${line#"$uri "}
+                case $uri in
+                    "file://$HOME"|trash:///) continue ;;
+                esac
+                case " $names " in
+                    *" XDG_${label}_DIR "*) continue ;;
+                esac
+                # A declared dir is written above with the label the seed chose;
+                # Thunar may have renamed it, and that rename is the operator's.
+                case $uri in
+                    "file://${XDG_DOCUMENTS_DIR-}"|"file://${XDG_DOWNLOAD_DIR-}"|\
+"file://${XDG_PICTURES_DIR-}"|"file://${XDG_REPOS_DIR-}"|\
+"file://${XDG_SYNC_DIR-}") continue ;;
+                esac
+                printf '%s\n' "$line"
+            done <"$bookmarks"
+        fi
+    } >"$tmp"
+    mv -- "$tmp" "$bookmarks"
 }
 
 sync=false
@@ -82,6 +140,7 @@ done
 
 if [ "$sync" = true ]; then
     install_trash_link
+    seed_thunar_bookmarks
 fi
 
 # The OpenCode client stores the owner's sessions, state and cache here. The

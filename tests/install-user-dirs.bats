@@ -69,6 +69,62 @@ install() {
     assert_failure
 }
 
+@test "the Linux desktop seeds Thunar's places from the XDG user dirs" {
+    run install desktop-linux,personal
+    assert_success
+    bookmarks=$home/.config/gtk-3.0/bookmarks
+    run test -f "$bookmarks"
+    assert_success
+    run diff -u \
+        <(printf '%s\n' \
+            "file://$home Home" \
+            "file://$home/Documents Documents" \
+            "file://$home/Downloads Downloads" \
+            "file://$home/Pictures Pictures" \
+            "file://$home/Repos Repos" \
+            "file://$home/Sync Sync" \
+            "trash:/// Trash") "$bookmarks"
+    assert_success
+}
+
+@test "a machine without Repos seeds only the dirs it declares" {
+    repo=$BATS_TEST_TMPDIR/repo
+    mkdir -p "$repo/common/.config" "$repo/scripts"
+    cp "$dotfiles_root/scripts/install-user-dirs.sh" "$repo/scripts/"
+    printf 'XDG_DOWNLOAD_DIR="$HOME/Downloads"\nXDG_MUSIC_DIR="$HOME/Music"\n' \
+        >"$repo/common/.config/user-dirs.dirs"
+    printf 'enabled=False\n' >"$repo/common/.config/user-dirs.conf"
+    run env -u XDG_CONFIG_HOME -u XDG_DATA_HOME -u XDG_STATE_HOME HOME="$home" \
+        DOTFILES_ENVS=desktop-linux,personal \
+        sh "$repo/scripts/install-user-dirs.sh"
+    assert_success
+    run diff -u \
+        <(printf '%s\n' "file://$home Home" "file://$home/Downloads Downloads" \
+            "trash:/// Trash") "$home/.config/gtk-3.0/bookmarks"
+    assert_success
+}
+
+@test "a server seeds no places" {
+    run install personal
+    assert_success
+    run test -e "$home/.config/gtk-3.0/bookmarks"
+    assert_failure
+}
+
+@test "a bookmarks line the operator added survives the seed" {
+    run install desktop-linux,personal
+    assert_success
+    bookmarks=$home/.config/gtk-3.0/bookmarks
+    printf 'file:///tmp/operator Operator\n' >>"$bookmarks"
+    run install desktop-linux,personal
+    assert_success
+    run grep -qx 'file:///tmp/operator Operator' "$bookmarks"
+    assert_success
+    # The managed set is not appended to on a second run.
+    run grep -cF "file://$home/Repos Repos" "$bookmarks"
+    assert_output 1
+}
+
 @test "the desktop trash link follows XDG_DATA_HOME" {
     data=$BATS_TEST_TMPDIR/data
     run env -u XDG_CONFIG_HOME -u XDG_STATE_HOME HOME="$home" XDG_DATA_HOME="$data" \
