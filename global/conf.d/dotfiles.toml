@@ -27,8 +27,10 @@ exclude = ["__pycache__", ".config/sops/**", ".agents/**"]
 # the plugin tree stays linked.
 "~/.config/opencode/plugins/session-bridge/index.ts" = { mode = "copy", permissions = "0644" }
 # lazygit on macOS reads ~/Library/Application Support unless XDG_CONFIG_HOME is set.
-"~/.config/lazygit" = { source = ".config/lazygit", mode = "symlink-each", variants = [
-  { os = "macos", target = "~/Library/Application Support/lazygit" },
+# config.yml is a template: Noctalia's lazygit template rewrites the theme block
+# in place, and the template pulls that palette in from themes/ instead.
+"~/.config/lazygit/config.yml" = { source = ".config/lazygit/config.yml.tera", mode = "template", variants = [
+  { os = "macos", target = "~/Library/Application Support/lazygit/config.yml" },
   { default = true },
 ] }
 # Rendered so an environment can size the standalone window's font.

@@ -199,7 +199,11 @@ setup_file() {
         run test -e "$h/.config/sops/sops.yaml"
         assert_failure
     else
-        run links_into_repo "$h/.config/lazygit/config.yml"
+        # Noctalia rewrites the live config's theme block, so mise renders it
+        # from the template instead of linking it into the checkout.
+        run grep -qx 'gui:' "$h/.config/lazygit/config.yml"
+        assert_success
+        run test ! -L "$h/.config/lazygit/config.yml"
         assert_success
         # The hourly fetch is a bootstrap unit now, not a linked file.
         run test -e "$h/.config/systemd/user/git-fetch.timer"
