@@ -140,14 +140,11 @@ exclude = ["/*"]
 "~/.local/share/icons/hicolor/256x256/apps/gimp.png" = { variants = [{ os = "linux" }] }
 "~/.local/share/icons/hicolor/512x512/apps/gimp.png" = { variants = [{ os = "linux" }] }
 "~/.config/noctalia" = { mode = "symlink-each", variants = [{ os = "linux" }] }
-# Dolphin's Quick Look: Sushi on the selected file, natively.
-"~/.local/share/kio/servicemenus/sushi-preview.desktop" = { variants = [{ os = "linux" }] }
 # Rosé Pine Moon, rendered from the desktop-linux profile's palette vars.
-# libadwaita and GTK3 take user CSS; KDE takes the scheme file and kdeglobals.
+# libadwaita and GTK3 are Noctalia's built-in GTK templates; the files below
+# only import the stylesheets they generate.
 "~/.config/gtk-4.0/gtk.css" = { mode = "template", variants = [{ os = "linux" }] }
 "~/.config/gtk-3.0/gtk.css" = { mode = "template", variants = [{ os = "linux" }] }
-"~/.config/kdeglobals" = { mode = "template", variants = [{ os = "linux" }] }
-"~/.local/share/color-schemes/RosePineMoon.colors" = { mode = "template", variants = [{ os = "linux" }] }
 # Thunderbird is Gecko, so GTK CSS never reaches its chrome: its palette is a
 # userChrome stylesheet. Its start page is the desktop's Glance container, so
 # only the dashboard config is a dotfile here.

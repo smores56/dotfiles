@@ -1,6 +1,7 @@
 #!/usr/bin/env bats
-# Renders the desktop theme artifacts into a throwaway HOME and checks the
-# palette reached every format. Templates only: no packages, no network.
+# Renders the desktop theme artifacts into a throwaway HOME and checks the GTK4
+# palette and the Noctalia-owned GTK3 wiring. Templates only: no packages, no
+# network.
 load helpers
 
 mise_bin=${MISE_BIN:-$(command -v mise || true)}
@@ -17,41 +18,27 @@ setup_file() {
     export checkout home
 }
 
-@test "GTK4 CSS is the full libadwaita palette" {
-    [ -f "$home/.config/gtk-4.0/gtk.css" ]
-    # 45 names from libadwaita's _colors.scss, plus the accent pair, which
-    # libadwaita generates outside that stylesheet.
-    run grep -c '^@define-color ' "$home/.config/gtk-4.0/gtk.css"
-    assert_output 47
-    # A rename would keep the count, a duplicate would hide the omission.
-    run bash -c "grep -oE '^@define-color [a-z_]+' '$home/.config/gtk-4.0/gtk.css' | sort | uniq -d"
-    assert_output ''
-    for name in window_bg_color view_bg_color headerbar_shade_color sidebar_border_color \
-        secondary_sidebar_bg_color card_shade_color dialog_bg_color popover_shade_color \
-        thumbnail_bg_color scrollbar_outline_color accent_color destructive_color \
-        success_color warning_color error_color shade_color; do
-        run grep -q "^@define-color $name " "$home/.config/gtk-4.0/gtk.css"
+@test "GTK CSS only imports the Noctalia stylesheets" {
+    for v in 3 4; do
+        [ -f "$home/.config/gtk-$v.0/gtk.css" ]
+        run grep -qx '@import url("noctalia.css");' "$home/.config/gtk-$v.0/gtk.css"
         assert_success
+        run grep -c '^@define-color ' "$home/.config/gtk-$v.0/gtk.css"
+        assert_output 0
     done
-    run grep -q '^@define-color window_bg_color rgb(35,33,54);$' "$home/.config/gtk-4.0/gtk.css"
+}
+
+@test "Noctalia owns GTK and enables the Thunar extension" {
+    run grep -qx 'builtin_ids = \["btop", "ghostty", "umbriel", "gtk3", "gtk4"\]' \
+        "$dotfiles_root/desktop-linux/.config/noctalia/config.toml"
     assert_success
-    run grep -q '^@define-color accent_bg_color rgb(196,167,231);$' "$home/.config/gtk-4.0/gtk.css"
-    assert_success
-    run grep -q 'scrollbar_outline_color rgba(224,222,244' "$home/.config/gtk-4.0/gtk.css"
+    run grep -q '"thunar"' "$dotfiles_root/desktop-linux/.config/noctalia/config.toml"
     assert_success
 }
 
-@test "GTK3 CSS recolors through the compatibility names" {
-    [ -f "$home/.config/gtk-3.0/gtk.css" ]
-    run grep -q '^@define-color theme_bg_color @window_bg_color;$' "$home/.config/gtk-3.0/gtk.css"
-    assert_success
-    run grep -q '^@define-color theme_selected_bg_color @accent_bg_color;$' "$home/.config/gtk-3.0/gtk.css"
-    assert_success
-    run grep -q '^@define-color view_bg_color rgb(35,33,54);$' "$home/.config/gtk-3.0/gtk.css"
-    assert_success
-    run grep -q '^@define-color text_view_bg @view_bg_color;$' "$home/.config/gtk-3.0/gtk.css"
-    assert_success
-    run grep -q '^@define-color theme_unfocused_text_color @view_fg_color;$' "$home/.config/gtk-3.0/gtk.css"
+@test "the MIME default opens Thunar" {
+    run grep -qx 'inode/directory=thunar.desktop' \
+        "$dotfiles_root/desktop-linux/.config/mimeapps.list"
     assert_success
 }
 
@@ -65,28 +52,6 @@ setup_file() {
     # An unrendered template would still be a readable stylesheet.
     run grep -q '{{' "$css"
     assert_failure
-}
-
-@test "kdeglobals selects the Moon scheme and icons" {
-    [ -f "$home/.config/kdeglobals" ]
-    run grep -q '^ColorScheme=RosePineMoon$' "$home/.config/kdeglobals"
-    assert_success
-    run grep -A1 '^\[Icons\]$' "$home/.config/kdeglobals"
-    assert_output --partial 'Theme=rose-pine-moon-icons'
-}
-
-@test "the KDE scheme carries the Moon window and selection colors" {
-    scheme=$home/.local/share/color-schemes/RosePineMoon.colors
-    [ -f "$scheme" ]
-    run grep -q '^Name=Rosé Pine Moon$' "$scheme"
-    assert_success
-    run grep -A1 '^\[Colors:Window\]$' "$scheme"
-    assert_output --partial 'BackgroundNormal=35,33,54'
-    run grep -A1 '^\[Colors:Selection\]$' "$scheme"
-    assert_output --partial 'BackgroundNormal=196,167,231'
-    # 0 would make buttons and frames the window color.
-    run grep -qx 'contrast=4' "$scheme"
-    assert_success
 }
 
 # --- the post-packages script ------------------------------------------------
@@ -271,9 +236,6 @@ EOF
     assert_success
     run grep -cx 'gsettings set org.gnome.desktop.interface gtk-theme adw-gtk3-dark' "$FAKE_LOG"
     assert_output 2
-    xrc=$home/.local/share/kxmlgui5/dolphin/dolphinui.rc
-    run grep -c "name=\"$(preview_key)\"" "$xrc"
-    assert_output 1
 }
 
 @test "the post-packages hook runs the script" {
@@ -286,77 +248,6 @@ EOF
     assert_failure
     run grep -q 'flathub' "$dotfiles_root/global/mise.desktop-linux.toml"
     assert_failure
-}
-
-@test "the service menu drives native Sushi" {
-    menu=$dotfiles_root/desktop-linux/.local/share/kio/servicemenus/sushi-preview.desktop
-    run grep -qx 'Actions=Preview;' "$menu"
-    assert_success
-    run grep -qx 'Exec=/usr/bin/sushi %f' "$menu"
-    assert_success
-    [ -L "$home/.local/share/kio/servicemenus/sushi-preview.desktop" ]
-}
-
-# The key Dolphin derives from the deployed menu: servicemenu_<file>::<Actions>.
-preview_key() {
-    local menu=$dotfiles_root/desktop-linux/.local/share/kio/servicemenus/sushi-preview.desktop
-    local action
-    action=$(sed -n 's/^Actions=\([^;]*\);.*/\1/p' "$menu")
-    printf 'servicemenu_%s::%s\n' "${menu##*/}" "$action"
-}
-
-@test "the script writes the Space binding into Dolphin's kxmlgui document" {
-    fakes
-    run_theme
-    assert_success
-    xrc=$home/.local/share/kxmlgui5/dolphin/dolphinui.rc
-    [ -f "$xrc" ]
-    run grep -q "<Action name=\"$(preview_key)\" shortcut=\"Space\"/>" "$xrc"
-    assert_success
-}
-
-@test "Space is freed from Dolphin's selection toggle" {
-    fakes
-    run_theme
-    assert_success
-    run grep -q '<Action name="toggle_selection_mode" shortcut="Shift+Space"/>' \
-        "$home/.local/share/kxmlgui5/dolphin/dolphinui.rc"
-    assert_success
-}
-
-@test "an existing kxmlgui document keeps its actions" {
-    fakes
-    xrc=$BATS_TEST_TMPDIR/home/.local/share/kxmlgui5/dolphin/dolphinui.rc
-    mkdir -p "${xrc%/*}"
-    printf '<gui version="202" name="dolphin">\n  <ActionProperties scheme="Default">\n    <Action name="other" shortcut="Ctrl+O"/>\n  </ActionProperties>\n</gui>\n' >"$xrc"
-    run_theme
-    assert_success
-    run grep -q "<Action name=\"$(preview_key)\" shortcut=\"Space\"/>" "$xrc"
-    assert_success
-    run grep -q '<Action name="other" shortcut="Ctrl+O"/>' "$xrc"
-    assert_success
-    run grep -c '<ActionProperties ' "$xrc"
-    assert_output 1
-}
-
-@test "a second run leaves one binding and a user's binding alone" {
-    fakes
-    run_theme
-    assert_success
-    run_theme
-    assert_success
-    xrc=$home/.local/share/kxmlgui5/dolphin/dolphinui.rc
-    run grep -c "name=\"$(preview_key)\"" "$xrc"
-    assert_output 1
-
-    rm -rf "$home"
-    fakes
-    mkdir -p "${xrc%/*}"
-    printf '<gui version="202" name="dolphin">\n  <ActionProperties scheme="Default">\n    <Action name="%s" shortcut="Ctrl+Space"/>\n  </ActionProperties>\n</gui>\n' "$(preview_key)" >"$xrc"
-    run_theme
-    assert_success
-    run grep -q "name=\"$(preview_key)\" shortcut=\"Ctrl+Space\"" "$xrc"
-    assert_success
 }
 
 icon_fixture() {
@@ -414,7 +305,7 @@ icon_fixture() {
     assert_failure
 }
 
-@test "the Umbriel bind launches native Dolphin" {
+@test "the Umbriel bind opens the default file manager" {
     run grep -qxF '"Mod+O" = { action = "spawn umbriel-run-or-raise --mime inode/directory", repeat = false }' \
         "$dotfiles_root/desktop-linux/.config/umbriel/config.toml.tera"
     assert_success

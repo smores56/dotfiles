@@ -94,9 +94,9 @@ mailto handler is Matcha; `Mod+C` runs native Thunderbird with `-calendar`,
 which opens or switches to its Calendar tab; `cmd-ctrl-c` opens Calendar.app.
 `Mod+A` opens OpenCode Rune from its AppImage in `~/Applications`.
 `cmd-ctrl-a` opens the Claude desktop app.
-`Mod+O` opens native Dolphin, whose previews and Space Quick Look come from the
-runtime extension. `Mod+T` keeps the named Zellij session; the XDG terminal
-handler is the Ghostty fallback, not the primary session.
+`Mod+O` opens Thunar, themed by Noctalia's GTK 3 template and its Thunar
+extension. `Mod+T` keeps the named Zellij session; the XDG terminal handler is
+the Ghostty fallback, not the primary session.
 `Mod+Ctrl+Tab` / `Mod+Ctrl+Shift+Tab` switch tabs; `Mod+Up/Down` stays stack
 movement. `Mod+Alt+Page_Up` / `Mod+Alt+Page_Down` remain tabs-only aliases.
 

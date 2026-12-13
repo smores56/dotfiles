@@ -1,7 +1,6 @@
 #!/bin/sh
-# The non-dotfile half of the Rosé Pine Moon desktop. GTK3 has no color-scheme,
-# so gsettings picks its dark base; Dolphin's Space binding lives in an XMLGUI
-# state document the dotfiles do not own. Runs after packages from
+# The non-dotfile half of the Rosé Pine Moon desktop: the pinned icon pack and
+# the gsettings Noctalia's GTK 3 template selects. Runs after packages from
 # mise.desktop-linux.toml and is idempotent.
 set -eu
 
@@ -49,42 +48,6 @@ case ${1:-} in
     '') ;;
     *) printf 'usage: %s [--thunderbird]\n' "$0" >&2; exit 2 ;;
 esac
-
-# Dolphin is an XMLGUI client: its shortcuts live in the kxmlgui state
-# document, not dolphinrc (KActionCollection::readSettings only runs for
-# clients without an XML file). A local dolphinui.rc carrying only
-# ActionProperties is merged into the built-in UI document at startup.
-# Space opens Sushi; toggle_selection_mode owns Space by default, so move it
-# unless the user already chose a chord.
-write_dolphin_xrc() {
-    xrc=$1
-    key=servicemenu_sushi-preview.desktop::Preview
-    if [ -f "$xrc" ] && grep -qF "name=\"$key\"" "$xrc"; then
-        return 0
-    fi
-    mkdir -p "${xrc%/*}"
-    actions="    <Action name=\"$key\" shortcut=\"Space\"/>"
-    grep -qF 'name="toggle_selection_mode"' "$xrc" 2>/dev/null \
-        || actions="$actions
-    <Action name=\"toggle_selection_mode\" shortcut=\"Shift+Space\"/>"
-    if [ ! -f "$xrc" ]; then
-        printf '<gui version="1" name="dolphin">\n  <ActionProperties scheme="Default">\n%s\n  </ActionProperties>\n</gui>\n' "$actions" >"$xrc"
-    elif grep -qF '</ActionProperties>' "$xrc"; then
-        awk -v actions="$actions" '
-            { print }
-            /<\/ActionProperties>/ && !added { print actions; added = 1 }
-        ' "$xrc" >"$xrc.new" && mv "$xrc.new" "$xrc"
-    else
-        awk -v actions="$actions" '
-            { print }
-            /<gui/ && !added { print "  <ActionProperties scheme=\"Default\">"; print actions; print "  </ActionProperties>"; added = 1 }
-        ' "$xrc" >"$xrc.new" && mv "$xrc.new" "$xrc"
-    fi
-    chmod 600 "$xrc"
-}
-
-# Native Dolphin reads the document from XDG_DATA_HOME.
-write_dolphin_xrc "$HOME/.local/share/kxmlgui5/dolphin/dolphinui.rc"
 
 # The icon pack is a 33 MB release tarball (189 MB extracted) and its sha256 is
 # pinned; a stamp in the state dir keeps a bootstrap from refetching it. The

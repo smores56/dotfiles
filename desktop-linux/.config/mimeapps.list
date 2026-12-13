@@ -1,9 +1,9 @@
-# Dolphin is the graphical file manager, Ghostty the fallback terminal (Zellij
+# Thunar is the graphical file manager, Ghostty the fallback terminal (Zellij
 # is the primary), Waterfox the browser, Matcha the mail client. Deployed as a
-# copy, not a symlink: xdg-mime and Dolphin rewrite this file in place, and a
-# symlink would dirty the checkout.
+# copy, not a symlink: xdg-mime and the desktop apps rewrite this file in place,
+# and a symlink would dirty the checkout.
 [Default Applications]
-inode/directory=org.kde.dolphin.desktop
+inode/directory=thunar.desktop
 text/html=waterfox.desktop
 x-scheme-handler/http=waterfox.desktop
 x-scheme-handler/https=waterfox.desktop

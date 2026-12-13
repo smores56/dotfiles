@@ -1,5 +1,5 @@
-# The folder icons use the same Rosé Pine foam as the KDE folder theme, and
-# Trash the subtle grey of user-trash, so Yazi and Dolphin draw one palette.
+# The folder icons use the same Rosé Pine foam as the icon pack's folders, and
+# Trash the subtle grey of user-trash, so Yazi and Thunar draw one palette.
 # The Trash home entry is a symlink; files covers it if Yazi does not resolve
 # the target as a directory.
 [icon]
