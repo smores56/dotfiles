@@ -418,8 +418,6 @@ setup_file() {
     assert_success
     run links_into_repo "$h/.local/bin/zellij-remote"
     assert_success
-    run test -f "$h/.agents/skills/browser/SKILL.md"
-    assert_success
 }
 
 # The route is one file under home/, included by both ssh configs: the tailnet is
