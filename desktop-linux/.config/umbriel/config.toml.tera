@@ -233,13 +233,13 @@ lid_open = "umbriel msg output-enable eDP-1"
 # The machine's AI client: OpenCode Rune here, Claude on macOS.
 "Mod+A" = { action = "spawn opencode-rune", repeat = false }
 "Mod+B" = "spawn waterfox"
-# Mod+Up/Down step through tabs inside a group, then the next/previous row at
-# the group edge. Mod+Ctrl is the explicit row-only fallback, and Mod+Alt+Page
-# stays as the direct tab-only alias.
-"Mod+Up" = { action = "spawn umbriel-focus up", repeat = false }
-"Mod+Down" = { action = "spawn umbriel-focus down", repeat = false }
-"Mod+Ctrl+Up" = "window-focus-up"
-"Mod+Ctrl+Down" = "window-focus-down"
+# Up/Down stay native stack movement. Tabs follow the browser convention:
+# Mod+Ctrl+Tab steps forward, Mod+Ctrl+Shift+Tab steps back. Mod+Alt+Page is
+# kept as the old tabs-only alias.
+"Mod+Up" = "window-focus-or-output-up"
+"Mod+Down" = "window-focus-or-output-down"
+"Mod+Ctrl+Tab" = "column-focus-tab-next"
+"Mod+Ctrl+Shift+Tab" = "column-focus-tab-previous"
 "Mod+Alt+Page_Down" = "column-focus-tab-next"
 "Mod+Alt+Page_Up" = "column-focus-tab-previous"
 "Mod+E" = "spawn thunderbird"

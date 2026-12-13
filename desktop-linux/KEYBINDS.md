@@ -41,9 +41,8 @@ numeric chords clamp to the sole workspace instead of creating one.
 
 | Action | Linux | macOS |
 | --- | --- | --- |
-| focus ←/→ | `Mod+Left/Right` | `ctrl-left/right` |
-| previous/next tab, then row | `Mod+Up/Down` | `ctrl-up/down` |
-| rows only ↑/↓ | `Mod+Ctrl+Up/Down` | — |
+| focus ←/→/↑/↓ | `Mod+Left/Right/Up/Down` | `ctrl-left/right/up/down` |
+| previous/next tab | `Mod+Ctrl+Tab` / `Mod+Ctrl+Shift+Tab` | `ctrl-up/down` |
 | move window/column ←/→ | `Mod+Shift+Left/Right` | `ctrl-shift-left/right` |
 | move row / reorder tab ↑/↓ | `Mod+Shift+Up/Down` | `ctrl-shift-up/down` |
 | direct row move ↑/↓ | `Mod+Shift+J/K` | — |
@@ -91,15 +90,14 @@ or switches to its Calendar tab; `cmd-ctrl-c` opens Calendar.app.
 `cmd-ctrl-a` opens the Claude desktop app.
 `Mod+O` opens native Dolphin, whose previews and Space Quick Look come from the
 runtime extension.
-`Mod+Up` / `Mod+Down` walk the focused column's tabs and then its rows;
-`Mod+Alt+Page_Up` / `Mod+Alt+Page_Down` remain tabs-only aliases.
+`Mod+Ctrl+Tab` / `Mod+Ctrl+Shift+Tab` switch tabs; `Mod+Up/Down` stays stack
+movement. `Mod+Alt+Page_Up` / `Mod+Alt+Page_Down` remain tabs-only aliases.
 
 ## Tab groups
 
 `Mod+G` toggles the focused column between stacked rows and tabs.
-`Mod+Up/Down` walks the tabs in a group first, then steps to the next/previous
-row when the group ends, so mixed columns behave like one vertical stack.
-`Mod+Ctrl+Up/Down` is the explicit row-only fallback.
+`Mod+Up/Down` stays native stack movement. `Mod+Ctrl+Tab` /
+`Mod+Ctrl+Shift+Tab` step through the focused group's tabs.
 `Mod+Shift+Up/Down` reorders the focused tab inside its group; at the group
 edge it falls through to the normal move, taking the tab out, and a lone window
 meeting a group joins it as a tab. `Mod+Shift+J/K` keep the direct row move.
@@ -139,7 +137,7 @@ left of Slack on `secondary`. Other windows stay, to the right.
 `C` control center, `S` Orca, `O` overview, `P` power off monitors, `Slash`
 hotkey cheatsheet, `Escape` keyboard inhibit, `Comma`/`Period` expel/consume
 with the neighbour, `Page_Up`/`Page_Down` the focused group's tabs (direct tab
-alias for `Mod+Up/Down`).
+alias for `Mod+Ctrl+Tab`).
 
 `Mod+Alt+L` runs `umbriel-layout`: it follows the machine's https handler to the
 current browser, launches the browser, Zellij and OpenCode Rune if needed, puts
@@ -181,9 +179,10 @@ to the same folder under macOS's own name, without the clipboard copy.
 - `Cmd+Alt+L` restores the standing layout; `Cmd+Ctrl+L` stays free.
 - `Mod+G` / `Cmd+Ctrl+G` toggles tabs instead of `Mod+W`, because `Cmd+W` is
   the close chord on macOS.
-- On Umbriel `Mod+Up/Down` walks tabs and rows together; rows-only is
-  `Mod+Ctrl+Up/Down`. The vertical movement keys stay `Mod+Shift+Up/Down`:
-  arrows reorder tabs first, while `Mod+Shift+J/K` keep the direct row move.
+- On Umbriel `Mod+Up/Down` stays stack movement; tabs use `Mod+Ctrl+Tab` /
+  `Mod+Ctrl+Shift+Tab`. `Mod+Shift+Up/Down` reorders tabs inside a group and
+  falls through to the normal move at the edge; `Mod+Shift+J/K` keep the
+  direct row move.
 - `Ctrl+arrows` and `Ctrl+Shift+arrows` displace terminal word-jump and
   word-wise text selection; `Ctrl+PageUp/PageDown` displace browser tab
   cycling. Mission Control's chords are disabled in `mise.desktop-macos.toml`, so this

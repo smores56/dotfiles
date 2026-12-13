@@ -118,7 +118,6 @@ case $env_set in
     *desktop-linux*)
         mode_is "$HOME/.local/bin/opencode-rune" 755
         mode_is "$HOME/.local/bin/opencode-rune-seed" 755
-        mode_is "$HOME/.local/bin/umbriel-focus" 755
         mode_is "$HOME/.local/bin/umbriel-move" 755
         mode_is "$HOME/.local/bin/umbriel-layout" 755
         mode_is "$HOME/.local/share/applications/dev.opencode.rune.desktop" 644

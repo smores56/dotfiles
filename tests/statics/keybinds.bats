@@ -92,10 +92,9 @@ PY
 }
 
 @test "Umbriel moves with Shift, not the old Mod+Ctrl layer" {
-    # Mod+Ctrl+Up/Down is the row-focus fallback under tab navigation; every
-    # other Mod+Ctrl arrow/page/home/end/wheel chord is the old move layer.
-    run sh -c "grep -E '^\"Mod\\+Ctrl\\+(Left|Right|Up|Down|Page_Up|Page_Down|Home|End|Wheel)' '$umbriel' \
-        | grep -vE '^\"Mod\\+Ctrl\\+(Up|Down)\" = \"window-focus-(up|down)\"\$'"
+    # Mod+Ctrl+Tab is the tabs-only chord; no Mod+Ctrl arrow/page/home/end/
+    # wheel chord may bring back the old move layer.
+    run sh -c "grep -E '^\"Mod\\+Ctrl\\+(Left|Right|Up|Down|Page_Up|Page_Down|Home|End|Wheel)' '$umbriel'"
     assert_failure
     for bind in Mod+Shift+Left Mod+Shift+Right Mod+Shift+Up Mod+Shift+Down \
         Mod+Shift+Page_Up Mod+Shift+Page_Down Mod+Shift+Home Mod+Shift+End; do
@@ -213,24 +212,23 @@ PY
 
 # Vertical focus walks tabs and rows together; rows-only and tabs-only remain
 # available as explicit fallbacks.
-@test "Mod+Up/Down use the mixed tab/row focus helper" {
-    run grep -qxF '"Mod+Up" = { action = "spawn umbriel-focus up", repeat = false }' "$umbriel"
+@test "Mod+Up/Down stay stack movement and Mod+Ctrl+Tab cycles tabs" {
+    run grep -qxF '"Mod+Up" = "window-focus-or-output-up"' "$umbriel"
     assert_success
-    run grep -qxF '"Mod+Down" = { action = "spawn umbriel-focus down", repeat = false }' "$umbriel"
+    run grep -qxF '"Mod+Down" = "window-focus-or-output-down"' "$umbriel"
     assert_success
-    run grep -qxF '"Mod+Ctrl+Up" = "window-focus-up"' "$umbriel"
+    run grep -qxF '"Mod+Ctrl+Tab" = "column-focus-tab-next"' "$umbriel"
     assert_success
-    run grep -qxF '"Mod+Ctrl+Down" = "window-focus-down"' "$umbriel"
+    run grep -qxF '"Mod+Ctrl+Shift+Tab" = "column-focus-tab-previous"' "$umbriel"
     assert_success
     run grep -qxF '"Mod+Alt+Page_Up" = "column-focus-tab-previous"' "$umbriel"
     assert_success
     run grep -qxF '"Mod+Alt+Page_Down" = "column-focus-tab-next"' "$umbriel"
     assert_success
-    run grep -qxF '"~/.local/bin/umbriel-focus" = { variants = [{ os = "linux" }] }' \
-        "$dotfiles_root/global/conf.d/dotfiles.toml"
-    assert_success
-    run test -x "$dotfiles_root/desktop-linux/.local/bin/umbriel-focus"
-    assert_success
+    run grep -qF 'umbriel-focus' "$umbriel"
+    assert_failure
+    run grep -qF '~/.local/bin/umbriel-focus' "$dotfiles_root/global/conf.d/dotfiles.toml"
+    assert_failure
 }
 
 @test "Mod+Shift+Up/Down reorder tabs through umbriel-move" {
