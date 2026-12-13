@@ -55,7 +55,8 @@ if command -v "$umbriel" >/dev/null 2>&1 && command -v "$jq" >/dev/null 2>&1; th
         [ $windows[] | select(((.app_id // "") | ascii_downcase) as $id
             | ($id == ($class | ascii_downcase))
               or ($id == ($stem | ascii_downcase))
-              or ($id == ($tail | ascii_downcase)))
+              or ($id == ($tail | ascii_downcase))
+              or (($id | split(".") | last) == ($tail | ascii_downcase)))
           | select(((.title // "") | startswith(".zj-panel")) | not) ]
         | (.[0].id // empty)' 2>/dev/null) || window=
 fi

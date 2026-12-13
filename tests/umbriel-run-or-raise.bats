@@ -126,6 +126,21 @@ EOF
     assert_line 'umbriel msg window-focus mail'
 }
 
+@test "a namespace variant of the app id matches its last token" {
+    cat >"$XDG_DATA_HOME/applications/dev.opencode.rune.desktop" <<'EOF'
+[Desktop Entry]
+Name=OpenCode Rune
+StartupWMClass=opencode-rune
+EOF
+    export FAKE_WINDOWS='[
+        {"id":"rune","app_id":"ai.opencode.rune","title":"OpenCode Rune"}
+    ]'
+    run "$helper" dev.opencode.rune.desktop
+    assert_success
+    run cat "$CALLS"
+    assert_line 'umbriel msg window-focus rune'
+}
+
 @test "a reverse-DNS app id matches the full desktop id" {
     cat >"$XDG_DATA_DIRS/applications/org.kde.dolphin.desktop" <<'EOF'
 [Desktop Entry]
