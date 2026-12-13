@@ -2,9 +2,11 @@
 # Run OpenCode Rune over the owner's three OpenCode servers: this machine's
 # agent server, the coding server at smortress, and the assistant. Rune keeps
 # its server list in its own database; `opencode-rune-seed` writes the three
-# HTTP entries and their passwords before the app starts, and selects smortress
-# on a fresh store. OPENCODE_NO_LOCAL_SERVER keeps the app from starting a
-# coding server as the owner; every entry is an existing HTTP service.
+# HTTP entries and their passwords before the app starts, and selects this
+# machine's local agent server on a fresh store. The remote smortress entry is
+# optional and never the default. OPENCODE_NO_LOCAL_SERVER keeps the app from
+# starting a coding server as the owner; every entry is an existing HTTP
+# service.
 #
 # The AppImage is user state under ~/Applications and owns its updates.
 set -eu
@@ -64,12 +66,12 @@ esac
 helper=$(dirname -- "$self")/opencode-rune-seed
 if [ -x "$helper" ]; then
     if [ -r "$assistant_password" ]; then
-        "$helper" --data "$data" --select "$agent_url" \
+        "$helper" --data "$data" --select "$local_url" \
             --server "$local_url" "$password_file" "$local_name" \
             --server "$agent_url" "$password_file" smortress \
             --server "$assistant_url" "$assistant_password" assistant || true
     else
-        "$helper" --data "$data" --select "$agent_url" \
+        "$helper" --data "$data" --select "$local_url" \
             --server "$local_url" "$password_file" "$local_name" \
             --server "$agent_url" "$password_file" smortress || true
     fi

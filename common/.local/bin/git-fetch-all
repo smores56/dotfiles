@@ -19,11 +19,19 @@ cd / || exit 0
 
 # Fast-forward a checkout a human left on its upstream, so `r` lands on fresh
 # code. A dirty tree, a local commit or a half-finished merge/rebase is left
-# alone: this must never surprise an editor or lose work.
+# alone: this must never surprise an editor or lose work. The dotfiles checkout
+# is the exception: it follows the protected `deploy` ref, never `main`. The
+# gate promotes docs there and holds every other path for an owner-merged
+# deploy PR, so the apply consumes only reviewed remote history.
 ff_checkout() {
     repo=$1
+    upstream=${2:-}
     git -C "$repo" symbolic-ref -q HEAD >/dev/null || return 0
-    upstream=$(git -C "$repo" rev-parse --abbrev-ref --symbolic-full-name '@{u}' 2>/dev/null) || return 0
+    if [ -n "$upstream" ]; then
+        git -C "$repo" rev-parse -q --verify "$upstream" >/dev/null || return 0
+    else
+        upstream=$(git -C "$repo" rev-parse --abbrev-ref --symbolic-full-name '@{u}' 2>/dev/null) || return 0
+    fi
     [ -z "$(git -C "$repo" status --porcelain --untracked-files=no 2>/dev/null)" ] || return 0
     for marker in MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD BISECT_LOG rebase-merge rebase-apply; do
         [ -e "$(git -C "$repo" rev-parse --git-path "$marker" 2>/dev/null)" ] && return 0
@@ -166,7 +174,18 @@ for repo in $repos; do
     [ "$err" = /dev/null ] || rm -f "$err"
     if [ "$fetched" -eq 0 ]; then
         before=$(git -C "$repo" rev-parse -q --verify HEAD 2>/dev/null)
-        ff_checkout "$repo"
+        upstream=
+        skip=
+        if [ -n "$dotfiles_checkout" ] &&
+            [ "$(cd -P "$repo" && pwd -P)" = "$dotfiles_checkout" ]; then
+            upstream=origin/deploy
+            if ! git -C "$repo" rev-parse -q --verify origin/deploy >/dev/null; then
+                printf 'git-fetch-all: %s has no origin/deploy; not applying (create the deploy gate)\n' \
+                    "$repo" >&2
+                skip=1
+            fi
+        fi
+        [ -n "$skip" ] || ff_checkout "$repo" "$upstream"
         after=$(git -C "$repo" rev-parse -q --verify HEAD 2>/dev/null)
         if [ -n "$dotfiles_checkout" ] && [ "$after" != "$before" ] &&
             [ "$(cd -P "$repo" && pwd -P)" = "$dotfiles_checkout" ]; then

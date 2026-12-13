@@ -18,7 +18,7 @@ exclude = ["__pycache__", ".config/sops/**", ".agents/**"]
 # identity, so the policy file stops at Linux.
 "~/.config/sops/sops.yaml" = { variants = [{ os = "linux" }] }
 # OpenCode loads these shared files; copies with fixed modes keep the
-# agent-writable checkout from changing what the owner's client reads.
+# owner's checkout from changing what the owner's client reads.
 "~/.config/opencode/opencode.json" = { mode = "copy", permissions = "0644" }
 "~/.config/opencode/cli.json" = { mode = "copy", permissions = "0644" }
 "~/.config/opencode/AGENTS.md" = { mode = "copy", permissions = "0644" }
@@ -47,7 +47,7 @@ exclude = [".agents/**"]
 "~/.config/fish/conf.d/85-personal.fish" = { mode = "template" }
 "~/.config/git/machine.inc" = { mode = "template" }
 # The launchers read the owner's server passwords. Install copies with a fixed
-# mode so an edit in the agent-writable checkout is not live until an apply.
+# mode so an edit in the owner's checkout is not live until an apply.
 "~/.local/bin/opencode" = { mode = "copy", permissions = "0755" }
 "~/.local/bin/opencode-local" = { mode = "copy", permissions = "0755" }
 "~/.local/bin/opencode-assistant" = { mode = "copy", permissions = "0755" }

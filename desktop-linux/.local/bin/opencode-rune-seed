@@ -5,7 +5,7 @@ Rune keeps its server list, credentials and Home selection in its own SQLite
 database (`opencode.sqlite`, under the app's data folder). The launcher runs
 this before the app starts, while the database is closed, so a fresh install
 lists this machine's agent server, smortress and the assistant, with Home
-defaulting to smortress.
+defaulting to this machine's local agent server.
 
 The store is app state and stays the app's: a server is added only while it is
 missing, its password follows the password file on the command line, and a
@@ -129,8 +129,8 @@ def merge(doc: dict[str, object], servers: list[tuple[str, str, str]], select: s
     if not isinstance(selection, dict):
         selection = {}
     current = selection.get("server")
-    # The desktop default mirrors the CLI: smortress unless another remote is
-    # selected. Local is the escape hatch, not a sticky selection.
+    # The desktop default mirrors the CLI: this machine's local agent server
+    # unless the user picked another server. The remote is opt-in.
     if not isinstance(current, str) or current in ("", "sidecar") or current not in configured:
         home["selection"] = {"server": select}
         layout["home"] = home

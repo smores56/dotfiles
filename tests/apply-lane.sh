@@ -89,7 +89,7 @@ mode_is() {
 }
 
 # The owner's launchers and shared config are installed copies with fixed
-# modes; a link would keep the agent-writable checkout live.
+# modes; a link would keep the owner's checkout live.
 mode_is "$HOME/.config/opencode/opencode.json" 644
 mode_is "$HOME/.config/opencode/cli.json" 644
 mode_is "$HOME/.config/opencode/AGENTS.md" 644

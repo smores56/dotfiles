@@ -1,5 +1,6 @@
 #!/bin/sh
-# The smorespro-local OpenCode service: the escape from the remote default.
+# The local agent service, kept as a named entry for muscle memory and for a
+# caller that wants the local endpoint after opting into the remote default.
 set -eu
 umask 077
 

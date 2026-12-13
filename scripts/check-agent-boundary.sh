@@ -1,5 +1,5 @@
 #!/bin/sh
-# check-agent-boundary: prove the agent boundary on one host.
+# check-agent-boundary: prove the user-split boundary on one host.
 #
 # shellcheck disable=SC2016  # the bash -c snippets expand their own $0/$1/$users
 set -eu
@@ -20,140 +20,226 @@ check() {
         failures=$((failures + 1))
     fi
 }
+check_not() { ! "$@"; }
 
 owner=smores
 owner_home=$(getent passwd "$owner" | cut -d: -f6)
 agent_home=$(getent passwd agent | cut -d: -f6)
-group=$(id -gn "$owner")
+agent_group=$(id -gn agent)
 config=$owner_home/.config/opencode
+host=$(uname -n)
 
 server_users() {
-    pids=$(pgrep -f 'opencode(-cli)? serve( |$)' || true)
+    pids=$(pgrep -u agent -f 'opencode(-cli)? serve( |$)' || true)
     [ -n "$pids" ] || return 0
     # shellcheck disable=SC2086  # one PID per word is the argument list
     ps -o user= -p $pids | sort -u
 }
 
-check "agent exists in the owner's group" test "$(id -gn agent)" = "$group"
+server_pid() {
+    pgrep -u agent -f 'opencode(-cli)? serve( |$)' | head -n 1
+}
+
+# --- the private account and the one shared tree -----------------------------
+
+check "agent exists in its own group" test "$agent_group" = agent
+check "agent is not in the owner's group" \
+    bash -c '! id -nG agent | tr " " "\n" | grep -qx smores'
 check "agent is not in wheel" bash -c "! id -nG agent | tr ' ' '\n' | grep -qx wheel"
-check "agent cannot sudo" bash -c '! runuser -u agent -- sudo -n true 2>/dev/null'
-check "the owner's home is 750" test "$(stat -c %a "$owner_home")" = 750
-check "the agent's home is 700" test "$(stat -c %a "$agent_home")" = 700
-check "the agent reads the shared repositories" \
-    runuser -u agent -- test -r "$owner_home/Repos/github.com/smores56/dotfiles/README.md"
-check "the agent writes the shared repositories" \
-    runuser -u agent -- sh -c 'f="$0/write-test.$$"; : >"$f" && rm -f "$f"' \
-    "$owner_home/Repos/github.com/smores56/dotfiles"
-check "the agent's OpenCode binary is executable" test -x "$agent_home/.opencode/bin/opencode"
-check "the agent's service config is 600" \
-    test "$(stat -c %a "$agent_home/.config/opencode/service.json")" = 600
-
-check "the assistant password is 600" \
-    test "$(stat -c %a "$config/assistant-password")" = 600
-check "the agent cannot read the assistant password" \
-    runuser -u agent -- test ! -r "$config/assistant-password"
-for dir in "$owner_home/.local/share/opencode" "$owner_home/.local/state/opencode" \
-    "$owner_home/.cache/opencode"; do
-    check "the client store $dir is 700" test "$(stat -c %a "$dir")" = 700
-    check "the agent cannot enter $dir" runuser -u agent -- test ! -r "$dir"
-done
-check "the session-bridge plugin is 644" \
-    test "$(stat -c %a "$config/plugins/session-bridge/index.ts")" = 644
-check "the session-bridge plugin is a regular file" \
-    test ! -L "$config/plugins/session-bridge/index.ts"
-check "the agent cannot write the plugin" \
-    runuser -u agent -- test ! -w "$config/plugins/session-bridge/index.ts"
-for file in opencode.json cli.json AGENTS.md; do
-    check "the client config $file is 644" test "$(stat -c %a "$config/$file")" = 644
-    check "the client config $file is a regular file" test ! -L "$config/$file"
-    check "the agent cannot write $file" runuser -u agent -- test ! -w "$config/$file"
-done
-for launcher in opencode opencode-local opencode-assistant; do
-    check "the launcher $launcher is 755" \
-        test "$(stat -c %a "$owner_home/.local/bin/$launcher")" = 755
-    check "the launcher $launcher is a regular file" \
-        test ! -L "$owner_home/.local/bin/$launcher"
-    check "the agent cannot write $launcher" \
-        runuser -u agent -- test ! -w "$owner_home/.local/bin/$launcher"
-done
-for dir in "$owner_home/.config" "$config" "$owner_home/.local/bin"; do
-    check "the parent $dir is not group-writable" \
-        bash -c '[ $((0$(stat -c %a "$0") & 0020)) -eq 0 ]' "$dir"
-done
-check "the assistant client answers" \
-    runuser -u smores -- "$owner_home/.local/bin/opencode-assistant" --version
-
-host=$(uname -n)
-case $host in
-    smorespro | smortress) ;;
-    *) printf 'check-agent-boundary: unknown host %s\n' "$host" >&2; exit 1 ;;
-esac
-if [ "$host" = smorespro ]; then
-    for launcher in opencode-rune opencode-rune-seed; do
-        check "the desktop launcher $launcher is 755" \
-            test "$(stat -c %a "$owner_home/.local/bin/$launcher")" = 755
-        check "the desktop launcher $launcher is a regular file" \
-            test ! -L "$owner_home/.local/bin/$launcher"
-        check "the agent cannot write $launcher" \
-            runuser -u agent -- test ! -w "$owner_home/.local/bin/$launcher"
-    done
-    check "the Rune wrapper disables the app-spawned server" \
-        grep -q 'OPENCODE_NO_LOCAL_SERVER=1' "$owner_home/.local/bin/opencode-rune"
-    check "the Rune wrapper seeds the coding and assistant passwords" \
-        grep -q 'assistant_password' "$owner_home/.local/bin/opencode-rune"
-    check "the Rune desktop entry is installed" \
-        test -f "$owner_home/.local/share/applications/dev.opencode.rune.desktop"
-    check "the OpenCode scheme handler is Rune" \
-        grep -qx 'x-scheme-handler/opencode=dev.opencode.rune.desktop' \
-        "$owner_home/.config/mimeapps.list"
-    check "the retired Electron launcher is gone" \
-        test ! -e "$owner_home/.local/bin/opencode-desktop"
-    check "the retired OpenCode desktop entry is gone" \
-        test ! -e "$owner_home/.local/share/applications/ai.opencode.desktop"
-    check "the retired Electron AppImages are gone" \
-        bash -c '! ls "$0"/Applications/opencode-desktop-linux-*.AppImage >/dev/null 2>&1' \
-        "$owner_home"
-    check "the local coding server listens on 49374" \
-        bash -c "ss -ltn | grep -q '127.0.0.1:49374'"
-    check "the owner's ~/Sync is 700" \
-        test "$(stat -c %a "$owner_home/Sync")" = 700
-    check "the agent cannot enter ~/Sync" \
-        runuser -u agent -- test ! -r "$owner_home/Sync"
-    check "the local coding server runs as agent" test "$(server_users)" = agent
-    check "no coding server runs as smores" \
-        test -z "$(server_users | grep -x smores || true)"
-    check "the local unit pins agent" \
-        grep -qx 'ConditionUser=agent' /etc/systemd/user/opencode.service
-    check "the agent client reaches the coding server" \
-        bash -c 'OPENCODE_PASSWORD=$(cat "$0") "$1" --server http://127.0.0.1:49374 api server.info' \
-        "$config/remote-password" "$owner_home/.opencode/bin/opencode"
+check "agent has no supplementary groups" \
+    bash -c 'test -z "$(id -nG agent | tr " " "\n" | grep -vx agent)"'
+check "agent cannot sudo" \
+    bash -c '! runuser -u agent -- sudo -n -l >/dev/null 2>&1'
+# A stale user manager keeps the group it started with even after usermod.
+manager_pid=$(pgrep -u agent -x systemd | head -n 1 || true)
+if [ -n "$manager_pid" ]; then
+    check "the agent user manager runs in the agent group" \
+        test "$(stat -c %G "/proc/$manager_pid")" = "$agent_group"
 fi
 
+check "the owner's home grants the agent traverse only" \
+    bash -c 'getfacl -p "$0" 2>/dev/null | grep -qx "user:agent:--x"' "$owner_home"
+check "the agent traverses the owner's home without listing it" \
+    bash -c 'runuser -u agent -- test -x "$0" && runuser -u agent -- test ! -r "$0"' \
+    "$owner_home"
+check "the agent reads and writes ~/Documents" \
+    bash -c 'runuser -u agent -- test -r "$0" &&
+             runuser -u agent -- sh -c "f=\"\$0/.write.\$\$\"; : >\"\$f\" && rm -f \"\$f\"" "$0"' \
+    "$owner_home/Documents"
+check "the agent cannot write ~/Repos" \
+    bash -c '! runuser -u agent -- sh -c "f=\"\$0/.write.\$\$\"; : >\"\$f\" && rm -f \"\$f\"" "$0"' \
+    "$owner_home/Repos"
+check "the agent cannot read ~/Repos" \
+    runuser -u agent -- test ! -r "$owner_home/Repos"
+doc_proof=$owner_home/Documents/.boundary.$$
+check "the owner edits a file the agent created" \
+    bash -c 'runuser -u agent -- sh -c "f=\"\$1\"; : >\"\$f\"" &&
+             runuser -u smores -- sh -c "printf x >>\"\$1\"" &&
+             rm -f "$1"' _ "$doc_proof"
+check "the agent cannot read ~/Sync" \
+    runuser -u agent -- test ! -r "$owner_home/Sync"
+check "the agent cannot read the assistant password" \
+    runuser -u agent -- test ! -r "$config/assistant-password"
+check "the agent cannot read the coding-server password" \
+    runuser -u agent -- test ! -r "$config/remote-password"
+check "the agent cannot read the SSH key" \
+    runuser -u agent -- test ! -r "$owner_home/.ssh/id_smortress"
+check "the agent's home grants the owner read only" \
+    bash -c 'getfacl -p "$0" 2>/dev/null | grep -qx "user:smores:r-x"' "$agent_home"
+check "the owner reads the agent home" runuser -u smores -- test -r "$agent_home"
+check "the owner cannot write the agent home" \
+    bash -c '! runuser -u smores -- sh -c "f=\"\$0/.write.\$\$\"; : >\"\$f\" && rm -f \"\$f\"" "$0"' \
+    "$agent_home"
+
+# --- the data plane: smores-owned, services by ACL ---------------------------
+
+case $host in
+    smortress)
+        srv=$(readlink -f /srv)
+        check "the data plane belongs to smores" test "$(stat -c %U "$srv")" = smores
+        check "the file plane belongs to smores" test "$(stat -c %U "$srv/files")" = smores
+        check "the owner reads the file plane" runuser -u smores -- test -r "$srv/files"
+        check "the agent cannot read the file plane" \
+            runuser -u agent -- test ! -r "$srv/files"
+        check "the agent cannot read the vault" \
+            runuser -u agent -- test ! -r "$srv/files/vault"
+        check "the agent cannot read the book library" \
+            runuser -u agent -- test ! -r "$srv/books"
+        check "the file plane names no agent ACL" \
+            bash -c '! getfacl -p "$0" 2>/dev/null | grep -q "^user:agent:"' "$srv/files"
+        ;;
+    smorespro)
+        check "the owner's ~/Sync is 700" test "$(stat -c %a "$owner_home/Sync")" = 700
+        check "the agent cannot read ~/Sync" \
+            runuser -u agent -- test ! -r "$owner_home/Sync"
+        ;;
+    *) printf 'check-agent-boundary: unknown host %s\n' "$host" >&2; exit 1 ;;
+esac
+
+# --- the assistant principal (smortress only) --------------------------------
+
 if [ "$host" = smortress ]; then
-    check "the data plane ACL names smores" \
-        bash -c 'getfacl -p /srv/files | grep -q "^user:smores:"'
-    check "the agent cannot read the vault" \
-        runuser -u agent -- test ! -r /srv/files/vault
-    check "the agent cannot read the todo list" \
-        runuser -u agent -- test ! -r /srv/files/todos
-    check "the agent cannot read the book library" \
-        runuser -u agent -- test ! -r /srv/books
+    assistant_home=$(getent passwd assistant | cut -d: -f6)
+    check "the assistant is its own user" test "$(id -u assistant)" = 967
+    check "the assistant's home is private to its group" \
+        test "$(stat -c %a "$assistant_home")" = 750
+    check "the assistant's home belongs to the owner group" \
+        test "$(stat -c %G "$assistant_home")" = smores
+    check "the owner reads the assistant home" runuser -u smores -- test -r "$assistant_home"
+    check "the assistant cannot read the owner's home" \
+        runuser -u assistant -- test ! -r "$owner_home"
+    check "the assistant cannot read the agent's home" \
+        runuser -u assistant -- test ! -r "$agent_home"
+    check "the agent cannot read the assistant's home" \
+        runuser -u agent -- test ! -r "$assistant_home"
+    check "the assistant owns its state" \
+        test "$(stat -c %U /var/lib/state/agent/local)" = assistant
+    check "the agent cannot read the assistant's state" \
+        runuser -u agent -- test ! -r /var/lib/state/agent/local
     for path in /srv/files /srv/files/vault /srv/books /srv/photos /srv/music; do
         check "the assistant reads $path" podman exec agent-local test -r "$path"
     done
     for path in /opt/data/feeds /opt/data/email /opt/data/calendar; do
         check "the assistant reads $path" podman exec agent-local test -r "$path"
     done
-    check "the coding unit is installed" \
-        test -f /usr/lib/systemd/user/opencode.service
-    check "the coding unit pins agent" \
-        grep -qx 'ConditionUser=agent' /usr/lib/systemd/user/opencode.service
-    check "the coding server listens on 49374" \
-        bash -c "ss -ltn | grep -q '127.0.0.1:49374'"
-    check "the coding server runs as agent" test "$(server_users)" = agent
-    check "no coding server runs as smores" \
-        test -z "$(server_users | grep -x smores || true)"
-    check "the agent's manager lingers" test -e /var/lib/systemd/linger/agent
+    check "the assistant writes the todo list" \
+        bash -c 'podman exec agent-local sh -c "f=/srv/files/todos/.proof.\$\$; : >\"\$f\" && rm -f \"\$f\""'
+    check "the assistant writes the notes" \
+        bash -c 'podman exec agent-local sh -c "f=/srv/files/notes/.proof.\$\$; : >\"\$f\" && rm -f \"\$f\""'
+    check "the assistant does not mount the owner home" \
+        bash -c '! podman inspect -f "{{range .Mounts}}{{.Source}}\n{{end}}" agent-local | grep -qx "$0"' \
+        "$owner_home"
+fi
+
+# --- the coding server: agent in a rootless netns ----------------------------
+
+# The coding container lives in the agent's rootless store; root's podman
+# cannot see it, so every inspect runs as the owner of that store.
+agent_podman() {
+    runuser -u agent -- env -C "$agent_home" HOME="$agent_home" \
+        XDG_RUNTIME_DIR="/run/user/$(id -u agent)" podman "$@"
+}
+agent_container() { agent_podman exec agent-coding "$@"; }
+
+check "the coding server listens on 127.0.0.1:49374" \
+    bash -c "ss -ltn | grep -q '127.0.0.1:49374'"
+check "the coding server runs as agent" test "$(server_users)" = agent
+check "no coding server runs as smores" \
+    bash -c '! pgrep -u smores -f "opencode(-cli)? serve( |$)" >/dev/null'
+pid=$(server_pid || true)
+coding_pid=$(agent_podman inspect -f '{{.State.Pid}}' agent-coding 2>/dev/null || true)
+check "the coding server is in the agent-coding container" \
+    bash -c 'test -n "$0" && test "$1" = "$0"' "$pid" "$coding_pid"
+coding_netns=$(readlink "/proc/$pid/ns/net" 2>/dev/null || true)
+container_netns=$(readlink "/proc/$coding_pid/ns/net" 2>/dev/null || true)
+host_netns=$(readlink /proc/1/ns/net 2>/dev/null || true)
+check "the coding server has a netns of its own" \
+    bash -c 'test -n "$0" && test "$0" = "$1" && test "$0" != "$2"' \
+    "$coding_netns" "$container_netns" "$host_netns"
+coding_mounts=$(agent_podman inspect -f '{{range .Mounts}}{{.Source}}
+{{end}}' agent-coding 2>/dev/null || true)
+check "the coding container mounts only the agent home and Documents" \
+    bash -c 'test "$(printf "%s\n" "$0" | sed "/^$/d" | sort)" = "$(printf "%s\n%s\n" "$1" "$2" | sort)"' \
+    "$coding_mounts" "$agent_home" "$owner_home/Documents"
+check "the coding container mounts the agent home" \
+    bash -c 'printf "%s\n" "$0" | grep -qx "$1"' "$coding_mounts" "$agent_home"
+check "the coding container mounts ~/Documents" \
+    bash -c 'printf "%s\n" "$0" | grep -qx "$1"' "$coding_mounts" "$owner_home/Documents"
+check "the coding container does not mount the owner ~/Repos" \
+    bash -c '! printf "%s\n" "$0" | grep -qx "$1"' "$coding_mounts" "$owner_home/Repos"
+srv_path=$(readlink -f /srv 2>/dev/null || printf '/srv')
+check "the coding container does not mount /srv" \
+    bash -c '! printf "%s\n" "$0" | grep -q "^/srv\|^$1"' "$coding_mounts" "$srv_path"
+check "the coding container does not mount ~/Sync" \
+    bash -c '! printf "%s\n" "$0" | grep -qx "$1"' "$coding_mounts" "$owner_home/Sync"
+container_uid=$(agent_container id -u 2>/dev/null || true)
+check "the coding container runs as the image's agent uid" \
+    test "$container_uid" = 1000
+container_file=$owner_home/Documents/.container.$$
+check "the coding container writes ~/Documents through keep-id" \
+    agent_container sh -c 'f="$1"; : >"$f"' _ "$container_file"
+check "the container-written file belongs to the host agent" \
+    test "$(stat -c %U "$container_file" 2>/dev/null || true)" = agent
+rm -f "$container_file"
+check "the coding container cannot see the owner ~/Repos" \
+    check_not agent_container test -e "$owner_home/Repos"
+check "the old direct unit is masked for agent" \
+    test -L "$agent_home/.config/systemd/user/opencode.service"
+check "the coding Quadlet is root-owned and not a symlink" \
+    bash -c 'test ! -L "$0" && test "$(stat -c %U:%a "$0")" = root:644' \
+    "$agent_home/.config/containers/systemd/agent-coding.container"
+check "the agent user unit directory is root-owned" \
+    test "$(stat -c %U:%a "$agent_home/.config/systemd/user")" = root:755
+check "the agent's config and data parents are sticky and root-owned" \
+    bash -c 'test "$(stat -c %U:%a "$0")" = root:1777' "$agent_home/.config"
+check "the agent's data parent is sticky and root-owned" \
+    bash -c 'test "$(stat -c %U:%a "$0")" = root:1777' "$agent_home/.local"
+check "the agent's shared data directory is sticky and root-owned" \
+    bash -c 'test "$(stat -c %U:%a "$0")" = root:1777' "$agent_home/.local/share"
+for path in "$agent_home/.config/containers" \
+    "$agent_home/.config/containers/systemd" "$agent_home/.config/systemd" \
+    "$agent_home/.local/share/systemd" "$agent_home/.local/share/systemd/user"; do
+    check "the agent unit path $path is root-owned" \
+        test "$(stat -c %U:%a "$path")" = root:755
+done
+
+# --- local-first clients and the gate ---------------------------------------
+
+check "the CLI defaults to the local endpoint" \
+    grep -q '^local_url=http://127.0.0.1:49374' "$owner_home/.local/bin/opencode"
+check "the CLI remote is an explicit opt-in" \
+    grep -q 'OPENCODE_REMOTE' "$owner_home/.local/bin/opencode"
+# Rune is a desktop-linux client; the server host has no AppImage to inspect.
+if [ "$host" = smorespro ]; then
+    check "Rune selects the local endpoint" \
+        grep -q -- '--select "$local_url"' "$owner_home/.local/bin/opencode-rune"
+fi
+check "the owner apply consumes the deploy ref" \
+    grep -q 'origin/deploy' "$owner_home/.local/bin/git-fetch-all"
+
+# --- the assistant's config and egress (smortress only) ---------------------
+
+if [ "$host" = smortress ]; then
     assistant_config=/var/lib/state/agent/local/.config/opencode/opencode.json
     assistant_instructions=/var/lib/state/agent/local/.config/opencode/AGENTS.md
     check "the assistant config is 444" \

@@ -73,7 +73,7 @@ con.commit()
 PY
 }
 
-@test "a fresh store seeds this machine, smortress, and the assistant, defaulting to smortress" {
+@test "a fresh store seeds this machine, smortress, and the assistant, defaulting to this machine" {
     run env OPENCODE_RUNE_APPIMAGE="$app" OPENCODE_SERVER_URL=https://parent.test \
         OPENCODE_SERVER_PASSWORD=parent-pw sh "$wrapper"
     assert_success
@@ -94,7 +94,7 @@ assert entries[sys.argv[3]]["displayName"] == "smortress", entries
 assert entries[sys.argv[3]]["http"]["password"] == "coding-pw", entries
 assert entries[sys.argv[4]]["displayName"] == "assistant", entries
 assert entries[sys.argv[4]]["http"]["password"] == "assistant-pw", entries
-assert doc["layout"]["home"]["selection"]["server"] == sys.argv[3], doc
+assert doc["layout"]["home"]["selection"]["server"] == sys.argv[2], doc
 PY
     assert_success
     run stat -c '%a' "$data" "$data/opencode.global.dat"
@@ -102,7 +102,7 @@ PY
 600"
 }
 
-@test "an existing store gains all three servers and defaults Home to smortress" {
+@test "an existing store gains all three servers and defaults Home to this machine" {
     make_store
     run env OPENCODE_RUNE_APPIMAGE="$app" sh "$wrapper"
     assert_success
@@ -124,7 +124,7 @@ assert list(entries) == sys.argv[2:5], entries
 assert entries[sys.argv[2]]["http"]["password"] == "coding-pw", entries
 assert entries[sys.argv[3]]["http"]["password"] == "coding-pw", entries
 assert entries[sys.argv[4]]["http"]["password"] == "assistant-pw", entries
-assert layout["home"]["selection"]["server"] == sys.argv[3], layout
+assert layout["home"]["selection"]["server"] == sys.argv[2], layout
 PY
     assert_success
 }
@@ -150,7 +150,7 @@ PY
     put_state layout '{"home":{"selection":{"server":"sidecar"}}}'
     run env OPENCODE_RUNE_APPIMAGE="$app" sh "$wrapper"
     assert_success
-    run python3 - "$db" "$agent_url" <<'PY'
+    run python3 - "$db" "$local_url" <<'PY'
 import json, sqlite3, sys
 
 con = sqlite3.connect(sys.argv[1])
@@ -241,7 +241,7 @@ PY
     make_store
     run env OPENCODE_RUNE_APPIMAGE="$app" sh "$wrapper"
     assert_success
-    run python3 - "$db" "$agent_url" <<'PY'
+    run python3 - "$db" "$local_url" <<'PY'
 import json, sqlite3, sys
 
 con = sqlite3.connect(sys.argv[1])

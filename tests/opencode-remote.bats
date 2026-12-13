@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
-# opencode: the personal-machine default points at smortress, and the local
-# service is one environment variable or one command away.
+# opencode: the personal-machine default points at this machine's local agent
+# server; the smortress remote is one environment variable away.
 load helpers
 
 setup() {
@@ -39,15 +39,27 @@ password_file() { printf '%s/.config/opencode/remote-password' "$home"; }
 assistant_password_file() { printf '%s/.config/opencode/assistant-password' "$home"; }
 local_service() { printf 'local-pw\n' >"$(password_file)"; }
 
-@test "the default runs the installed binary against the agent server" {
+@test "the default runs the installed binary against the local agent server" {
     printf 'pw-test\n' >"$(password_file)"
+    export FAKE_SERVICE_UP=1
     run sh "$script" run hello
+    assert_success
+    run cat "$CALLS"
+    assert_line 'arg=--server'
+    assert_line 'arg=http://127.0.0.1:49374'
+    assert_line 'arg=run'
+    assert_line 'arg=hello'
+    assert_line 'password=pw-test'
+}
+
+@test "OPENCODE_REMOTE=1 selects the smortress agent server" {
+    printf 'pw-test\n' >"$(password_file)"
+    run env OPENCODE_REMOTE=1 sh "$script" run hello
     assert_success
     run cat "$CALLS"
     assert_line 'arg=--server'
     assert_line 'arg=https://agent.stonecat-jazz.ts.net'
     assert_line 'arg=run'
-    assert_line 'arg=hello'
     assert_line 'password=pw-test'
 }
 
@@ -60,6 +72,16 @@ local_service() { printf 'local-pw\n' >"$(password_file)"; }
     assert_line 'arg=--server'
     assert_line 'arg=http://127.0.0.1:49374'
     assert_line 'password=local-pw'
+}
+
+@test "smortress keeps the local endpoint even when OPENCODE_REMOTE=1" {
+    local_service
+    export FAKE_SERVICE_UP=1
+    run env FAKE_HOSTNAME=smortress OPENCODE_REMOTE=1 sh "$script" run hello
+    assert_success
+    run cat "$CALLS"
+    assert_line 'arg=http://127.0.0.1:49374'
+    refute_line 'arg=https://agent.stonecat-jazz.ts.net'
 }
 
 @test "OPENCODE_LOCAL=1 uses the agent's local service" {
@@ -153,9 +175,9 @@ local_service() { printf 'local-pw\n' >"$(password_file)"; }
     assert_line 'arg=--help'
 }
 
-@test "the URL can be overridden without editing the script" {
+@test "the remote URL can be overridden without editing the script" {
     printf 'pw-test\n' >"$(password_file)"
-    run env OPENCODE_REMOTE_URL=https://example.test sh "$script" run hello
+    run env OPENCODE_REMOTE=1 OPENCODE_REMOTE_URL=https://example.test sh "$script" run hello
     assert_success
     run cat "$CALLS"
     assert_line 'arg=https://example.test'
@@ -164,7 +186,7 @@ local_service() { printf 'local-pw\n' >"$(password_file)"; }
 @test "a missing password names the file and runs nothing" {
     run sh "$script" run hello
     assert_failure
-    assert_output --partial "no server password at $home/.config/opencode/remote-password"
+    assert_output --partial "no coding-server password at $home/.config/opencode/remote-password"
     assert_output --partial "OPENCODE_SERVICE_PASSWORD"
     run test -e "$CALLS"
     assert_failure

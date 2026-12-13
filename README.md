@@ -150,7 +150,7 @@ them into mode-600 files that only their one consumer reads.
 | `GITHUB_PERSONAL_PAT` | fine-grained: Contents read/write on my repos, Issues read/write on `smores56/ai-sdlc-state` | `~/.config/gh/token` on personal machines |
 | `SMORTRESS_SSH_KEY` | one ECDSA P-384 private key for `ssh smortress` (the interim type until the fleet's sshd parses the ML-DSA hybrid); revoking a laptop is a tailnet change, rotating the key one sops edit | `~/.ssh/id_smortress`, mode 600 |
 | `ZELLIJ_WEB_TOKEN` | the smortress web terminal's login token (`zellij web --create-token`); it never expires, so this file is the one credential a machine keeps | `~/.config/zellij/web-token`, mode 600, read by `zellij-remote` |
-| `OPENCODE_SERVICE_PASSWORD` | the coding OpenCode server's password (the host service the phone pairs with at `agent.*`) | `~/.config/opencode/remote-password`, mode 600, read by the `opencode` remote shim and Rune's seed helper |
+| `OPENCODE_SERVICE_PASSWORD` | the coding OpenCode server's password (this machine's agent server and the phone's `agent.*` route) | `~/.config/opencode/remote-password`, mode 600, read by the `opencode` shim and Rune's seed helper |
 | `OPENCODE_ASSISTANT_PASSWORD` | the assistant OpenCode server's password, the same value as homelab's `agent-ui-assistant-password.yaml` | `~/.config/opencode/assistant-password`, mode 600, read by the `opencode-assistant` shim and Rune's seed helper |
 
 `ZELLIJ_WEB_TOKEN` is optional: a cipher without it leaves no token file and
@@ -185,14 +185,14 @@ merges the
 `~/.claude/skills`.
 
 On a personal machine `opencode` is a shim in `~/.local/bin`: it runs the owner's
-installed binary against `https://agent.stonecat-jazz.ts.net` with the coding
-password above. `opencode-assistant` is its sibling for
-`https://assistant.stonecat-jazz.ts.net`, with its own password file and no
-fallback to the coding one. On `smortress` the coding server is the `agent`
-account's user unit; `OPENCODE_LOCAL=1` or `opencode-local` connects to the
-agent server at 49374 with the coding password, and fails rather than starting
-a second server as the owner. An explicit `opencode serve` or `--standalone` is
-the owner's own command; the default and CLI-local paths use the agent server.
+installed binary against this machine's agent server at `127.0.0.1:49374` with
+the coding password above, so it works with the tailnet down.
+`OPENCODE_REMOTE=1` (or an explicit `--server`) opts into
+`https://agent.stonecat-jazz.ts.net`; `smortress` always uses its local
+endpoint. `opencode-local` is a named alias for the local path, and a stopped
+server is an error rather than a second server as the owner.
+`opencode-assistant` is its sibling for `https://assistant.stonecat-jazz.ts.net`,
+with its own 600 password file and no fallback to the coding one.
 The work Mac has no remote route: there `opencode`
 is the local client, and its `a` abbreviation runs it. On a personal machine
 `a` is the coding server, `al` this machine's local service, and `as` the
@@ -203,14 +203,15 @@ the remote CLI needs a working directory the container also has. Run a smoke
 turn from `/tmp`; in Rune, select a server-side directory
 (`/srv/files`) for a real session.
 
-The agent boundary is checked live on each host with
-`sudo scripts/check-agent-boundary.sh`: the account and shared repos, the
-owner's `~/Sync` and client stores, the assistant password, the data plane and
-assistant mounts, the coding servers, and the TinyFish query filter. The script
-is root-run because
-the negative checks use `runuser -u agent`, `podman exec` and the proxy journal.
-The setup and proof live in the agent-writable checkout; review them before
-running with `sudo`.
+The boundary is checked live on each host with
+`sudo scripts/check-agent-boundary.sh`: the private `agent` account and its own
+group, the owner's 700 home with the agent allowed only into `~/Documents`, the
+agent's home read-only to the owner, `/srv` back on `smores`, the separate
+`assistant` principal on smortress and its `/srv` ACLs, the coding container's
+netns and mounts, the local-first default, the deploy ref, and the TinyFish
+query filter. The script is root-run because the negative checks use `runuser`,
+`getfacl`, `podman inspect` and the proxy journal. The setup and proof live in
+the owner's checkout; review them before running with `sudo`.
 
 The laptop GUI is OpenCode Rune. `opencode-rune` runs the Rune AppImage from
 `~/Applications` over all three servers: this machine's agent service at 49374,
@@ -218,12 +219,13 @@ the coding server at `agent.*`, and the assistant. It exports
 `OPENCODE_NO_LOCAL_SERVER=1` so the app never starts a coding server as the
 owner, and `opencode-rune-seed` writes the three HTTP entries and their
 passwords into Rune's SQLite store before launch (the launcher follows the
-installed AppImage's channel folder; `OPENCODE_RUNE_DATA_DIR` overrides it). A fresh
-store selects the coding server for Home; a local or assistant selection the
-user makes later is kept, and a store the running app holds is left for the
-next launch. The retired Electron app is gone: its launcher, seed helper and
-desktop entry are pruned, and an apply removes the old AppImages.
-`OPENCODE_LOCAL=1` and `smortress` skip the remote part for the CLI.
+installed AppImage's channel folder; `OPENCODE_RUNE_DATA_DIR` overrides it). A
+fresh store selects this machine's local agent server for Home; a remote or
+assistant selection the user makes later is kept, and a store the running app
+holds is left for the next launch. The retired Electron app is gone: its
+launcher, seed helper and desktop entry are pruned, and an apply removes the
+old AppImages only after the Rune AppImage is installed (the pre-dotfiles hook
+refuses otherwise).
 
 Each server carries one project: its own home (the coding server's is the
 `agent` account's home). `mise run opencode:projects` names it `agent` on the

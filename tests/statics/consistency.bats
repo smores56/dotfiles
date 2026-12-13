@@ -96,10 +96,10 @@ load ../helpers
     assert_success
 }
 
-# The agent may write the checkout; the installed client files must not change
+# The owner may write the checkout; the installed client files must not change
 # under the owner until an apply. Every source under the client config and every
 # OpenCode launcher is a copy with a fixed mode, so a newly added client file
-# cannot silently deploy as an agent-writable link.
+# cannot silently deploy as a live link.
 @test "every OpenCode client source is a fixed-mode copy" {
     command -v python3 >/dev/null || skip "python3 is not installed"
     python3 -c 'import tomllib' >/dev/null 2>&1 || skip "python3 has no tomllib"

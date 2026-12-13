@@ -1310,9 +1310,17 @@ EOF
     : >"$base/mise.calls"
 }
 
+# The owner's apply consumes the gate's protected `deploy`, not `main`.
 push_dotfiles_change() {
     git -C "$base/other" -c user.email=a@b -c user.name=a commit -q --allow-empty -m "$1"
-    git -C "$base/other" push -q origin HEAD
+    git -C "$base/other" push -q origin HEAD:deploy
+}
+
+# push_dotfiles_main(): a commit the gate has not promoted. It must not reach
+# the apply.
+push_dotfiles_main() {
+    git -C "$base/other" -c user.email=a@b -c user.name=a commit -q --allow-empty -m main-only
+    git -C "$base/other" push -q origin HEAD:main
 }
 
 fetch_all() { # fetch_all <extra env...>: the job as a timer runs it
@@ -1361,10 +1369,33 @@ apply_marker() { printf '%s' "$base/home/.local/state/dotfiles-apply.failed"; }
     push_dotfiles_change two
     run fetch_all
     assert_success
+    # The deploy ref moved, but ~/.config/mise now names src, not work: work
+    # follows its own main upstream and the apply stays with the moved checkout.
     run git -C "$base/work" rev-parse HEAD
-    assert_output "$(git -C "$base/other" rev-parse HEAD)"
+    assert_output "$(git -C "$base/src" rev-parse HEAD)"
     run cat "$base/mise.calls"
     assert_output ""
+}
+
+
+@test "the fetch script applies only the protected deploy ref, never main" {
+    apply_fixture deploy-gate
+    push_dotfiles_main
+    run fetch_all
+    assert_success
+    # main moved, deploy did not: no fast-forward and no apply.
+    run git -C "$base/work" rev-parse HEAD
+    assert_output "$(git -C "$base/src" rev-parse HEAD)"
+    run cat "$base/mise.calls"
+    assert_output ""
+    # The gate promotes the same commit to deploy; now the apply runs.
+    git -C "$base/other" push -q origin HEAD:deploy
+    run fetch_all
+    assert_success
+    run git -C "$base/work" rev-parse HEAD
+    assert_output "$(git -C "$base/other" rev-parse HEAD)"
+    run grep -c '^args=' "$base/mise.calls"
+    assert_output 1
 }
 
 @test "the fetch script leaves a marker with the first error when the apply fails" {
@@ -1752,4 +1783,14 @@ EOF
         "$mise_bin" -C "$h" exec -- sh -c 'printf "%s|%s\n" "$MISE_ENV" "$PLATFORM_ENV_TEST"'
     assert_success
     assert_output "desktop-linux,personal|1"
+}
+
+# The retired Electron client is removed by the dotfiles step. The last GUI must
+# not disappear before Rune is installed.
+@test "the pre-dotfiles hook keeps the Electron client until Rune is installed" {
+    run grep -qF 'install OpenCode-Rune.AppImage before the apply removes' \
+        "$dotfiles_root/global/conf.d/bootstrap.toml"
+    assert_success
+    run grep -qF 'OpenCode-Rune.AppImage' "$dotfiles_root/global/conf.d/bootstrap.toml"
+    assert_success
 }
