@@ -70,6 +70,8 @@ setup() {
     assert_success
     run grep -qF 'AutoUpdate=registry' "$script"
     assert_success
+    run grep -qF 'UMask=0002' "$script"
+    assert_success
     run grep -qF 'PublishPort=127.0.0.1:49374:49374' "$script"
     assert_success
     run grep -qF 'UserNS=keep-id:uid=1000,gid=1000' "$script"

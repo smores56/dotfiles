@@ -73,7 +73,7 @@ check "the agent cannot read ~/Repos" \
     runuser -u agent -- test ! -r "$owner_home/Repos"
 doc_proof=$owner_home/Documents/.boundary.$$
 check "the owner edits a file the agent created" \
-    bash -c 'runuser -u agent -- sh -c "f=\"\$1\"; : >\"\$f\"" &&
+    bash -c 'runuser -u agent -- sh -c "umask 002; f=\"\$1\"; : >\"\$f\"" &&
              runuser -u smores -- sh -c "printf x >>\"\$1\"" &&
              rm -f "$1"' _ "$doc_proof"
 check "the agent cannot read ~/Sync" \

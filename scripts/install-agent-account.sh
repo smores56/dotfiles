@@ -397,6 +397,9 @@ DropCapability=ALL
 Restart=always
 RestartSec=5
 TimeoutStopSec=30
+# Agent-created files in ~/Documents are shared with the owner; 022 would leave
+# the inherited owner ACL read-only.
+UMask=0002
 
 [Install]
 WantedBy=default.target
