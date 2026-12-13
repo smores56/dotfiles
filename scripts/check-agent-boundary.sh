@@ -210,8 +210,10 @@ check "the coding Quadlet is root-owned and not a symlink" \
     "$agent_home/.config/containers/systemd/agent-coding.container"
 check "the agent user unit directory is root-owned" \
     test "$(stat -c %U:%a "$agent_home/.config/systemd/user")" = root:755
-for path in "$agent_home/.config/containers" \
-    "$agent_home/.config/containers/systemd" "$agent_home/.config/systemd" \
+check "the agent can write its podman config directory" \
+    test "$(stat -c %U "$agent_home/.config/containers")" = agent
+for path in "$agent_home/.config/containers/systemd" \
+    "$agent_home/.config/systemd" \
     "$agent_home/.local/share/systemd" "$agent_home/.local/share/systemd/user"; do
     check "the agent unit path $path is root-owned" \
         test "$(stat -c %U:%a "$path")" = root:755

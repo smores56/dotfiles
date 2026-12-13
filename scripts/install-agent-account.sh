@@ -96,6 +96,20 @@ else
     run groupadd --system "$agent_group"
 fi
 
+# Stop the user manager and every agent process before changing the account or
+# its subordinate IDs. usermod refuses while the account has a live process,
+# and the manager would otherwise keep the old primary group.
+if getent passwd agent >/dev/null 2>&1; then
+    agent_uid=$(id -u agent)
+    if [ "$dry_run" = false ]; then
+        run loginctl terminate-user agent 2>/dev/null || true
+        run systemctl stop "user@$agent_uid.service" 2>/dev/null || true
+        run pkill -u agent 2>/dev/null || true
+    else
+        printf 'would: terminate the agent manager and its processes\n'
+    fi
+fi
+
 if getent passwd agent >/dev/null 2>&1; then
     if [ "$(id -gn agent)" != "$agent_group" ]; then
         run usermod --gid "$agent_group" agent
@@ -112,17 +126,47 @@ fi
 
 agent_uid=$(id -u agent 2>/dev/null || printf '<uid>')
 
-# The user manager keeps the primary group it started with. Changing the
-# account's gid is not enough: terminate the old manager and every agent
-# process before the group change takes effect, or the coding container and its
-# updater inherit the owner's group.
-if [ "$dry_run" = false ]; then
-    run loginctl terminate-user agent 2>/dev/null || true
-    run systemctl stop "user@$agent_uid.service" 2>/dev/null || true
-    run pkill -u agent 2>/dev/null || true
-else
-    printf 'would: terminate the agent manager and its processes\n'
-fi
+# Rootless podman maps the image's users and groups into the agent's user
+# namespace. A system account has no subordinate range by default, so a pull
+# fails on an image-owned gid (the runtime image's /etc/gshadow is gid 42).
+# The next free 65536 block, after every range already mapped: smores and
+# the agent must not share subordinate UIDs.
+next_subid() { # file
+    # /etc/subuid rows are user:start:count, not user:start-end.
+    awk -F: '{end = $2 + $3 - 1; if (end > max) max = end}
+        END {print (max ? max + 1 : 524288)}' "$1" 2>/dev/null || printf 524288
+}
+subid_free() { # file start end
+    awk -F: -v s="$2" -v e="$3" '
+        $1 != "agent" {
+            start = $2 + 0
+            end = start + $3 - 1
+            if (s <= end && e >= start) bad = 1
+        }
+        END { exit bad ? 1 : 0 }' "$1"
+}
+ensure_subid() { # file subuid|subgid
+    file=$1
+    kind=$2
+    current_start=$(awk -F: '$1 == "agent" {print $2}' "$file" 2>/dev/null || true)
+    current_count=$(awk -F: '$1 == "agent" {print $3}' "$file" 2>/dev/null || true)
+    if [ -n "$current_start" ]; then
+        current="$current_start-$((current_start + current_count - 1))"
+        subid_free "$file" "$current_start" "$((current_start + current_count - 1))" &&
+            return 0
+        # An old shared range is a collision even when the entry exists. Delete
+        # it before the rootless store is reset, then allocate a fresh block.
+        run usermod "--del-${kind}s" "$current" agent
+    fi
+    start=$(next_subid "$file")
+    while ! subid_free "$file" "$start" "$((start + 65535))"; do
+        start=$((start + 65536))
+    done
+    run usermod "--add-${kind}s" "$start-$((start + 65535))" agent
+}
+ensure_subid /etc/subuid subuid
+ensure_subid /etc/subgid subgid
+
 
 # The agent may have left symlinks in its home from an earlier compromise. Check
 # every path root is about to create or own before touching it.
@@ -157,8 +201,8 @@ run install -d -m 0700 -o agent -g "$agent_group" "$agent_home/.config"
 run install -d -m 0755 -o agent -g "$agent_group" "$agent_home/.local" \
     "$agent_home/.local/share"
 run install -d -m 0755 -o root -g root "$agent_home/.config/systemd" \
-    "$agent_home/.config/systemd/user" "$agent_home/.config/containers" \
-    "$agent_home/.config/containers/systemd" "$agent_home/.config/environment.d" \
+    "$agent_home/.config/systemd/user" "$agent_home/.config/containers/systemd" \
+    "$agent_home/.config/environment.d" \
     "$agent_home/.local/share/systemd" "$agent_home/.local/share/systemd/user"
 
 # The old rootless store may hold image layers unpacked while the home ACL was
@@ -224,47 +268,6 @@ if cat /etc/sudoers /etc/sudoers.d/* 2>/dev/null | sed 's/#.*//' |
     grep -qE '(^|[[:space:],])agent([[:space:],]|$)'; then
     die "a sudoers entry names agent; remove it before continuing"
 fi
-
-# Rootless podman maps the image's users and groups into the agent's user
-# namespace. A system account has no subordinate range by default, so a pull
-# fails on an image-owned gid (the runtime image's /etc/gshadow is gid 42).
-# The next free 65536 block, after every range already mapped: smores and
-# the agent must not share subordinate UIDs.
-next_subid() { # file
-    # /etc/subuid rows are user:start:count, not user:start-end.
-    awk -F: '{end = $2 + $3 - 1; if (end > max) max = end}
-        END {print (max ? max + 1 : 524288)}' "$1" 2>/dev/null || printf 524288
-}
-subid_free() { # file start end
-    awk -F: -v s="$2" -v e="$3" '
-        $1 != "agent" {
-            start = $2 + 0
-            end = start + $3 - 1
-            if (s <= end && e >= start) bad = 1
-        }
-        END { exit bad ? 1 : 0 }' "$1"
-}
-ensure_subid() { # file subuid|subgid
-    file=$1
-    kind=$2
-    current_start=$(awk -F: '$1 == "agent" {print $2}' "$file" 2>/dev/null || true)
-    current_count=$(awk -F: '$1 == "agent" {print $3}' "$file" 2>/dev/null || true)
-    if [ -n "$current_start" ]; then
-        current="$current_start-$((current_start + current_count - 1))"
-        subid_free "$file" "$current_start" "$((current_start + current_count - 1))" &&
-            return 0
-        # An old shared range is a collision even when the entry exists. Delete
-        # it before the rootless store is reset, then allocate a fresh block.
-        run usermod "--del-${kind}s" "$current" agent
-    fi
-    start=$(next_subid "$file")
-    while ! subid_free "$file" "$start" "$((start + 65535))"; do
-        start=$((start + 65536))
-    done
-    run usermod "--add-${kind}s" "$start-$((start + 65535))" agent
-}
-ensure_subid /etc/subuid subuid
-ensure_subid /etc/subgid subgid
 
 # The user manager executes a binary under the home; label the tree so SELinux
 # permits it, matching the owner's home label.
@@ -349,7 +352,9 @@ fi
 # removed slirp4netns; pasta assumes --no-map-gw), with the port published on the
 # host loopback only. The owner's ~/Repos, /srv and ~/Sync are not in the
 # container; the agent's own checkouts live under its home.
-run install -d -m 0755 -o root -g root "$agent_home/.config/containers"
+# Podman writes ~/.config/containers/podman as the agent; the Quadlet directory
+# inside it stays root-owned.
+run install -d -m 0755 -o agent -g "$agent_group" "$agent_home/.config/containers"
 run install -d -m 0755 -o root -g root "$agent_quadlet"
 if [ "$dry_run" = true ]; then
     printf 'would: write %s/agent-coding.container (image %s)\n' "$agent_quadlet" "$agent_image"

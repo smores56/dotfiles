@@ -139,6 +139,8 @@ setup() {
     assert_success
     run grep -qF 'install -d -m 0755 -o root -g root "$agent_home/.config/systemd"' "$script"
     assert_success
+    run grep -qF 'install -d -m 0755 -o agent -g "$agent_group" "$agent_home/.config/containers"' "$script"
+    assert_success
     run grep -qF '"$agent_home/.local/share/systemd" "$agent_home/.local/share/systemd/user"' "$script"
     assert_success
 }
