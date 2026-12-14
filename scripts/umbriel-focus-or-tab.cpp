@@ -1,6 +1,7 @@
 #include <nlohmann/json.hpp>
 
 #include <array>
+#include <cerrno>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -13,6 +14,11 @@
 
 namespace {
   using json = nlohmann::json;
+
+  int fail(const std::string& message) {
+    std::fprintf(stderr, "umbriel-focus-or-tab: %s\n", message.c_str());
+    return 1;
+  }
 
   std::string socketPath() {
     if (const char* path = std::getenv("UMBRIEL_SOCKET"); path != nullptr && *path != '\0') {
@@ -46,24 +52,32 @@ namespace {
   int run(std::string_view direction) {
     const bool left = direction == "left";
     const std::string path = socketPath();
+    if (path.empty()) {
+      return fail("UMBRIEL_SOCKET, XDG_RUNTIME_DIR and WAYLAND_DISPLAY are not set");
+    }
     if (path.size() >= sizeof(sockaddr_un::sun_path)) {
-      return 1;
+      return fail("the socket path is too long: " + path);
     }
     const int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
     if (fd < 0) {
-      return 1;
+      return fail(std::string("socket: ") + std::strerror(errno));
     }
     const auto finish = [fd](int code) { close(fd); return code; };
     sockaddr_un addr{};
     addr.sun_family = AF_UNIX;
     std::memcpy(addr.sun_path, path.data(), path.size());
     if (connect(fd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) < 0) {
-      return finish(1);
+      const std::string reason = std::strerror(errno);
+      return finish(fail("connect " + path + ": " + reason));
     }
 
-    const json windows = json::parse(exchange(fd, {{"cmd", "windows"}}), nullptr, false);
+    const std::string reply = exchange(fd, {{"cmd", "windows"}});
+    if (reply.empty()) {
+      return finish(fail("the windows query failed on " + path));
+    }
+    const json windows = json::parse(reply, nullptr, false);
     if (windows.is_discarded() || !windows.contains("ok") || !windows["ok"].is_array()) {
-      return finish(1);
+      return finish(fail("the windows reply is not a window listing"));
     }
     // `active` is the seat focus; `focused` is the workspace's remembered
     // focus when no window holds the seat. The native actions use the same
@@ -104,7 +118,10 @@ namespace {
       }
     }
 
-    return finish(exchange(fd, {{"cmd", "action"}, {"action", action}}).empty() ? 1 : 0);
+    if (exchange(fd, {{"cmd", "action"}, {"action", action}}).empty()) {
+      return finish(fail("the action request failed"));
+    }
+    return finish(0);
   }
 } // namespace
 
