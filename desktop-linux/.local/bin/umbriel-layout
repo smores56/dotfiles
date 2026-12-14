@@ -5,9 +5,9 @@
 # extra browser windows and remote Zellij sessions stay where they are.
 #
 # This is a hotkey path, so it reads the compositor once, plans the whole
-# restore from that snapshot, and sends only the actions the snapshot says are
-# pending. A second press on an already-restored layout costs two queries and
-# three actions, not a replay of the entire arrangement.
+# restore from that snapshot, and sends nothing when the layout is already
+# exact. A second press on an already-restored layout costs three parallel
+# queries and one jq pass, not a replay of the entire arrangement.
 set -eu
 
 umbriel=${UMBRIEL_BIN:-umbriel}
@@ -39,9 +39,9 @@ command -v "$jq" >/dev/null 2>&1 || {
     exit 1
 }
 
-# Each query costs about 30 ms and the compositor answers the two connections
-# independently, so read windows and workspaces together. The temp dir is
-# removed on every exit path.
+# Each query costs about 30 ms and the compositor answers the connections
+# independently, so read windows, workspaces and outputs together. The temp
+# dir is removed on every exit path.
 tmp_dir=$(mktemp -d) || {
     printf 'umbriel-layout: mktemp failed\n' >&2
     exit 1
@@ -53,11 +53,15 @@ snapshot() {
     windows_pid=$!
     "$umbriel" workspaces --json >"$tmp_dir/workspaces" 2>/dev/null &
     workspaces_pid=$!
-    wait "$windows_pid" "$workspaces_pid" || true
+    "$umbriel" outputs --json >"$tmp_dir/outputs" 2>/dev/null &
+    outputs_pid=$!
+    wait "$windows_pid" "$workspaces_pid" "$outputs_pid" || true
     state_windows=$(cat "$tmp_dir/windows" 2>/dev/null || true)
     state_workspaces=$(cat "$tmp_dir/workspaces" 2>/dev/null || true)
+    state_outputs=$(cat "$tmp_dir/outputs" 2>/dev/null || true)
     [ -n "$state_windows" ] || state_windows='[]'
     [ -n "$state_workspaces" ] || state_workspaces='[]'
+    [ -n "$state_outputs" ] || state_outputs='[]'
 }
 
 action() { "$umbriel" msg "$@" >/dev/null 2>&1 || true; }
@@ -134,7 +138,7 @@ desktop_value() {
     return 0
 }
 
-# facts_filter: one pass over the two snapshots. It returns, in order:
+# facts_filter: one pass over the three snapshots. It returns, in order:
 # browser, Zellij and Rune ids; target workspace name and layout; whether the
 # pointer workspace is the target; on-workspace and floating bits; the
 # arrangement facts the action planner needs; and which of the three windows
@@ -148,6 +152,7 @@ facts_filter() {
         . as $states
         | ($states[0] | payload) as $windows
         | ($states[1] | payload) as $workspaces
+        | ($states[2] | payload) as $outputs
         | [ $windows[] | select(((.title // "") | startswith(".zj-panel")) | not) ] as $views
         | ( [ $views[] | select(((.app_id // "") | ascii_downcase) == ($class | ascii_downcase)) ] | .[0] // null ) as $browser
         | ( [ $views[] | select((.app_id // "") | test("^dev[.]zellij[.]Zellij$"; "i")) ] | .[0] // null ) as $zellij
@@ -177,25 +182,25 @@ facts_filter() {
            and $zellij.column == $rune.column) as $grouped
         | ($grouped and ($zellij.tabbed == true) and ($rune.tabbed == true)) as $tabbed
         | ($grouped and ($zellij.column == $maxcol)) as $work_last
-        | ($zellij_on and $rune_on and $scrolling and (($zellij.column // -1) >= 0)
-           and ($rune.column == ($zellij.column + 1)) and ($rune.column == $maxcol)) as $adjacent_last
-        | ($zellij_on and $scrolling and (($zellij.column // -1) == $maxcol)) as $zellij_last
-        | ($rune_on and $scrolling and (($rune.column // -1) == $maxcol)) as $rune_last
         | (($browser.w // 0) | floor) as $browser_w
         | ((($zellij.w // ($rune.w // 0))) | floor) as $work_w
         | ($browser_w > 0 and $work_w > 0
            and ((($browser_w - $work_w) | if . < 0 then -. else . end) <= 4)) as $widths_equal
+        | (($ws.output // "") as $out
+           | [ $outputs[] | select(.name == $out) ][0].usable_area.width // 0
+           | floor) as $usable
+        | ($widths_equal and $usable > 0
+           and (($browser_w + $work_w) >= ($usable * 95 / 100))) as $half_widths
         | [ ($browser.id // ""), ($zellij.id // ""), ($rune.id // ""), $wsname, $layout,
             ($pointer_on | bit), ($browser_on | bit), ($zellij_on | bit), ($rune_on | bit),
             (if ($browser.floating // false) then 1 else 0 end),
             (if ($zellij.floating // false) then 1 else 0 end),
             (if ($rune.floating // false) then 1 else 0 end),
             ($browser_first | bit), ($grouped | bit), ($tabbed | bit), ($work_last | bit),
-            ($adjacent_last | bit), ($zellij_last | bit), ($rune_last | bit),
             (if ($browser.active // false) then 1 else 0 end),
             (if ($zellij.active // false) then 1 else 0 end),
             (if ($rune.active // false) then 1 else 0 end),
-            ($ws.output // ""), $browser_w, $work_w, ($widths_equal | bit)
+            ($half_widths | bit)
           ] | join("\u001f")
     '
 }
@@ -204,11 +209,10 @@ facts_filter() {
 read_facts() {
     b_id='' z_id='' r_id='' ws='' layout='' pointer_on=''
     b_on='' z_on='' r_on='' b_float='' z_float='' r_float=''
-    b_first='' grouped='' tabbed='' work_last='' adjacent_last='' z_last='' r_last=''
-    b_active='' z_active='' r_active='' out='' b_width='' work_width='' widths_equal=''
+    b_first='' grouped='' tabbed='' work_last=''
+    b_active='' z_active='' r_active='' half_widths=''
     while IFS=$sep read -r b_id z_id r_id ws layout pointer_on b_on z_on r_on b_float z_float r_float \
-        b_first grouped tabbed work_last adjacent_last z_last r_last b_active z_active r_active \
-        out b_width work_width widths_equal; do
+        b_first grouped tabbed work_last b_active z_active r_active half_widths; do
         break
     done <<EOF
 $1
@@ -256,7 +260,7 @@ browser_class=$(desktop_value "$browser_desktop" StartupWMClass)
 # The initial snapshot decides what to launch. It is also the whole plan when
 # everything is already open.
 snapshot
-read_facts "$(printf '%s\n%s\n' "$state_windows" "$state_workspaces" | facts_filter || true)"
+read_facts "$(printf '%s\n%s\n%s\n' "$state_windows" "$state_workspaces" "$state_outputs" | facts_filter || true)"
 
 if [ -z "$b_id" ]; then
     if command -v xdg-open >/dev/null 2>&1; then
@@ -284,7 +288,7 @@ if [ -z "$b_id" ] || [ -z "$z_id" ] || [ -z "$r_id" ]; then
         state_workspaces=$("$umbriel" workspaces --json 2>/dev/null || true)
         [ -n "$state_workspaces" ] || state_workspaces='[]'
     fi
-    read_facts "$(printf '%s\n%s\n' "$state_windows" "$state_workspaces" | facts_filter || true)"
+    read_facts "$(printf '%s\n%s\n%s\n' "$state_windows" "$state_workspaces" "$state_outputs" | facts_filter || true)"
 fi
 
 [ -n "$b_id" ] || printf 'umbriel-layout: no %s window\n' "$browser_class" >&2
@@ -350,7 +354,7 @@ fi
 trust_facts=1
 if [ "$moved" = 1 ] || [ "$switched" = 1 ] || [ "$layout_changed" = 1 ]; then
     snapshot
-    read_facts "$(printf '%s\n%s\n' "$state_windows" "$state_workspaces" | facts_filter || true)"
+    read_facts "$(printf '%s\n%s\n%s\n' "$state_windows" "$state_workspaces" "$state_outputs" | facts_filter || true)"
     [ -n "$ws" ] || {
         printf 'umbriel-layout: no active workspace\n' >&2
         exit 1
@@ -409,106 +413,59 @@ tile() {
     fi
 }
 
-# Equal browser and work widths prove the two columns are the same fraction.
-# Add the outputs query only then; if together they fill the usable width, that
-# fraction is 0.5 and the four extent/focus actions can be skipped. Zellij is
+# Equal browser and work widths prove the two columns are the same fraction;
+# the outputs snapshot says whether together they fill the usable width. Then
+# both are already 0.5 and the arrangement actions can be skipped. Zellij is
 # still brought forward when it is not the shown tab.
-extents_ok=0
 if [ "$stable" = 1 ] && [ "$b_first" = 1 ] && [ "$grouped" = 1 ] &&
-    [ "$tabbed" = 1 ] && [ "$work_last" = 1 ] && [ "$widths_equal" = 1 ]; then
-    outputs=$("$umbriel" outputs --json 2>/dev/null || true)
-    [ -n "$outputs" ] || outputs='[]'
-    usable=$(printf '%s\n' "$outputs" | "$jq" -r --arg out "$out" '
-        (if type == "object" and has("ok") then .ok else . end)
-        | [ .[] | select(.name == $out) ][0].usable_area.width // 0
-        | floor' 2>/dev/null || true)
-    if [ -n "$usable" ] && [ "$usable" -gt 0 ] &&
-        [ $((b_width + work_width)) -ge $((usable * 95 / 100)) ]; then
-        extents_ok=1
-    fi
-fi
-if [ "$extents_ok" = 1 ]; then
+    [ "$tabbed" = 1 ] && [ "$work_last" = 1 ] && [ "$half_widths" = 1 ]; then
     if [ -n "$z_id" ]; then
         focus_unless "$z_id" || true
     fi
     exit 0
 fi
 
-# Browser: first column, half the viewport.
+# Not exact: replay the fixed sequence. It is the original arrangement, so it
+# is order-correct from any starting point; the fresh snapshot after the moves
+# only decides grouping and floating.
 if [ -n "$b_id" ]; then
     tile "$b_id" "$b_float"
     if focus_unless "$b_id"; then
-        if [ "$stable" = 1 ] && [ "$b_first" = 1 ]; then
-            :
-        else
-            action column-move-to-first
-        fi
+        action column-move-to-first
         action window-set-primary-extent 0.5
     fi
 fi
 
-# The work column: browser left, Zellij and OpenCode tabbed right, Zellij up
-# front. Moving both to the end first fixes their column order; consuming from
-# the right then folds OpenCode into Zellij's column as a tab. When the two are
-# already adjacent and last, one consume is enough.
+# Browser left, Zellij and OpenCode tabbed right, Zellij up front. Moving both
+# to the end fixes their column order; consuming from the right then folds
+# OpenCode into Zellij's column as a tab. An already grouped pair only needs
+# its column moved last and the display set.
 if [ -n "$z_id" ] && [ -n "$r_id" ]; then
     tile "$z_id" "$z_float"
     tile "$r_id" "$r_float"
-    if [ "$stable" = 1 ] && [ "$grouped" = 1 ]; then
-        if [ "$work_last" != 1 ]; then
-            if focus_unless "$z_id"; then
-                action column-move-to-last
-            fi
-        fi
-        if [ "$tabbed" != 1 ]; then
-            if focus_unless "$z_id"; then
-                action column-set-display tabbed
-            fi
-        fi
-    elif [ "$stable" = 1 ] && [ "$adjacent_last" = 1 ]; then
-        # Consume pulls the right column's shown entry, so put Rune on show
-        # there before returning focus to Zellij.
-        if focus_unless "$r_id"; then
-            if focus_unless "$z_id"; then
-                action window-consume-from-right
-                action column-set-display tabbed
-            fi
-        fi
-    else
+    if focus_unless "$z_id"; then
+        action column-move-to-last
+    fi
+    if [ "$grouped" != 1 ] && focus_unless "$r_id"; then
+        action column-move-to-last
         if focus_unless "$z_id"; then
-            action column-move-to-last
-        fi
-        rune_ready=0
-        if focus_unless "$r_id"; then
-            action column-move-to-last
-            rune_ready=1
-        fi
-        if [ "$rune_ready" = 1 ] && focus_unless "$z_id"; then
             action window-consume-from-right
-            action column-set-display tabbed
         fi
     fi
     if focus_unless "$z_id"; then
+        action column-set-display tabbed
         action window-set-primary-extent 0.5
     fi
 elif [ -n "$z_id" ]; then
     tile "$z_id" "$z_float"
-    if [ "$stable" != 1 ] || [ "$z_last" != 1 ]; then
-        if focus_unless "$z_id"; then
-            action column-move-to-last
-        fi
-    fi
     if focus_unless "$z_id"; then
+        action column-move-to-last
         action window-set-primary-extent 0.5
     fi
 elif [ -n "$r_id" ]; then
     tile "$r_id" "$r_float"
-    if [ "$stable" != 1 ] || [ "$r_last" != 1 ]; then
-        if focus_unless "$r_id"; then
-            action column-move-to-last
-        fi
-    fi
     if focus_unless "$r_id"; then
+        action column-move-to-last
         action window-set-primary-extent 0.5
     fi
 fi

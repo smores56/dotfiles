@@ -124,26 +124,22 @@ EOF
     assert_line 'opencode-rune'
 }
 
-@test "an already-restored layout sends only the extent writes" {
+@test "a layout without widths replays the arrangement" {
     export FAKE_WINDOWS="$(layout_windows)"
     run "$helper"
     assert_success
     run grep -c '^umbriel windows --json$' "$CALLS"
     assert_output 1
-    run grep -c '^umbriel workspaces --json$' "$CALLS"
-    assert_output 1
-    run grep -c '^umbriel msg ' "$CALLS"
-    assert_output 3
+    run grep -c '^umbriel msg window-set-primary-extent 0.5$' "$CALLS"
+    assert_output 2
     run cat "$CALLS"
     refute_line 'umbriel msg workspace-switch primary'
     refute_line 'umbriel msg workspace-set-layout scrolling'
-    refute_line 'umbriel msg column-move-to-first'
-    refute_line 'umbriel msg column-move-to-last'
     refute_line 'umbriel msg window-consume-from-right'
-    refute_line 'umbriel msg column-set-display tabbed'
+    assert_line 'umbriel msg column-move-to-first'
+    assert_line 'umbriel msg column-move-to-last'
+    assert_line 'umbriel msg column-set-display tabbed'
     assert_line 'umbriel msg window-focus term'
-    run tail -n 1 "$CALLS"
-    assert_output 'umbriel msg window-set-primary-extent 0.5'
 }
 
 @test "OpenCode is found by title when its app id is unknown" {
@@ -156,17 +152,6 @@ EOF
     run cat "$CALLS"
     assert_line 'umbriel msg window-focus rune'
     refute_line --partial 'opencode-rune'
-}
-
-@test "an already-tabbed work column is left alone" {
-    export FAKE_WINDOWS="$(layout_windows)"
-    run "$helper"
-    assert_success
-    run cat "$CALLS"
-    refute_line 'umbriel msg window-consume-from-right'
-    refute_line 'umbriel msg column-move-to-last'
-    refute_line 'umbriel msg column-set-display tabbed'
-    assert_line 'umbriel msg window-set-primary-extent 0.5'
 }
 
 @test "a stacked work column is tabbed without regrouping" {
@@ -280,7 +265,6 @@ EOF
     assert_output 1
     run cat "$CALLS"
     refute_line 'umbriel msg window-toggle-floating'
-    refute_line 'umbriel msg column-move-to-last'
     assert_line 'umbriel msg window-focus term'
 }
 
