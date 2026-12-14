@@ -238,9 +238,9 @@ lid_open = "umbriel msg output-enable eDP-1"
 # The machine's AI client: OpenCode Rune here, Claude on macOS.
 "Mod+A" = { action = "spawn umbriel-run-or-raise --mime x-scheme-handler/opencode", repeat = false }
 "Mod+B" = { action = "spawn umbriel-run-or-raise", repeat = false }
-# Up/Down stay native stack movement. Tabs follow the browser convention:
-# Mod+Ctrl+Tab steps forward, Mod+Ctrl+Shift+Tab steps back. Mod+Alt+Page is
-# kept as the old tabs-only alias.
+# Up/Down stay native stack movement. Mod+Left/Right walk the focused tab group
+# before the column/output edge; Mod+Ctrl+Tab stays the tabs-only step.
+# Mod+Alt+Page is kept as the old tabs-only alias.
 "Mod+Up" = "window-focus-or-output-up"
 "Mod+Down" = "window-focus-or-output-down"
 "Mod+Ctrl+Tab" = "column-focus-tab-next"
@@ -260,10 +260,12 @@ lid_open = "umbriel msg output-enable eDP-1"
 "Mod+Alt+P" = "dpms-off"
 "Mod+Alt+Escape" = { action = "shortcuts-inhibit-toggle", allow_when_inhibited = true }
 
-# Nav is Mod. Shift adds movement; Page targets the named workspaces.
-# Vim keys are the built-ins 1.0 no longer supplies implicitly.
-"Mod+Left" = "window-focus-or-output-left"
-"Mod+Right" = "window-focus-or-output-right"
+# Nav is Mod. Left/Right walk the focused tab group first, then fall through to
+# the neighbouring column/output through one window listing. Up/Down stay stack
+# movement. Shift adds movement; Page targets the named workspaces. Vim keys are
+# the built-ins 1.0 no longer supplies implicitly.
+"Mod+Left" = "spawn umbriel-focus-or-tab left"
+"Mod+Right" = "spawn umbriel-focus-or-tab right"
 "Mod+H" = "window-focus-left"
 "Mod+J" = "window-focus-down"
 "Mod+K" = "window-focus-up"

@@ -89,7 +89,12 @@ rm -f "${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles-bootstrap.needed"
 
 [tasks.bootstrap]
 description = "Install the pieces mise does not manage declaratively"
-depends = ["build:cbonsai", "build:yubikey-touch-detector", "install:zellij-bar-controller"]
+depends = [
+  "build:cbonsai",
+  "build:yubikey-touch-detector",
+  "build:umbriel-focus-or-tab",
+  "install:zellij-bar-controller",
+]
 dir = "{{ mise_config_dir | canonicalize | dirname }}"
 run = "sh scripts/bootstrap-task.sh"
 
@@ -100,6 +105,10 @@ run = 'MISE_ENV=build mise -C "{{ mise_config_dir | canonicalize | dirname }}" r
 [tasks."build:yubikey-touch-detector"]
 description = "Build the YubiKey touch detector from the pinned upstream source"
 run = 'MISE_ENV=build mise -C "{{ mise_config_dir | canonicalize | dirname }}" run yubikey-touch-detector-build'
+
+[tasks."build:umbriel-focus-or-tab"]
+description = "Build the tab-aware focus helper for Umbriel"
+run = 'MISE_ENV=build mise -C "{{ mise_config_dir | canonicalize | dirname }}" run umbriel-focus-or-tab-build'
 
 [tasks."install:zellij-bar-controller"]
 description = "Install the pinned Zellij bar controller plugin"

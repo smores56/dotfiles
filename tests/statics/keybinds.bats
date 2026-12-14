@@ -212,7 +212,7 @@ PY
 
 # Vertical focus walks tabs and rows together; rows-only and tabs-only remain
 # available as explicit fallbacks.
-@test "Mod+Up/Down stay stack movement and Mod+Ctrl+Tab cycles tabs" {
+@test "Mod+Up/Down stay stack movement and Mod+Left/Right walk tabs first" {
     run grep -qxF '"Mod+Up" = "window-focus-or-output-up"' "$umbriel"
     assert_success
     run grep -qxF '"Mod+Down" = "window-focus-or-output-down"' "$umbriel"
@@ -225,10 +225,17 @@ PY
     assert_success
     run grep -qxF '"Mod+Alt+Page_Down" = "column-focus-tab-next"' "$umbriel"
     assert_success
-    run grep -qF 'umbriel-focus' "$umbriel"
+    run grep -qxF '"Mod+Left" = "spawn umbriel-focus-or-tab left"' "$umbriel"
+    assert_success
+    run grep -qxF '"Mod+Right" = "spawn umbriel-focus-or-tab right"' "$umbriel"
+    assert_success
+    # The helper is built into ~/.local/bin, so the checkout links no binary.
+    run grep -qF 'umbriel-focus-or-tab' "$dotfiles_root/global/conf.d/dotfiles.toml"
     assert_failure
-    run grep -qF '~/.local/bin/umbriel-focus' "$dotfiles_root/global/conf.d/dotfiles.toml"
-    assert_failure
+    run grep -qF '"build:umbriel-focus-or-tab"' "$dotfiles_root/global/conf.d/bootstrap.toml"
+    assert_success
+    run test -f "$dotfiles_root/scripts/build-umbriel-focus-or-tab.sh"
+    assert_success
 }
 
 @test "Mod+Shift+Up/Down reorder tabs through umbriel-move" {

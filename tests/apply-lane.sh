@@ -120,6 +120,8 @@ case $env_set in
         mode_is "$HOME/.local/bin/opencode-rune-seed" 755
         mode_is "$HOME/.local/bin/umbriel-move" 755
         mode_is "$HOME/.local/bin/umbriel-layout" 755
+        [ -x "$HOME/.local/bin/umbriel-focus-or-tab" ] ||
+            fail "the Umbriel focus helper was not built"
         mode_is "$HOME/.local/share/applications/dev.opencode.rune.desktop" 644
         ;;
 esac

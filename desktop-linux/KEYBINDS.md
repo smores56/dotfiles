@@ -41,7 +41,8 @@ numeric chords clamp to the sole workspace instead of creating one.
 
 | Action | Linux | macOS |
 | --- | --- | --- |
-| focus ←/→/↑/↓ | `Mod+Left/Right/Up/Down` | `ctrl-left/right/up/down` |
+| focus ←/→ (tabs first) | `Mod+Left/Right` | `ctrl-left/right` |
+| focus ↑/↓ | `Mod+Up/Down` | `ctrl-up/down` |
 | previous/next tab | `Mod+Ctrl+Tab` / `Mod+Ctrl+Shift+Tab` | `ctrl-up/down` |
 | move window/column ←/→ | `Mod+Shift+Left/Right` | `ctrl-shift-left/right` |
 | move row / reorder tab ↑/↓ | `Mod+Shift+Up/Down` | `ctrl-shift-up/down` |
@@ -52,6 +53,11 @@ numeric chords clamp to the sole workspace instead of creating one.
 | move first/last | `Mod+Shift+Home` / `Mod+Shift+End` | — |
 | width −/+ | `Mod+Minus` / `Mod+Equal` | `cmd-ctrl-minus` / `cmd-ctrl-equal` |
 | height −/+ | `Mod+Shift+Minus` / `Mod+Shift+Equal` | `cmd-ctrl-shift-minus` / `cmd-ctrl-shift-equal` |
+
+`Mod+Left/Right` walk the focused tab group before the column edge, then fall
+through to the neighbouring column or output. `umbriel-focus-or-tab` reads one
+window listing and runs the native tab or focus action; `Mod+Ctrl+Tab` /
+`Mod+Ctrl+Shift+Tab` remain the tabs-only steps.
 
 On Umbriel the wheel follows the same grammar: `Mod+WheelUp/Down` focuses
 `primary`/`secondary`, `Mod+Shift+WheelUp/Down` sends and follows,
@@ -104,7 +110,8 @@ movement. `Mod+Alt+Page_Up` / `Mod+Alt+Page_Down` remain tabs-only aliases.
 
 `Mod+G` toggles the focused column between stacked rows and tabs.
 `Mod+Up/Down` stays native stack movement. `Mod+Ctrl+Tab` /
-`Mod+Ctrl+Shift+Tab` step through the focused group's tabs.
+`Mod+Ctrl+Shift+Tab` step through the focused group's tabs; `Mod+Left/Right`
+do the same and then leave the group at its edge for the next column/output.
 `Mod+Shift+Up/Down` reorders the focused tab inside its group; at the group
 edge it falls through to the normal move, taking the tab out, and a lone window
 meeting a group joins it as a tab. `Mod+Shift+J/K` keep the direct row move.
