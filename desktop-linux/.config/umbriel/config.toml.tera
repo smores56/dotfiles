@@ -238,15 +238,10 @@ lid_open = "umbriel msg output-enable eDP-1"
 # The machine's AI client: OpenCode Rune here, Claude on macOS.
 "Mod+A" = { action = "spawn umbriel-run-or-raise --mime x-scheme-handler/opencode", repeat = false }
 "Mod+B" = { action = "spawn umbriel-run-or-raise", repeat = false }
-# Up/Down stay native stack movement. Mod+Left/Right walk the focused tab group
-# before the column/output edge; Mod+Ctrl+Tab stays the tabs-only step.
-# Mod+Alt+Page is kept as the old tabs-only alias.
+# Up/Down stay native stack movement. Mod+Left/Right are the only tab step:
+# they walk the focused group before the column/output edge.
 "Mod+Up" = "window-focus-or-output-up"
 "Mod+Down" = "window-focus-or-output-down"
-"Mod+Ctrl+Tab" = "column-focus-tab-next"
-"Mod+Ctrl+Shift+Tab" = "column-focus-tab-previous"
-"Mod+Alt+Page_Down" = "column-focus-tab-next"
-"Mod+Alt+Page_Up" = "column-focus-tab-previous"
 "Mod+E" = { action = "spawn umbriel-run-or-raise net.thunderbird.Thunderbird.desktop", repeat = false }
 "Mod+C" = "spawn thunderbird -calendar"
 "Mod+O" = { action = "spawn umbriel-run-or-raise --mime inode/directory", repeat = false }

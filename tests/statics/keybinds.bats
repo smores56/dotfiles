@@ -92,8 +92,8 @@ PY
 }
 
 @test "Umbriel moves with Shift, not the old Mod+Ctrl layer" {
-    # Mod+Ctrl+Tab is the tabs-only chord; no Mod+Ctrl arrow/page/home/end/
-    # wheel chord may bring back the old move layer.
+    # No Mod+Ctrl arrow/page/home/end/wheel chord may bring back the old move
+    # layer.
     run sh -c "grep -E '^\"Mod\\+Ctrl\\+(Left|Right|Up|Down|Page_Up|Page_Down|Home|End|Wheel)' '$umbriel'"
     assert_failure
     for bind in Mod+Shift+Left Mod+Shift+Right Mod+Shift+Up Mod+Shift+Down \
@@ -232,25 +232,20 @@ PY
     assert_failure
 }
 
-# Vertical focus walks tabs and rows together; rows-only and tabs-only remain
-# available as explicit fallbacks.
+# Vertical focus stays stack movement; left/right is the only tab step.
 @test "Mod+Up/Down stay stack movement and Mod+Left/Right walk tabs first" {
     run grep -qxF '"Mod+Up" = "window-focus-or-output-up"' "$umbriel"
     assert_success
     run grep -qxF '"Mod+Down" = "window-focus-or-output-down"' "$umbriel"
     assert_success
-    run grep -qxF '"Mod+Ctrl+Tab" = "column-focus-tab-next"' "$umbriel"
-    assert_success
-    run grep -qxF '"Mod+Ctrl+Shift+Tab" = "column-focus-tab-previous"' "$umbriel"
-    assert_success
-    run grep -qxF '"Mod+Alt+Page_Up" = "column-focus-tab-previous"' "$umbriel"
-    assert_success
-    run grep -qxF '"Mod+Alt+Page_Down" = "column-focus-tab-next"' "$umbriel"
-    assert_success
     run grep -qxF '"Mod+Left" = "spawn umbriel-focus-or-tab left"' "$umbriel"
     assert_success
     run grep -qxF '"Mod+Right" = "spawn umbriel-focus-or-tab right"' "$umbriel"
     assert_success
+    for stale in 'Mod+Ctrl+Tab' 'Mod+Ctrl+Shift+Tab' 'Mod+Alt+Page_Up' 'Mod+Alt+Page_Down'; do
+        run grep -qF "\"$stale\" = " "$umbriel"
+        assert_failure
+    done
     # The helper is built into ~/.local/bin, so the checkout links no binary.
     run grep -qF 'umbriel-focus-or-tab' "$dotfiles_root/global/conf.d/dotfiles.toml"
     assert_failure

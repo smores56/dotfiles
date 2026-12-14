@@ -205,8 +205,6 @@ assert umbriel["keybinds"]["Mod+B"] == {
     "action": "spawn umbriel-run-or-raise",
     "repeat": False,
 }, umbriel["keybinds"]["Mod+B"]
-assert umbriel["keybinds"]["Mod+Alt+Page_Down"] == "column-focus-tab-next"
-assert umbriel["keybinds"]["Mod+Alt+Page_Up"] == "column-focus-tab-previous"
 assert umbriel["appearance"]["tab_bar"]["hide_when_single"] is True
 assert "title_format" not in umbriel["appearance"]["tab_bar"]
 tab = umbriel["colors"]["tab_bar"]

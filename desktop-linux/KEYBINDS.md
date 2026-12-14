@@ -43,7 +43,7 @@ numeric chords clamp to the sole workspace instead of creating one.
 | --- | --- | --- |
 | focus ←/→ (tabs first) | `Mod+Left/Right` | `ctrl-left/right` |
 | focus ↑/↓ | `Mod+Up/Down` | `ctrl-up/down` |
-| previous/next tab | `Mod+Ctrl+Tab` / `Mod+Ctrl+Shift+Tab` | `ctrl-up/down` |
+| previous/next tab | `Mod+Left/Right` | `ctrl-up/down` |
 | move window/column ←/→ | `Mod+Shift+Left/Right` | `ctrl-shift-left/right` |
 | move row / reorder tab ↑/↓ | `Mod+Shift+Up/Down` | `ctrl-shift-up/down` |
 | direct row move ↑/↓ | `Mod+Shift+J/K` | — |
@@ -56,8 +56,8 @@ numeric chords clamp to the sole workspace instead of creating one.
 
 `Mod+Left/Right` walk the focused tab group before the column edge, then fall
 through to the neighbouring column or output. `umbriel-focus-or-tab` reads one
-window listing and runs the native tab or focus action; `Mod+Ctrl+Tab` /
-`Mod+Ctrl+Shift+Tab` remain the tabs-only steps.
+window listing and runs the native tab or focus action. On Umbriel those arrows
+are the only tab step; there is no separate tabs-only chord.
 
 On Umbriel the wheel follows the same grammar: `Mod+WheelUp/Down` focuses
 `primary`/`secondary`, `Mod+Shift+WheelUp/Down` sends and follows,
@@ -104,15 +104,15 @@ which opens or switches to its Calendar tab; `cmd-ctrl-c` opens Calendar.app.
 `Mod+O` opens Thunar, themed by Noctalia's GTK 3 template and its Thunar
 extension. `Mod+T` keeps the named Zellij session; the XDG terminal handler is
 the Ghostty fallback, not the primary session.
-`Mod+Ctrl+Tab` / `Mod+Ctrl+Shift+Tab` switch tabs; `Mod+Up/Down` stays stack
-movement. `Mod+Alt+Page_Up` / `Mod+Alt+Page_Down` remain tabs-only aliases.
+`Mod+Left/Right` walk tabs and then columns; `Mod+Up/Down` stays stack
+movement.
 
 ## Tab groups
 
 `Mod+G` toggles the focused column between stacked rows and tabs.
-`Mod+Up/Down` stays native stack movement. `Mod+Ctrl+Tab` /
-`Mod+Ctrl+Shift+Tab` step through the focused group's tabs; `Mod+Left/Right`
-do the same and then leave the group at its edge for the next column/output.
+`Mod+Up/Down` stays native stack movement. `Mod+Left/Right` step through the
+focused group's tabs and leave the group at its edge for the next
+column/output.
 `Mod+Shift+Up/Down` reorders the focused tab inside its group; at the group
 edge it falls through to the normal move, taking the tab out, and a lone window
 meeting a group joins it as a tab. `Mod+Shift+J/K` keep the direct row move.
@@ -151,8 +151,7 @@ left of Slack on `secondary`. Other windows stay, to the right.
 `Mod+Alt`: `L` restores the laptop's coding layout, `V` toggle floating,
 `C` control center, `S` Orca, `O` overview, `P` power off monitors, `Slash`
 hotkey cheatsheet, `Escape` keyboard inhibit, `Comma`/`Period` expel/consume
-with the neighbour, `Page_Up`/`Page_Down` the focused group's tabs (direct tab
-alias for `Mod+Ctrl+Tab`).
+with the neighbour.
 
 `Mod+Alt+L` runs `umbriel-layout`: it follows the machine's https handler to the
 current browser, launches the browser, Zellij and OpenCode Rune if needed, puts
@@ -196,10 +195,10 @@ to the same folder under macOS's own name, without the clipboard copy.
 - `Cmd+Alt+L` restores the standing layout; `Cmd+Ctrl+L` stays free.
 - `Mod+G` / `Cmd+Ctrl+G` toggles tabs instead of `Mod+W`, because `Cmd+W` is
   the close chord on macOS.
-- On Umbriel `Mod+Up/Down` stays stack movement; tabs use `Mod+Ctrl+Tab` /
-  `Mod+Ctrl+Shift+Tab`. `Mod+Shift+Up/Down` reorders tabs inside a group and
-  falls through to the normal move at the edge; `Mod+Shift+J/K` keep the
-  direct row move.
+- On Umbriel `Mod+Up/Down` stays stack movement; `Mod+Left/Right` walk tabs
+  and then columns. `Mod+Shift+Up/Down` reorders tabs inside a group and falls
+  through to the normal move at the edge; `Mod+Shift+J/K` keep the direct row
+  move.
 - `Ctrl+arrows` and `Ctrl+Shift+arrows` displace terminal word-jump and
   word-wise text selection; `Ctrl+PageUp/PageDown` displace browser tab
   cycling. Mission Control's chords are disabled in `mise.desktop-macos.toml`, so this
