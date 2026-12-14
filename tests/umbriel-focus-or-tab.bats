@@ -1,7 +1,9 @@
 #!/usr/bin/env bats
 # umbriel-focus-or-tab walks the focused tab group before leaving it for the
 # neighbouring column or output. It reads the same `windows` listing the native
-# tab actions see, then sends one action over the same IPC connection.
+# tab actions see, then sends one action. Umbriel closes a one-shot connection
+# after its reply, so the mock below does too; a helper that reuses the query
+# socket fails these tests.
 load helpers
 
 setup_file() {
@@ -52,23 +54,23 @@ with open(actions_path, "w") as actions:
     while True:
         connection, _ = server.accept()
         buffer = b""
-        while True:
+        while b"\n" not in buffer:
             data = connection.recv(4096)
             if not data:
                 break
             buffer += data
-            while b"\n" in buffer:
-                line, buffer = buffer.split(b"\n", 1)
-                request = json.loads(line)
-                if request["cmd"] == "windows":
-                    reply = {"ok": windows}
-                elif request["cmd"] == "action":
-                    actions.write(request["action"] + "\n")
-                    actions.flush()
-                    reply = {"ok": None}
-                else:
-                    reply = {"err": "unknown command"}
-                connection.sendall((json.dumps(reply) + "\n").encode())
+        if b"\n" in buffer:
+            line, _ = buffer.split(b"\n", 1)
+            request = json.loads(line)
+            if request["cmd"] == "windows":
+                reply = {"ok": windows}
+            elif request["cmd"] == "action":
+                actions.write(request["action"] + "\n")
+                actions.flush()
+                reply = {"ok": None}
+            else:
+                reply = {"err": "unknown command"}
+            connection.sendall((json.dumps(reply) + "\n").encode())
         connection.close()
 PY
     export MOCK=$BATS_FILE_TMPDIR/mock.py

@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -49,35 +50,59 @@ namespace {
     return line;
   }
 
-  int run(std::string_view direction) {
-    const bool left = direction == "left";
-    const std::string path = socketPath();
+  std::optional<int> connectTo(const std::string& path, std::string& error) {
     if (path.empty()) {
-      return fail("UMBRIEL_SOCKET, XDG_RUNTIME_DIR and WAYLAND_DISPLAY are not set");
+      error = "UMBRIEL_SOCKET, XDG_RUNTIME_DIR and WAYLAND_DISPLAY are not set";
+      return std::nullopt;
     }
     if (path.size() >= sizeof(sockaddr_un::sun_path)) {
-      return fail("the socket path is too long: " + path);
+      error = "the socket path is too long: " + path;
+      return std::nullopt;
     }
     const int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
     if (fd < 0) {
-      return fail(std::string("socket: ") + std::strerror(errno));
+      error = std::string("socket: ") + std::strerror(errno);
+      return std::nullopt;
     }
-    const auto finish = [fd](int code) { close(fd); return code; };
     sockaddr_un addr{};
     addr.sun_family = AF_UNIX;
     std::memcpy(addr.sun_path, path.data(), path.size());
     if (connect(fd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) < 0) {
-      const std::string reason = std::strerror(errno);
-      return finish(fail("connect " + path + ": " + reason));
+      error = "connect " + path + ": " + std::strerror(errno);
+      close(fd);
+      return std::nullopt;
     }
+    return fd;
+  }
 
-    const std::string reply = exchange(fd, {{"cmd", "windows"}});
-    if (reply.empty()) {
-      return finish(fail("the windows query failed on " + path));
+  // Umbriel answers one request per connection and then closes it. The query
+  // and the action therefore need their own sockets: reusing the first would
+  // write the action into a peer that is already gone.
+  std::optional<std::string> request(const std::string& path, const json& payload, std::string& error) {
+    const auto fd = connectTo(path, error);
+    if (!fd) {
+      return std::nullopt;
     }
-    const json windows = json::parse(reply, nullptr, false);
+    std::string reply = exchange(*fd, payload);
+    close(*fd);
+    if (reply.empty()) {
+      return std::nullopt;
+    }
+    return reply;
+  }
+
+  int run(std::string_view direction) {
+    const bool left = direction == "left";
+    const std::string path = socketPath();
+    std::string error;
+
+    const auto reply = request(path, {{"cmd", "windows"}}, error);
+    if (!reply) {
+      return fail(error.empty() ? "the windows query failed on " + path : error);
+    }
+    const json windows = json::parse(*reply, nullptr, false);
     if (windows.is_discarded() || !windows.contains("ok") || !windows["ok"].is_array()) {
-      return finish(fail("the windows reply is not a window listing"));
+      return fail("the windows reply is not a window listing");
     }
     // `active` is the seat focus; `focused` is the workspace's remembered
     // focus when no window holds the seat. The native actions use the same
@@ -98,7 +123,7 @@ namespace {
       }
     }
     if (focused == nullptr) {
-      return finish(0);
+      return 0;
     }
 
     const std::string column = left ? "window-focus-or-output-left" : "window-focus-or-output-right";
@@ -118,10 +143,11 @@ namespace {
       }
     }
 
-    if (exchange(fd, {{"cmd", "action"}, {"action", action}}).empty()) {
-      return finish(fail("the action request failed"));
+    error.clear();
+    if (!request(path, {{"cmd", "action"}, {"action", action}}, error)) {
+      return fail(error.empty() ? "the action request failed" : error);
     }
-    return finish(0);
+    return 0;
   }
 } // namespace
 
