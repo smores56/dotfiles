@@ -65,32 +65,35 @@ action() { "$umbriel" msg "$@" >/dev/null 2>&1 || true; }
 # window when a one-shot id vanished between the snapshot and this call.
 focus() { "$umbriel" msg window-focus "$1" >/dev/null 2>&1; }
 
-# mimeapps_handler <file>: the https handler in one mimeapps file. The parser
-# tolerates spaces and CRLF because desktop apps rewrite this file in place.
+# mimeapps_handler <file>: the https handler in one mimeapps file. This is a
+# builtin read loop, not awk: the hotkey environment has no reliable awk, and
+# the loop needs no fork at all. Desktop apps rewrite this file in place, so
+# only the exact section and key are trusted; anything else falls back.
 mimeapps_handler() {
-    awk -F= '
-        /^[[:space:]]*\[Default Applications\][[:space:]]*$/ { default = 1; next }
-        /^[[:space:]]*\[/ { default = 0 }
-        default {
-            key = $1
-            gsub(/^[[:space:]]+|[[:space:]]+$/, "", key)
-            if (key == "x-scheme-handler/https") {
-                value = $2
-                gsub(/^[[:space:]]+|[[:space:]]+$/, "", value)
-                sub(/;.*/, "", value)
-                if (value != "") {
-                    print value
-                    exit
-                }
-            }
-        }
-    ' "$1" 2>/dev/null || true
+    in_default=0
+    while IFS= read -r line || [ -n "$line" ]; do
+        case $line in
+            '[Default Applications]'*) in_default=1 ;;
+            \[*) in_default=0 ;;
+            *)
+                [ "$in_default" = 1 ] || continue
+                case $line in
+                    x-scheme-handler/https=*)
+                        handler=${line#*=}
+                        printf '%s\n' "${handler%%;*}"
+                        return 0
+                        ;;
+                esac
+                ;;
+        esac
+    done <"$1"
+    return 0
 }
 
 # default_browser_desktop: the https handler. The user's mimeapps.list is the
-# file xdg-mime and the desktop apps rewrite, so read it directly; the
-# xdg-mime/xdg-settings scripts (xdg-settings alone is ~80 ms here) are only
-# fallbacks when neither mimeapps file carries an entry.
+# file xdg-mime and the desktop apps rewrite, so read it directly. gio answers
+# in ~17 ms and xdg-mime is an ~80 ms shell script, so gio is the only
+# standing fallback for a file without an entry.
 default_browser_desktop() {
     config_home=${XDG_CONFIG_HOME:-$HOME/.config}
     data_home=${XDG_DATA_HOME:-$HOME/.local/share}
@@ -100,8 +103,13 @@ default_browser_desktop() {
         desktop=$(mimeapps_handler "$file")
         [ -n "$desktop" ] && break
     done
-    [ -n "$desktop" ] || desktop=$(xdg-mime query default x-scheme-handler/https 2>/dev/null || true)
-    [ -n "$desktop" ] || desktop=$(xdg-settings get default-web-browser 2>/dev/null || true)
+    if [ -z "$desktop" ] && command -v gio >/dev/null 2>&1; then
+        desktop=$(gio mime x-scheme-handler/https 2>/dev/null | sed -n '1s/.*: //p')
+    fi
+    case $desktop in
+        *.desktop) ;;
+        *) desktop= ;;
+    esac
     printf '%s\n' "${desktop:-waterfox.desktop}"
 }
 

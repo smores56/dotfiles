@@ -58,12 +58,6 @@ exit 0
 EOF
     chmod +x "$fake/umbriel"
 
-    cat >"$fake/xdg-settings" <<'EOF'
-#!/bin/sh
-printf '%s\n' "${FAKE_BROWSER_DESKTOP:-waterfox.desktop}"
-EOF
-    chmod +x "$fake/xdg-settings"
-
     cat >"$fake/xdg-open" <<'EOF'
 #!/bin/sh
 printf 'xdg-open %s\n' "$*" >>"$CALLS"
@@ -98,7 +92,6 @@ EOF
 }
 
 @test "the layout uses the https handler and its StartupWMClass" {
-    export FAKE_BROWSER_DESKTOP=firefox.desktop
     cat >"$XDG_DATA_HOME/applications/firefox.desktop" <<'EOF'
 [Desktop Entry]
 Name=Firefox
@@ -317,4 +310,23 @@ EOF
     assert_success
     run grep -c '^umbriel msg window-set-primary-extent 0.5$' "$CALLS"
     assert_output 2
+}
+
+@test "a mimeapps file without the handler falls back to gio" {
+    cat >"$XDG_CONFIG_HOME/mimeapps.list" <<'EOF'
+[Default Applications]
+text/html=waterfox.desktop
+EOF
+    cat >"$fake/gio" <<'EOF'
+#!/bin/sh
+printf 'gio %s\n' "$*" >>"$CALLS"
+printf 'Default application for "x-scheme-handler/https": waterfox.desktop\n'
+EOF
+    chmod +x "$fake/gio"
+    export FAKE_WINDOWS="$(layout_windows)"
+    run "$helper"
+    assert_success
+    run cat "$CALLS"
+    assert_line 'gio mime x-scheme-handler/https'
+    assert_line 'umbriel msg window-focus term'
 }
