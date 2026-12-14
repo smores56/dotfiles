@@ -65,28 +65,43 @@ action() { "$umbriel" msg "$@" >/dev/null 2>&1 || true; }
 # window when a one-shot id vanished between the snapshot and this call.
 focus() { "$umbriel" msg window-focus "$1" >/dev/null 2>&1; }
 
-# default_browser_desktop: the https handler. The applied mimeapps.list is the
-# file xdg-mime and the desktop apps rewrite, so read it directly; xdg-settings
-# is a shell script that costs ~80 ms here and belongs only on the fallback
-# when the file carries no entry.
+# mimeapps_handler <file>: the https handler in one mimeapps file. The parser
+# tolerates spaces and CRLF because desktop apps rewrite this file in place.
+mimeapps_handler() {
+    awk -F= '
+        /^[[:space:]]*\[Default Applications\][[:space:]]*$/ { default = 1; next }
+        /^[[:space:]]*\[/ { default = 0 }
+        default {
+            key = $1
+            gsub(/^[[:space:]]+|[[:space:]]+$/, "", key)
+            if (key == "x-scheme-handler/https") {
+                value = $2
+                gsub(/^[[:space:]]+|[[:space:]]+$/, "", value)
+                sub(/;.*/, "", value)
+                if (value != "") {
+                    print value
+                    exit
+                }
+            }
+        }
+    ' "$1" 2>/dev/null || true
+}
+
+# default_browser_desktop: the https handler. The user's mimeapps.list is the
+# file xdg-mime and the desktop apps rewrite, so read it directly; the
+# xdg-mime/xdg-settings scripts (xdg-settings alone is ~80 ms here) are only
+# fallbacks when neither mimeapps file carries an entry.
 default_browser_desktop() {
     config_home=${XDG_CONFIG_HOME:-$HOME/.config}
-    mimeapps=$config_home/mimeapps.list
+    data_home=${XDG_DATA_HOME:-$HOME/.local/share}
     desktop=
-    if [ -r "$mimeapps" ]; then
-        desktop=$(awk -F= '
-            $0 == "[Default Applications]" { default = 1; next }
-            /^\[/ { default = 0 }
-            default && $1 == "x-scheme-handler/https" {
-                handler = $2
-                sub(/;.*/, "", handler)
-                print handler
-                exit
-            }
-        ' "$mimeapps" 2>/dev/null || true)
-    fi
-    [ -n "$desktop" ] || desktop=$(xdg-settings get default-web-browser 2>/dev/null || true)
+    for file in "$config_home/mimeapps.list" "$data_home/applications/mimeapps.list"; do
+        [ -r "$file" ] || continue
+        desktop=$(mimeapps_handler "$file")
+        [ -n "$desktop" ] && break
+    done
     [ -n "$desktop" ] || desktop=$(xdg-mime query default x-scheme-handler/https 2>/dev/null || true)
+    [ -n "$desktop" ] || desktop=$(xdg-settings get default-web-browser 2>/dev/null || true)
     printf '%s\n' "${desktop:-waterfox.desktop}"
 }
 
@@ -158,6 +173,10 @@ facts_filter() {
            and ($rune.column == ($zellij.column + 1)) and ($rune.column == $maxcol)) as $adjacent_last
         | ($zellij_on and $scrolling and (($zellij.column // -1) == $maxcol)) as $zellij_last
         | ($rune_on and $scrolling and (($rune.column // -1) == $maxcol)) as $rune_last
+        | (($browser.w // 0) | floor) as $browser_w
+        | ((($zellij.w // ($rune.w // 0))) | floor) as $work_w
+        | ($browser_w > 0 and $work_w > 0
+           and ((($browser_w - $work_w) | if . < 0 then -. else . end) <= 4)) as $widths_equal
         | [ ($browser.id // ""), ($zellij.id // ""), ($rune.id // ""), $wsname, $layout,
             ($pointer_on | bit), ($browser_on | bit), ($zellij_on | bit), ($rune_on | bit),
             (if ($browser.floating // false) then 1 else 0 end),
@@ -167,7 +186,8 @@ facts_filter() {
             ($adjacent_last | bit), ($zellij_last | bit), ($rune_last | bit),
             (if ($browser.active // false) then 1 else 0 end),
             (if ($zellij.active // false) then 1 else 0 end),
-            (if ($rune.active // false) then 1 else 0 end)
+            (if ($rune.active // false) then 1 else 0 end),
+            ($ws.output // ""), $browser_w, $work_w, ($widths_equal | bit)
           ] | join("\u001f")
     '
 }
@@ -177,9 +197,10 @@ read_facts() {
     b_id='' z_id='' r_id='' ws='' layout='' pointer_on=''
     b_on='' z_on='' r_on='' b_float='' z_float='' r_float=''
     b_first='' grouped='' tabbed='' work_last='' adjacent_last='' z_last='' r_last=''
-    b_active='' z_active='' r_active=''
+    b_active='' z_active='' r_active='' out='' b_width='' work_width='' widths_equal=''
     while IFS=$sep read -r b_id z_id r_id ws layout pointer_on b_on z_on r_on b_float z_float r_float \
-        b_first grouped tabbed work_last adjacent_last z_last r_last b_active z_active r_active; do
+        b_first grouped tabbed work_last adjacent_last z_last r_last b_active z_active r_active \
+        out b_width work_width widths_equal; do
         break
     done <<EOF
 $1
@@ -379,6 +400,31 @@ tile() {
         action window-toggle-floating "$id"
     fi
 }
+
+# Equal browser and work widths prove the two columns are the same fraction.
+# Add the outputs query only then; if together they fill the usable width, that
+# fraction is 0.5 and the four extent/focus actions can be skipped. Zellij is
+# still brought forward when it is not the shown tab.
+extents_ok=0
+if [ "$stable" = 1 ] && [ "$b_first" = 1 ] && [ "$grouped" = 1 ] &&
+    [ "$tabbed" = 1 ] && [ "$work_last" = 1 ] && [ "$widths_equal" = 1 ]; then
+    outputs=$("$umbriel" outputs --json 2>/dev/null || true)
+    [ -n "$outputs" ] || outputs='[]'
+    usable=$(printf '%s\n' "$outputs" | "$jq" -r --arg out "$out" '
+        (if type == "object" and has("ok") then .ok else . end)
+        | [ .[] | select(.name == $out) ][0].usable_area.width // 0
+        | floor' 2>/dev/null || true)
+    if [ -n "$usable" ] && [ "$usable" -gt 0 ] &&
+        [ $((b_width + work_width)) -ge $((usable * 95 / 100)) ]; then
+        extents_ok=1
+    fi
+fi
+if [ "$extents_ok" = 1 ]; then
+    if [ -n "$z_id" ]; then
+        focus_unless "$z_id" || true
+    fi
+    exit 0
+fi
 
 # Browser: first column, half the viewport.
 if [ -n "$b_id" ]; then

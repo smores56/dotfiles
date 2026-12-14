@@ -52,6 +52,7 @@ case $1 in
             printf '%s\n' "${FAKE_WORKSPACES:-[]}"
         fi
         ;;
+    outputs) printf '%s\n' "${FAKE_OUTPUTS:-[]}" ;;
 esac
 exit 0
 EOF
@@ -288,4 +289,32 @@ EOF
     refute_line 'umbriel msg window-toggle-floating'
     refute_line 'umbriel msg column-move-to-last'
     assert_line 'umbriel msg window-focus term'
+}
+
+@test "an already-half layout sends no actions" {
+    export FAKE_WINDOWS='[
+        {"id":"browser","app_id":"waterfox","title":"Waterfox","floating":false,"column":0,"tabbed":true,"workspace":"w","w":1690,"active":false},
+        {"id":"term","app_id":"dev.zellij.Zellij","title":"main","floating":false,"column":1,"tabbed":true,"workspace":"w","w":1689,"active":true},
+        {"id":"rune","app_id":"opencode-rune","title":"OpenCode Rune","floating":false,"column":1,"tabbed":true,"workspace":"w","w":1689,"active":false}
+    ]'
+    export FAKE_OUTPUTS='[{"name":"DP-1","usable_area":{"width":3413,"height":1920}}]'
+    run "$helper"
+    assert_success
+    run grep -c '^umbriel msg ' "$CALLS"
+    assert_output 0
+    run grep -c '^umbriel outputs --json$' "$CALLS"
+    assert_output 1
+}
+
+@test "equal columns that do not fill the output still set the extents" {
+    export FAKE_WINDOWS='[
+        {"id":"browser","app_id":"waterfox","title":"Waterfox","floating":false,"column":0,"tabbed":true,"workspace":"w","w":1120,"active":false},
+        {"id":"term","app_id":"dev.zellij.Zellij","title":"main","floating":false,"column":1,"tabbed":true,"workspace":"w","w":1120,"active":true},
+        {"id":"rune","app_id":"opencode-rune","title":"OpenCode Rune","floating":false,"column":1,"tabbed":true,"workspace":"w","w":1120,"active":false}
+    ]'
+    export FAKE_OUTPUTS='[{"name":"DP-1","usable_area":{"width":3413,"height":1920}}]'
+    run "$helper"
+    assert_success
+    run grep -c '^umbriel msg window-set-primary-extent 0.5$' "$CALLS"
+    assert_output 2
 }
