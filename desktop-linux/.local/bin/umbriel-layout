@@ -39,14 +39,53 @@ command -v "$jq" >/dev/null 2>&1 || {
     exit 1
 }
 
+# Each query costs about 30 ms and the compositor answers the two connections
+# independently, so read windows and workspaces together. The temp dir is
+# removed on every exit path.
+tmp_dir=$(mktemp -d) || {
+    printf 'umbriel-layout: mktemp failed\n' >&2
+    exit 1
+}
+trap 'rm -rf "$tmp_dir"' EXIT HUP INT TERM
+
+snapshot() {
+    "$umbriel" windows --json >"$tmp_dir/windows" 2>/dev/null &
+    windows_pid=$!
+    "$umbriel" workspaces --json >"$tmp_dir/workspaces" 2>/dev/null &
+    workspaces_pid=$!
+    wait "$windows_pid" "$workspaces_pid" || true
+    state_windows=$(cat "$tmp_dir/windows" 2>/dev/null || true)
+    state_workspaces=$(cat "$tmp_dir/workspaces" 2>/dev/null || true)
+    [ -n "$state_windows" ] || state_windows='[]'
+    [ -n "$state_workspaces" ] || state_workspaces='[]'
+}
+
 action() { "$umbriel" msg "$@" >/dev/null 2>&1 || true; }
 # Focus returns its status: a move must not fall back to the last focused
 # window when a one-shot id vanished between the snapshot and this call.
 focus() { "$umbriel" msg window-focus "$1" >/dev/null 2>&1; }
 
-# default_browser_desktop: the https handler, from xdg-settings or xdg-mime.
+# default_browser_desktop: the https handler. The applied mimeapps.list is the
+# file xdg-mime and the desktop apps rewrite, so read it directly; xdg-settings
+# is a shell script that costs ~80 ms here and belongs only on the fallback
+# when the file carries no entry.
 default_browser_desktop() {
-    desktop=$(xdg-settings get default-web-browser 2>/dev/null || true)
+    config_home=${XDG_CONFIG_HOME:-$HOME/.config}
+    mimeapps=$config_home/mimeapps.list
+    desktop=
+    if [ -r "$mimeapps" ]; then
+        desktop=$(awk -F= '
+            $0 == "[Default Applications]" { default = 1; next }
+            /^\[/ { default = 0 }
+            default && $1 == "x-scheme-handler/https" {
+                handler = $2
+                sub(/;.*/, "", handler)
+                print handler
+                exit
+            }
+        ' "$mimeapps" 2>/dev/null || true)
+    fi
+    [ -n "$desktop" ] || desktop=$(xdg-settings get default-web-browser 2>/dev/null || true)
     [ -n "$desktop" ] || desktop=$(xdg-mime query default x-scheme-handler/https 2>/dev/null || true)
     printf '%s\n' "${desktop:-waterfox.desktop}"
 }
@@ -187,10 +226,7 @@ browser_class=$(desktop_value "$browser_desktop" StartupWMClass)
 
 # The initial snapshot decides what to launch. It is also the whole plan when
 # everything is already open.
-state_windows=$("$umbriel" windows --json 2>/dev/null || true)
-state_workspaces=$("$umbriel" workspaces --json 2>/dev/null || true)
-[ -n "$state_windows" ] || state_windows='[]'
-[ -n "$state_workspaces" ] || state_workspaces='[]'
+snapshot
 read_facts "$(printf '%s\n%s\n' "$state_windows" "$state_workspaces" | facts_filter || true)"
 
 if [ -z "$b_id" ]; then
@@ -213,11 +249,12 @@ fi
 if [ -z "$b_id" ] || [ -z "$z_id" ] || [ -z "$r_id" ]; then
     state_windows=$(wait_windows || true)
     if [ -z "$state_windows" ]; then
-        state_windows=$("$umbriel" windows --json 2>/dev/null || true)
+        snapshot
+    else
+        [ -n "$state_windows" ] || state_windows='[]'
+        state_workspaces=$("$umbriel" workspaces --json 2>/dev/null || true)
+        [ -n "$state_workspaces" ] || state_workspaces='[]'
     fi
-    [ -n "$state_windows" ] || state_windows='[]'
-    state_workspaces=$("$umbriel" workspaces --json 2>/dev/null || true)
-    [ -n "$state_workspaces" ] || state_workspaces='[]'
     read_facts "$(printf '%s\n%s\n' "$state_windows" "$state_workspaces" | facts_filter || true)"
 fi
 
@@ -283,10 +320,7 @@ fi
 # snapshot.
 trust_facts=1
 if [ "$moved" = 1 ] || [ "$switched" = 1 ] || [ "$layout_changed" = 1 ]; then
-    state_windows=$("$umbriel" windows --json 2>/dev/null || true)
-    state_workspaces=$("$umbriel" workspaces --json 2>/dev/null || true)
-    [ -n "$state_windows" ] || state_windows='[]'
-    [ -n "$state_workspaces" ] || state_workspaces='[]'
+    snapshot
     read_facts "$(printf '%s\n%s\n' "$state_windows" "$state_workspaces" | facts_filter || true)"
     [ -n "$ws" ] || {
         printf 'umbriel-layout: no active workspace\n' >&2

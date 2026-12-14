@@ -6,10 +6,12 @@ load helpers
 setup() {
     helper=$dotfiles_root/desktop-linux/.local/bin/umbriel-layout
     fake=$BATS_TEST_TMPDIR/bin
-    mkdir -p "$fake" "$BATS_TEST_TMPDIR/home/.local/share/applications"
+    mkdir -p "$fake" "$BATS_TEST_TMPDIR/home/.local/share/applications" \
+        "$BATS_TEST_TMPDIR/home/.config"
     export CALLS=$BATS_TEST_TMPDIR/calls
     : >"$CALLS"
     export HOME=$BATS_TEST_TMPDIR/home
+    export XDG_CONFIG_HOME=$HOME/.config
     export XDG_DATA_HOME=$HOME/.local/share
     export XDG_DATA_DIRS=$BATS_TEST_TMPDIR/share
     export JQ_BIN=/usr/bin/jq
@@ -20,6 +22,11 @@ setup() {
 [Desktop Entry]
 Name=Waterfox
 StartupWMClass=waterfox
+EOF
+
+    cat >"$XDG_CONFIG_HOME/mimeapps.list" <<'EOF'
+[Default Applications]
+x-scheme-handler/https=waterfox.desktop
 EOF
 
     cat >"$fake/umbriel" <<'EOF'
@@ -95,6 +102,10 @@ EOF
 [Desktop Entry]
 Name=Firefox
 StartupWMClass=firefox
+EOF
+    cat >"$XDG_CONFIG_HOME/mimeapps.list" <<'EOF'
+[Default Applications]
+x-scheme-handler/https=firefox.desktop
 EOF
     export FAKE_WINDOWS='[
         {"id":"browser","app_id":"firefox","title":"Firefox","floating":false,"column":0,"tabbed":false,"workspace":"w","active":false},
