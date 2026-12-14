@@ -70,7 +70,7 @@ one.
 | --- | --- | --- |
 | tiles / flat | `Mod+D` | `cmd-ctrl-d` |
 | toggle tabs / stacked | `Mod+G` | `cmd-ctrl-g` |
-| toggle floating | `Mod+V` | `cmd-ctrl-v` |
+| toggle floating | `Mod+Alt+V` | `cmd-ctrl-v` |
 | maximize | `Mod+F` | `cmd-ctrl-f` |
 | native fullscreen | `Mod+Shift+F` | `cmd-ctrl-shift-f` |
 | close | `Mod+Q` | `cmd-q` |
@@ -84,6 +84,7 @@ one.
 | email | `Mod+E` | `cmd-ctrl-e` |
 | launcher | `Mod+Space` | `Cmd+Space` (native) |
 | settings | `Mod+Comma` | `cmd-ctrl-comma` |
+| clipboard history | `Mod+V` | — |
 | lock | `Mod+L` | `Cmd+Ctrl+Q` (native) |
 | screenshot region / monitor / window | `Print` / `Ctrl+Print` / `Alt+Print` | `f13` / `ctrl-f13` / `alt-f13` |
 | session menu | `Mod+Escape` | — |
@@ -147,7 +148,7 @@ left of Slack on `secondary`. Other windows stay, to the right.
 
 ## Linux-only
 
-`Mod+Alt`: `L` restores the laptop's coding layout, `V` clipboard history,
+`Mod+Alt`: `L` restores the laptop's coding layout, `V` toggle floating,
 `C` control center, `S` Orca, `O` overview, `P` power off monitors, `Slash`
 hotkey cheatsheet, `Escape` keyboard inhibit, `Comma`/`Period` expel/consume
 with the neighbour, `Page_Up`/`Page_Down` the focused group's tabs (direct tab
@@ -188,6 +189,8 @@ to the same folder under macOS's own name, without the clipboard copy.
 - `Cmd+Q` is AeroSpace's `close --quit-if-last-window`, not app Quit; `Cmd+W`
   keeps the app's own close. Quit is the app menu or Dock.
 - `Cmd+Ctrl+V` (floating) shadows paste-and-match-style in apps that use it.
+- `Mod+V` is Noctalia clipboard history on Linux, so floating moves to
+  `Mod+Alt+V`; macOS keeps `Cmd+Ctrl+V` for floating.
 - `Cmd+Ctrl+F` (maximize) shadows Enter Full Screen; both mean fullscreen.
 - `Cmd+Ctrl+D` is free again: files is `Cmd+Ctrl+O`, so Dictionary lookup works.
 - `Cmd+Alt+L` restores the standing layout; `Cmd+Ctrl+L` stays free.

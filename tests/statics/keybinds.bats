@@ -149,9 +149,28 @@ PY
     for pair in T:t A:a B:b C:c O:o E:e D:d G:g V:v F:f Comma:comma; do
         nkey=${pair%%:*}
         akey=${pair##*:}
-        run -1 grep -qF "\"Mod+$nkey\"" "$umbriel" || break
-        run -1 grep -qE "^[[:space:]]*cmd-ctrl-$akey[[:space:]]*=" "$aero" || break
+        # V stays the floating letter on both platforms; Linux's prime Mod+V
+        # now opens the clipboard, so floating sits on Mod+Alt+V there.
+        if [ "$nkey" = V ]; then
+            run -0 grep -qF '"Mod+Alt+V"' "$umbriel" || break
+        else
+            run -0 grep -qF "\"Mod+$nkey\"" "$umbriel" || break
+        fi
+        run -0 grep -qE "^[[:space:]]*cmd-ctrl-$akey[[:space:]]*=" "$aero" || break
     done
+    assert_success
+}
+
+# V keeps the floating cluster on both platforms; the Linux-only clipboard
+# history takes the prime chord and pushes floating one modifier over.
+@test "clipboard takes Mod+V and floating moves to Mod+Alt+V" {
+    run grep -qxF '"Mod+V" = "spawn noctalia msg panel-toggle clipboard"' "$umbriel"
+    assert_success
+    run grep -qxF '"Mod+Alt+V" = "window-toggle-floating"' "$umbriel"
+    assert_success
+    run grep -qxF '"Mod+Ctrl+V" = "window-focus-switch-floating"' "$umbriel"
+    assert_success
+    run grep -qxF 'cmd-ctrl-v = "layout floating tiling"' "$aero"
     assert_success
 }
 
@@ -169,10 +188,13 @@ PY
 }
 
 @test "the Linux utility layer is complete" {
-    for bind in 'Mod+Alt+V' 'Mod+Alt+C' 'Mod+Alt+S' 'Mod+Alt+O' \
+    for bind in 'Mod+Alt+C' 'Mod+Alt+S' 'Mod+Alt+O' \
         'Mod+Alt+P' 'Mod+Alt+L' 'Mod+Alt+Slash' 'Mod+Alt+Escape'; do
         run grep -qF "\"$bind\"" "$umbriel" || break
     done
+    assert_success
+    # V left the utility layer for the floating cluster on Mod+Alt+V.
+    run grep -qxF '"Mod+Alt+V" = "window-toggle-floating"' "$umbriel"
     assert_success
     # switch-layout prev has no Umbriel action; the bind is deliberately gone.
     run grep -qF '"Mod+Alt+Space"' "$umbriel"

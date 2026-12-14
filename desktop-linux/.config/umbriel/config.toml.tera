@@ -213,8 +213,8 @@ lid_open = "umbriel msg output-enable eDP-1"
 "Mod+Space" = { action = "spawn noctalia msg panel-toggle launcher", repeat = false }
 "Mod+Tab" = { action = "spawn noctalia msg window-switcher", repeat = false }
 "Mod+Comma" = "spawn noctalia msg settings-toggle"
+"Mod+V" = "spawn noctalia msg panel-toggle clipboard"
 "Mod+Alt+C" = "spawn noctalia msg panel-toggle control-center"
-"Mod+Alt+V" = "spawn noctalia msg panel-toggle clipboard"
 # Quick Access opens on Wayland through the CLI flag; the app's own global
 # shortcut cannot reach it. This deliberately overrides the packaged
 # window-move-to-scratchpad default on this chord.
@@ -335,7 +335,8 @@ lid_open = "umbriel msg output-enable eDP-1"
 "Mod+Shift+Minus" = "window-modify-secondary-extent -0.1"
 "Mod+Shift+Equal" = "window-modify-secondary-extent 0.1"
 "Mod+P" = "window-toggle-pinned"
-"Mod+V" = "window-toggle-floating"
+# The floating cluster keeps V: Alt toggles, Ctrl switches focus.
+"Mod+Alt+V" = "window-toggle-floating"
 "Mod+Ctrl+V" = "window-focus-switch-floating"
 "Mod+G" = "column-toggle-tabbed"
 "Mod+D" = "column-set-display normal"
