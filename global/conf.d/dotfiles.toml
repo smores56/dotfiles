@@ -58,6 +58,7 @@ exclude = [".agents/**"]
 # runs on no other machine.
 [dotfile_groups.work]
 root = "work"
+exclude = [".agents/**"]
 
 [dotfile_groups.work.entries]
 # The retired personal tailscale and ssh-agent route must never return to the
