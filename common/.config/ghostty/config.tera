@@ -11,7 +11,8 @@ font-size = {{ vars.zellij_terminal_font_size }}
 {% else -%}
 font-size = 12
 {% endif -%}
-background-opacity = 0.8
+background-opacity = 0.9
+background-blur = macos-glass-regular
 background = #232136
 foreground = #e0def4
 cursor-color = #e0def4
