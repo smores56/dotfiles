@@ -1,14 +1,20 @@
 {
-  "autoMemoryEnabled": true,
+  "model": "opus[1m]",
   "attribution": {
     "commit": "",
     "pr": "",
     "sessionUrl": false
   },
-  "model": "opus[1m]",
-  "modelSettings": {
-    "claude-opus-5": {
-      "effortLevel": "xhigh"
+  "enabledPlugins": {
+    "humanizer@humanizer": true
+  },
+  "enforceAvailableModels": true,
+  "extraKnownMarketplaces": {
+    "humanizer": {
+      "source": {
+        "repo": "blader/humanizer",
+        "source": "github"
+      }
     }
   },
   "switchModelsOnFlag": false,
