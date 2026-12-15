@@ -13,7 +13,7 @@
 set -eu
 
 version=3
-sha256=1719838bdd0dfbb870ec4b7a38b725016bbc5313de27172edfb882e7ae73584e
+sha256=b083d5c6df1829e47197e7e09b10f9ed864c2ecedddd8d698685c896e97098ff
 
 # Test seams: a local file:// release, its digest, the install target, and the
 # permission cache. The committed pin and platform paths stay the defaults, so
