@@ -17,6 +17,9 @@ rp_rose = "234,154,151"
 rp_pine = "62,143,176"
 rp_foam = "156,207,216"
 rp_iris = "196,167,231"
+# The Zellij controller runs this helper (in ~/.local/bin) to paint Umbriel's
+# window border from the Noctalia palette as Zellij changes input mode.
+zellij_mode_border = "zellij-mode-border"
 
 [tools]
 "aqua:umlx5h/gtrash" = { version = "0.0.6", os = ["linux"] }

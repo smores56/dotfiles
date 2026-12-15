@@ -42,6 +42,12 @@ community_palette = "Rose Pine Moon"
 builtin_ids = ["btop", "ghostty", "umbriel", "gtk3", "gtk4"]
 community_ids = ["opencode", "zen-browser", "discord", "obsidian", "steam", "bat", "eza", "fzf", "glow", "lazygit", "yazi", "zellij", "thunar"]
 
+# The Zellij bar controller's window-border indicator reads this generated
+# mode palette; all colours come from the same Noctalia palette as the server.
+[theme.templates.user.zellij-border-colors]
+input_path = "zellij-border-colors.tmpl"
+output_path = "$XDG_CONFIG_HOME/zellij/noctalia-border-colors"
+
 [location]
 auto_locate = true
 

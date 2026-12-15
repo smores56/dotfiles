@@ -1,9 +1,15 @@
-// Stock compact layout: one terminal pane and the compact bar at the bottom.
-// The bar controller is a background plugin, not a pane, so closing the last
-// terminal pane still closes its tab instead of leaving a bar-only tab behind.
+// No bars: the terminal gets the whole window. The floating pane is the
+// controller's tab overlay, borderless and pinned so the controller can hide
+// it with no trace while there is only one tab. Its corners are valid
+// top-right placeholder coordinates; once a second tab exists the controller
+// sizes it to the tab names and puts it one cell from the top-right edge.
 layout {
     pane
-    pane size=1 borderless=true {
-        plugin location="compact-bar"
+    floating_panes {
+        pane borderless=true pinned=true focus=false x="99%" y=1 width="1%" height=1 {
+            plugin location="file:bar-controller" {
+                role "tabs"
+            }
+        }
     }
 }

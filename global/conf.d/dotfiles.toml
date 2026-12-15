@@ -96,6 +96,7 @@ exclude = ["/*"]
 "~/.local/bin/umbriel-move" = { variants = [{ os = "linux" }] }
 "~/.local/bin/umbriel-layout" = { variants = [{ os = "linux" }] }
 "~/.local/bin/umbriel-run-or-raise" = { variants = [{ os = "linux" }] }
+"~/.local/bin/zellij-mode-border" = { variants = [{ os = "linux" }] }
 # Quadlet units: the Stremio server builds its image from the Containerfile in
 # the same directory, so the server and its GPU passthrough survive a reinstall.
 "~/.config/containers/systemd" = { mode = "symlink-each", variants = [{ os = "linux" }] }

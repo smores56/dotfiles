@@ -1,26 +1,31 @@
 # zellij-bar-controller
 
-A Zellij bar plugin that gives the compact bar back to the pane unless it has
-something to say: the input mode differs from the base mode, or the session
-has more than one tab.
+A shared Zellij controller that keeps every Zellij UI bar out of the terminal.
+It does two jobs from one instance loaded through
+`load_plugins { "file:bar-controller" }`:
 
-It is a shared background plugin loaded from the local plugin directory with
-`load_plugins { "file:bar-controller" }`. The local location keeps Zellij's
-permission-cache key (`bar-controller`) stable across releases. One instance
-serves every client in the session, so two attached clients cannot fight over
-the session-wide bar.
+- **Mode border**: when `mode_helper` is configured, it runs that helper with
+  the lowercase input-mode name and a monotonic generation on every effective
+  mode change (and on startup/disconnect). The desktop-linux helper,
+  `zellij-mode-border`, turns Noctalia's generated mode palette into Umbriel's
+  optional `zellij-mode.toml` window rule, painting the focused Zellij border.
+  Other machines omit `mode_helper`, so no command is run there; the overlay
+  still works.
+- **Tab overlay**: the `minimal` layout mounts one borderless, pinned,
+  unselectable floating pane per tab with the plugin role `tabs`. While there is
+  only one tab every pane is suppressed. From the second tab on the controller
+  shows them all in the top-right corner, sized to the tab names, highlighting
+  the active tab (dimming the rest), and switching tabs when a row is clicked.
+  A placeholder in the layout is tiny so there is no overlay flash on startup.
 
-Zellij 0.46.1 never shows the permission dialog for a plugin without a pane
-(upstream issue #4982), so the installer pre-grants `ReadApplicationState` and
-`ChangeApplicationState` in `~/.cache/zellij/permissions.kdl`. To revoke them,
-delete the `bar-controller` node there and restart Zellij. Until the grant
-exists the controller stays inert and the bar stays visible, so a missing
-plugin or permission fails open.
-
-The bar itself is still Zellij's built-in compact bar: this plugin only calls
-`show_bars` and `hide_bars`, so clicks, tab reordering and the tooltip keep
-working. Because the controller is not a pane, closing the last terminal pane
-still closes its tab.
+The local plugin location keeps Zellij's permission-cache key
+(`bar-controller`) stable across releases. Zellij 0.46.1 never shows the
+permission dialog for a plugin without a pane (upstream issue #4982), so the
+installer pre-grants `ReadApplicationState`, `ChangeApplicationState` and
+`RunCommands` in `~/.cache/zellij/permissions.kdl`. Delete the `bar-controller`
+node there and restart Zellij to revoke them. Until the grant exists the
+controller stays inert: the overlay stays hidden at its placeholder and the
+window keeps its ordinary border.
 
 `VERSION` is the release number, not the crate version. Pushing a change under
 `zellij-bar-controller/` makes `.github/workflows/bar-controller.yml` test and

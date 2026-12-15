@@ -12,8 +12,9 @@ session_serialization false
 web_sharing "on"
 show_startup_tips false
 
-// One bar instead of two: the compact bar holds the mode and the tabs, and the
-// bar controller hides it unless the mode or tab count needs it.
+// No bars: the minimal layout gives the whole window to the terminal. The
+// window manager's border carries the input mode and a floating overlay lists
+// tabs only when there is more than one.
 default_layout "minimal"
 
 theme "ansi"
@@ -35,15 +36,9 @@ ui {
     }
 }
 
-// The bar is a reference, not a fixture: the background bar controller shows
-// it only outside the base mode or when a second tab exists. It stays visible
-// until the controller has its grant, so a missing plugin or permission leaves
-// a usable bar. Zellij 0.46.1 cannot ask a pane-less plugin for permissions
-// (upstream #4982); the installer pre-grants these two in the cache. Delete the
-// bar-controller node in ~/.cache/zellij/permissions.kdl to revoke.
+// There are no bar panes in the minimal layout, so keep their notices and the
+// corner mode hints quiet as well. The floating tab overlay is the only UI.
 hidden_bars_notification false
-// The bar itself is the mode cue while it is shown; the corner hints would
-// duplicate it.
 mode_hints_when_bars_hidden false
 // The inbox stays on its key; its indicator does not need a permanent slot.
 session_indicator false
@@ -130,7 +125,11 @@ web_client {
 
 // Built from zellij-bar-controller/ and installed by the bootstrap from the
 // digest-pinned release; the local location keeps the permission cache key
-// stable across versions. Requires a restart.
+// stable across versions. The desktop-linux profile adds the mode helper path:
+// the controller runs it on mode changes so Umbriel paints the window border
+// from Noctalia's palette. Requires a restart.
 load_plugins {
-    "file:bar-controller"
+    "file:bar-controller"{% if vars.zellij_mode_border is defined %} {
+        mode_helper "{{ env.HOME }}/.local/bin/{{ vars.zellij_mode_border }}"
+    }{% endif %}
 }

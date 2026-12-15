@@ -1,18 +1,19 @@
 #!/bin/sh
 # Installs the pinned Zellij bar controller plugin into the Zellij plugin dir
-# and grants the two permissions it needs.
+# and grants the permissions it needs: application state reads and changes for
+# the tab overlay, plus command execution for the optional mode-border helper.
 #
 # The wasm is a release asset, not a dotfile: mise installs the checkout and the
 # plugin sits beside Zellij's builtin wasm files. The digest below is the pin;
 # the URL is only its address, so a moved tag or replaced asset fails here
 # instead of running. The stamp makes the bootstrap a no-op once the installed
 # file matches. Zellij 0.46.1 cannot ask a pane-less plugin for permissions
-# (upstream #4982), so the cache entry is written here; a missing grant leaves
-# the bar visible rather than hiding it.
+# (upstream #4982), so the cache entry is written here; without the grant the
+# overlay stays hidden and the window keeps its ordinary border.
 set -eu
 
-version=2
-sha256=05abcebd45c61c34e2c0606b49686d78533b84122f4f60e06a87c6494a761c0a
+version=3
+sha256=1719838bdd0dfbb870ec4b7a38b725016bbc5313de27172edfb882e7ae73584e
 
 # Test seams: a local file:// release, its digest, the install target, and the
 # permission cache. The committed pin and platform paths stay the defaults, so
@@ -63,6 +64,7 @@ grant_permissions() {
 bar-controller {
     ChangeApplicationState
     ReadApplicationState
+    RunCommands
 }
 EOF
     install -m 0600 "$cache_tmp" "$cache_file"

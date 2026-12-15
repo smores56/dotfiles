@@ -359,7 +359,9 @@ lid_open = "umbriel msg output-enable eDP-1"
 "XF86AudioPrev" = { action = "spawn noctalia msg media previous", allow_when_locked = true }
 "XF86AudioNext" = { action = "spawn noctalia msg media next", allow_when_locked = true }
 
-# Noctalia's builtin umbriel template rewrites this file on every palette
-# change; optional so Umbriel still starts before Noctalia has written it.
+# Noctalia's builtin umbriel template rewrites noctalia.toml on every palette
+# change, and ~/.local/bin/zellij-mode-border writes zellij-mode.toml when
+# Zellij's input mode changes so the focused border follows the mode. Optional
+# so Umbriel still starts before either file exists.
 [include.optional]
-files = ["noctalia.toml"]
+files = ["noctalia.toml", "zellij-mode.toml"]

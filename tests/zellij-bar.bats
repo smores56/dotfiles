@@ -1,8 +1,8 @@
 #!/usr/bin/env bats
-# The compact bar is a reference, not a fixture: the bar controller hides it in
-# the base mode with one tab and shows it in any other mode or with a second
-# tab. These hold the config, the layout, the plugin release and the installer
-# together so a tag or digest change cannot strand the running config.
+# Zellij keeps no bar on screen: the bar controller owns the floating tab
+# overlay in the minimal layout and calls a desktop-linux helper on mode changes
+# so Umbriel paints the focused border. These hold the config, the layout, the
+# plugin release and the installer together.
 load helpers
 
 config=$dotfiles_root/common/.config/zellij/config.kdl.tera
@@ -18,34 +18,47 @@ digest() {
     fi
 }
 
-@test "the config keeps the bar's notices quiet" {
+@test "the config keeps bar notices quiet and selects the minimal layout" {
     run grep -qxF 'hidden_bars_notification false' "$config"
     assert_success
     run grep -qxF 'mode_hints_when_bars_hidden false' "$config"
     assert_success
     run grep -qxF 'session_indicator false' "$config"
     assert_success
-    # A missing plugin or grant must leave a usable bar, not a hidden one.
+    run grep -qxF 'default_layout "minimal"' "$config"
+    assert_success
     run grep -qE '^[[:space:]]*bars_hidden_on_start' "$config"
     assert_failure
 }
 
-@test "the layout keeps the stock compact bar without a controller pane" {
-    run grep -qF 'plugin location="compact-bar"' "$layout"
-    assert_success
-    run grep -qF 'file:bar-controller' "$layout"
+@test "the layout has no bars and mounts the floating tab overlay" {
+    run grep -qE 'compact-bar|tab-bar|status-bar' "$layout"
     assert_failure
+    run grep -qF 'plugin location="file:bar-controller"' "$layout"
+    assert_success
+    run grep -qF 'role "tabs"' "$layout"
+    assert_success
+    run grep -qF 'floating_panes {' "$layout"
+    assert_success
+    run grep -qE 'borderless=true pinned=true focus=false' "$layout"
+    assert_success
 }
 
-@test "the config loads the controller from the local plugin dir" {
+@test "the config loads the controller locally and wires the helper only when configured" {
     run grep -qE '^[[:space:]]*load_plugins[[:space:]]*\{' "$config"
     assert_success
-    run grep -qF '"file:bar-controller"' "$config"
+    run grep -qF '"file:bar-controller"{% if vars.zellij_mode_border is defined %}' "$config"
+    assert_success
+    run grep -qF 'mode_helper "{{ env.HOME }}/.local/bin/{{ vars.zellij_mode_border }}"' "$config"
     assert_success
     run grep -qF 'https://' "$config"
     assert_failure
     run grep -qF 'https://' "$layout"
     assert_failure
+    # Only the desktop-linux profile defines the helper, so macOS omits the
+    # command entirely.
+    run grep -lx 'zellij_mode_border = "zellij-mode-border"' "$dotfiles_root"/global/mise.*.toml
+    assert_output "$dotfiles_root/global/mise.desktop-linux.toml"
 }
 
 @test "the install pins the release version and digest" {
@@ -59,8 +72,17 @@ digest() {
 }
 
 @test "the bootstrap task installs the controller" {
-    run grep -qxF 'depends = ["build:cbonsai", "build:yubikey-touch-detector", "install:zellij-bar-controller"]' \
-        "$dotfiles_root/global/conf.d/bootstrap.toml"
+    command -v python3 >/dev/null || skip "python3 missing"
+    run python3 -c '
+import sys, tomllib
+depends = tomllib.load(open(sys.argv[1], "rb"))["tasks"]["bootstrap"]["depends"]
+assert depends == [
+    "build:cbonsai",
+    "build:yubikey-touch-detector",
+    "build:umbriel-focus-or-tab",
+    "install:zellij-bar-controller",
+], depends
+' "$dotfiles_root/global/conf.d/bootstrap.toml"
     assert_success
 }
 
@@ -91,6 +113,8 @@ EOF
     assert_success
     run grep -qxF '    ReadApplicationState' "$cache"
     assert_success
+    run grep -qxF '    RunCommands' "$cache"
+    assert_success
     run grep -qxF 'other-plugin {' "$cache"
     assert_success
     # A matching install and stamp skip the network, but still restore the grant.
@@ -103,6 +127,8 @@ EOF
         ZELLIJ_BAR_CONTROLLER_SHA256="$sha" sh "$install"
     assert_success
     run grep -qxF 'bar-controller {' "$cache"
+    assert_success
+    run grep -qxF '    RunCommands' "$cache"
     assert_success
 }
 
@@ -125,17 +151,19 @@ EOF
     [ ! -e "$cache" ]
 }
 
-@test "the controller asks only for the state permissions" {
+@test "the controller requests state access and runs the helper only when configured" {
     src=$plugin/src/main.rs
     run grep -qF 'PermissionType::ReadApplicationState' "$src"
     assert_success
     run grep -qF 'PermissionType::ChangeApplicationState' "$src"
     assert_success
     run grep -qF 'PermissionType::RunCommands' "$src"
-    assert_failure
+    assert_success
+    run grep -qF 'if self.mode_helper.is_some()' "$src"
+    assert_success
     run grep -qF 'PermissionType::WriteToStdin' "$src"
     assert_failure
-    run grep -qF 'register_shared_plugin!(BarController)' "$src"
+    run grep -qF 'register_shared_plugin!(Controller)' "$src"
     assert_success
     run grep -qF 'set_collapsed_slot' "$src"
     assert_failure

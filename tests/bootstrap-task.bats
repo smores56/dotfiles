@@ -219,6 +219,9 @@ setup_file() {
     # from env.HOME, because zellij does not expand ~.
     run grep -qx "default_cwd \"$BATS_FILE_TMPDIR/base-home\"" "$h/.config/zellij/config.kdl"
     assert_success
+    # The mode border helper is desktop-linux only; a base apply omits it.
+    run grep -qF 'mode_helper' "$h/.config/zellij/config.kdl"
+    assert_failure
     run grep -qx 'git_protocol: https' "$h/.config/gh/config.yml"
     assert_success
     run grep -E 'matched no files|ignoring entry' "$BATS_FILE_TMPDIR/mise.log"
@@ -255,6 +258,7 @@ setup_file() {
         .claude/work.md .config/aerospace/aerospace.toml .local/bin/wallpapers \
         .config/systemd/user/wallpapers.timer .config/matcha/config.json \
         .local/bin/matcha-pass .local/bin/zellij-remote \
+        .local/bin/zellij-mode-border \
         .config/shell/env.d/10-ssh-agent.sh; do
         run test -e "$h/$target"
         assert_failure
@@ -487,10 +491,20 @@ setup_file() {
         assert_success
         run test -e "$h/.local/bin/wallpapers"
         assert_failure
+        run test -e "$h/.local/bin/zellij-mode-border"
+        assert_failure
+        run grep -qF 'mode_helper' "$h/.config/zellij/config.kdl"
+        assert_failure
         run test -e "$h/.config/systemd"
         assert_failure
     else
         run links_into_repo "$h/.local/bin/wallpapers"
+        assert_success
+        run links_into_repo "$h/.local/bin/zellij-mode-border"
+        assert_success
+        # The desktop-linux profile wires the border helper into Zellij.
+        run grep -qF "mode_helper \"$BATS_FILE_TMPDIR/desktop-home/.local/bin/zellij-mode-border\"" \
+            "$h/.config/zellij/config.kdl"
         assert_success
         run test -f "$h/.local/share/applications/dev.zellij.Zellij.desktop"
         assert_success
