@@ -229,7 +229,7 @@ setup_file() {
     for home in base-home personal-home; do
         use_home "$home"
         for target in .claude/CLAUDE.md .claude/work.md .claude/agents .claude/commands .claude/skills \
-            .config/ccstatusline; do
+            .config/ccstatusline .local/bin/claude-grid .config/claude-grid; do
             run test -e "$h/$target"
             assert_failure
         done
@@ -752,6 +752,35 @@ print(json.dumps(d))' "$h/.claude/settings.json" "$1"
     assert_output '"dark"'
     run test -e "$h/.claude-merge"
     assert_failure
+}
+
+@test "work runs Claude on Grid from the shared ~/.claude with only its own settings" {
+    use_home work-home
+    for target in .local/bin/claude-grid .local/bin/claude-grid-bg .config/claude-grid/settings.json \
+        .claude/hooks/require-grid-bg.sh; do
+        run links_into_repo "$h/$target"
+        assert_success
+    done
+    run test -f "$h/.claude/skills/claude-bg/SKILL.md"
+    assert_success
+    run grep -q 'require-grid-bg.sh' "$h/.claude/settings.json"
+    assert_success
+    # Grid cannot expand ToolSearch results, so deferred tools never load.
+    run python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["env"]["ENABLE_TOOL_SEARCH"])' \
+        "$h/.config/claude-grid/settings.json"
+    assert_output 'false'
+
+    bin=$BATS_TEST_TMPDIR/bin
+    mkdir -p "$bin"
+    printf '#!/bin/sh\nprintf "%%s\\n" "key=${ANTHROPIC_API_KEY-unset}" "$@"\n' >"$bin/claude"
+    chmod +x "$bin/claude"
+    run env HOME="$h" PATH="$bin:/usr/bin:/bin" ANTHROPIC_API_KEY=leak "$h/.local/bin/claude-grid-bg" hi
+    assert_success
+    assert_line --index 0 'key=unset'
+    assert_line --index 1 '--settings'
+    assert_line --index 2 "$h/.config/claude-grid/settings.json"
+    assert_line --index 3 '--bg'
+    assert_line --index 6 'hi'
 }
 
 @test "the work zsh sources the employer's rc and sees no Nix path" {
