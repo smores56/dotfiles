@@ -72,7 +72,7 @@ load ../helpers
 @test "the fallback terminal is Ghostty with Zellij's palette" {
     cfg=$dotfiles_root/common/.config/ghostty/config.tera
     for line in 'font-family = GoogleSansCode Nerd Font Mono' \
-        'background-opacity = 0.8' 'background = #232136' \
+        'background-opacity = 0.9' 'background-blur = macos-glass-regular' 'background = #232136' \
         'palette = 0=#393552' 'palette = 15=#e0def4'; do
         run grep -qxF "$line" "$cfg" || break
     done
@@ -91,7 +91,9 @@ load ../helpers
 # The standalone terminal's own alpha shows the desktop, and Umbriel's rule
 # blurs what is behind it so the Rose Pine text stays readable.
 @test "Zellij is translucent and the desktop behind it is blurred" {
-    run grep -qx '    opacity 0.8' "$dotfiles_root/common/.config/zellij/config.kdl.tera"
+    run grep -qx '    opacity 0.9' "$dotfiles_root/common/.config/zellij/config.kdl.tera"
+    assert_success
+    run grep -qx '    blur true' "$dotfiles_root/common/.config/zellij/config.kdl.tera"
     assert_success
     command -v python3 >/dev/null || skip "python3 missing"
     run python3 - "$dotfiles_root/desktop-linux/.config/umbriel/config.toml.tera" <<'PY'
