@@ -93,7 +93,7 @@ depends = [
   "build:cbonsai",
   "build:yubikey-touch-detector",
   "build:umbriel-focus-or-tab",
-  "install:zellij-bar-controller",
+  "install:zjstatus",
 ]
 dir = "{{ mise_config_dir | canonicalize | dirname }}"
 run = "sh scripts/bootstrap-task.sh"
@@ -110,7 +110,7 @@ run = 'MISE_ENV=build mise -C "{{ mise_config_dir | canonicalize | dirname }}" r
 description = "Build the tab-aware focus helper for Umbriel"
 run = 'MISE_ENV=build mise -C "{{ mise_config_dir | canonicalize | dirname }}" run umbriel-focus-or-tab-build'
 
-[tasks."install:zellij-bar-controller"]
-description = "Install the pinned Zellij bar controller plugin"
-run = 'sh "{{ mise_config_dir | canonicalize | dirname }}/scripts/install-zellij-bar-controller.sh"'
+[tasks."install:zjstatus"]
+description = "Install the pinned zjstatus status-bar plugin"
+run = 'sh "{{ mise_config_dir | canonicalize | dirname }}/scripts/install-zjstatus.sh"'
 

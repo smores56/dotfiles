@@ -1,9 +1,42 @@
-// Stock compact layout: one terminal pane and the compact bar at the bottom.
-// The bar controller is a background plugin, not a pane, so closing the last
-// terminal pane still closes its tab instead of leaving a bar-only tab behind.
+// Minimal bar via zjstatus: mode chip + tab indicators with the current title
+// inline. Inactive tabs are one dot each; the active tab is a filled dot
+// followed by its name (the focused pane's title), so the title trails the
+// indicators as requested without a separate widget. No background fills in
+// gaps so a transparent terminal stays transparent.
 layout {
     pane
     pane size=1 borderless=true {
-        plugin location="compact-bar"
+        plugin location="file:zjstatus" {
+            format_left "{mode} {tabs}"
+            format_right ""
+            format_space ""
+
+            border_enabled "false"
+            hide_frame_for_single_pane "false"
+
+            // Only NORMAL needs a visible chip; zjstatus suppresses the mode
+            // widget for NORMAL when this is unset, which would hide the bar's
+            // only left content. Keep a dim chip in NORMAL and stronger ones in
+            // the modes where you actually act.
+            mode_normal "#[fg=#6e6a86] NORMAL "
+            mode_locked "#[fg=#232136,bg=#f6c177,bold] LOCKED "
+            mode_pane "#[fg=#232136,bg=#9ccfd8,bold] PANE "
+            mode_tab "#[fg=#232136,bg=#c4a7e7,bold] TAB "
+            mode_resize "#[fg=#232136,bg=#eb6f92,bold] RESIZE "
+            mode_move "#[fg=#232136,bg=#ea9a97,bold] MOVE "
+            mode_scroll "#[fg=#232136,bg=#3e8fb0,bold] SCROLL "
+            mode_search "#[fg=#232136,bg=#3e8fb0,bold] SEARCH "
+            mode_enter_search "#[fg=#232136,bg=#3e8fb0,bold] SEARCH "
+            mode_session "#[fg=#232136,bg=#f6c177,bold] SESSION "
+            mode_default_to_mode "tmux"
+
+            // Tab indicators: one dot per tab; active dot filled and followed
+            // by that tab's name (the focused pane's title), so the title
+            // trails the indicators. No per-tab background so gaps stay
+            // transparent.
+            tab_normal "#[fg=#6e6a86] ○ "
+            tab_active "#[fg=#e0def4,bold] ● {name} "
+            tab_separator ""
+        }
     }
 }

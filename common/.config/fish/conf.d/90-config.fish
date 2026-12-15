@@ -31,6 +31,13 @@ end
 set -g pure_shorten_window_title_current_directory_length 1
 
 function fish_title
+    # The outer macOS window decoration's title is the only title the window
+    # manager sees, and it churns when fish updates it per-command. Keep a
+    # static "zellij" there; the in-pane and zjstatus titles still vary.
+    if set -q ZELLIJ
+        echo -n "zellij"
+        return
+    end
     if set -q argv[1]
         echo -- (string shorten -m 30 -- $argv[1])
         return
@@ -41,13 +48,16 @@ end
 # Zellij borrows a tab's name from the title of its lone tiled pane, then falls
 # back to "Tab #2" as soon as the tab holds a second one. Name the tab after this
 # pane's folder at its first prompt, so splitting a tab keeps a name worth
-# reading.
+# reading. The title itself is built here so fish_title can stay static in
+# Zellij (clean macOS window decoration) without making every tab "zellij".
 function __zellij_name_tab --on-event fish_prompt
     set -q ZELLIJ; or return
     set -q __zellij_tab_named; and return
     command -q zellij-tab-name; or return
     set -g __zellij_tab_named 1
-    zellij-tab-name (fish_title)
+    set -l name (fish_prompt_pwd_dir_length=$pure_shorten_window_title_current_directory_length prompt_pwd)
+    test -n "$name"; or set name (prompt_pwd)
+    zellij-tab-name $name
 end
 
 command -q zoxide; and zoxide init fish --cmd c | source
