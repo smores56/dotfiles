@@ -121,7 +121,7 @@ and personal share only `common`.
 | `personal` | smortress, smorespro | personal git identity, the tailnet `smortress` route, and the `r`/`gc`/`sm`/`sn` helpers |
 | `desktop-linux` | smorespro | clipboard and trash helpers, the `td` todo abbreviation, the native desktop apps (Thunar, Thunderbird, Waterfox, 1Password, and the OpenCode Dev, Obsidian and GIMP AppImages), wallpapers, and the Rosé Pine Moon theme with Noctalia's app templates |
 | `desktop-macos` | smoreswork | AeroSpace, the screenshot helper, Zellij.app, macOS defaults, the zsh login shell and the non-work casks |
-| `work` | smoreswork | work env and git identity, work remotes over https, Claude Code (rules, settings, skills, `ccstatusline`), Docker Desktop; no personal secrets |
+| `work` | smoreswork | work env and git identity, work remotes over https, Claude Code (rules, settings, skills, `ccline`), Docker Desktop; no personal secrets |
 
 fish is the interactive shell. Login shells stay the system's own (bash on
 Fedora, zsh on macOS) and only load `~/.config/shell/env.sh`, which fish
@@ -351,7 +351,7 @@ mise lock --global --platform linux-x64,linux-arm64,macos-arm64
 
 The Mac-side files are inactive on a Linux host, so the second pass selects
 them: `macos` loads `mise.macos.toml`, `desktop-macos` the GUI overlays, and
-`work` pins `ccstatusline`. It locks on the Mac's platform alone:
+`work` pins `ccline`. It locks on the Mac's platform alone:
 
 ```sh
 MISE_ENV=macos,desktop-macos,work mise lock --global --platform macos-arm64

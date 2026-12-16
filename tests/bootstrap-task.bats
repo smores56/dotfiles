@@ -225,7 +225,7 @@ setup_file() {
     for home in base-home personal-home; do
         use_home "$home"
         for target in .claude/CLAUDE.md .claude/work.md .claude/agents .claude/commands .claude/skills \
-            .config/ccstatusline .local/bin/claude-grid .config/claude-grid; do
+            .claude/ccline .local/bin/claude-grid .config/claude-grid; do
             run test -e "$h/$target"
             assert_failure
         done
@@ -234,7 +234,7 @@ setup_file() {
     use_home work-home
     run grep -qx '@~/.claude/work.md' "$h/.claude/CLAUDE.md"
     assert_success
-    for target in .claude/CLAUDE.md .claude/commands/standup.md .config/ccstatusline/settings.json; do
+    for target in .claude/CLAUDE.md .claude/commands/standup.md .claude/ccline/config.toml; do
         run links_into_repo "$h/$target"
         assert_success
     done

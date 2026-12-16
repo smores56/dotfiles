@@ -2,7 +2,7 @@
 # desktop is mise.desktop-macos.toml.
 
 [tools]
-# Claude Code's status line — Rust, ~8ms (was ccstatusline/Node at ~209ms).
+# Claude Code's status line.
 # The npm package self-installs the binary to ~/.claude/ccline/ccline;
 # mise only verifies the version, npm globals provide the install.
 "npm:@cometix/ccline" = { version = "2.0.1", allow_low_downloads = true }
