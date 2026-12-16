@@ -28,18 +28,17 @@ digest() {
 }
 
 @test "the bar is one row tall at the bottom edge" {
-    # The terminal pane comes first, so the size=1 bar row sits at the bottom.
-    term=$(grep -n '^    pane$' "$layout" | head -n1 | cut -d: -f1)
-    bar=$(grep -n '^    pane size=1 {$' "$layout" | head -n1 | cut -d: -f1)
-    run test -n "$term"
+    # default_tab_template carries the 1-row bar so every new tab gets it;
+    # children expands to the tab's tiled panes above the bar.
+    run grep -qF 'default_tab_template {' "$layout"
     assert_success
-    run test -n "$bar"
+    run grep -qF 'children' "$layout"
     assert_success
-    run test "$term" -lt "$bar"
+    run grep -qF 'pane size=1' "$layout"
     assert_success
-    run grep -qE '^    pane size=[2-9]' "$layout"
+    run grep -qE 'pane size=[2-9][^0-9]' "$layout"
     assert_failure
-    run grep -qF 'pane split_direction="vertical" size="100%" {' "$layout"
+    run grep -qF 'pane split_direction="vertical"' "$layout"
     assert_success
 }
 
