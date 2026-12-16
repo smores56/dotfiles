@@ -32,22 +32,6 @@ editor_theme() {
     esac
 }
 
-claude_theme() {
-    case $1 in
-        rose-pine-moon) echo rose-pine-moon ;;
-        tokyo-night-dark) echo tokyonight ;;
-        tokyo-night-storm) echo tokyonight-storm ;;
-        tokyo-night-moon) echo tokyonight-moon ;;
-        tokyo-night-light) echo tokyonight-day ;;
-        everforest) echo everforest-dark ;;
-        gruvbox-dark) echo gruvbox ;;
-        gruvbox-light) echo gruvbox-light ;;
-        catppuccin-mocha | catppuccin-macchiato | catppuccin-latte | \
-        nord | dracula | kanagawa | kanagawa-wave | kanagawa-dragon | \
-        everforest-dark-hard | everforest-light) echo "$1" ;;
-        *) echo "$1" | tr - _ ;;
-    esac
-}
 
 themes_of() {
     bin=$(mise which "$1") || die "$1 is not installed"
@@ -121,54 +105,14 @@ diff_tints() {
 
 # Only the themed files: the swap flag tells the bootstrap hooks to stand down,
 # and history would checkpoint every preview.
-apply_claude_theme() {
-    name=$(claude_theme "$1")
-    src="$HOME/.claude/themes/${name}.json"
-    live="$HOME/.claude/settings.json"
-    if [ ! -f "$src" ]; then
-        if [ -f "$live" ]; then
-            python3 -c "
-import json, sys
-p = sys.argv[1]; s = sys.argv[2]
-try:
-    d = json.load(open(p))
-except Exception:
-    sys.exit(0)
-if d.get('theme','').startswith('custom:' + s.replace('.json','')):
-    # leave a now-missing custom theme alone would keep a broken render;
-    # fall back to auto so Claude Code stays usable
-    d['theme'] = 'auto'
-    json.dump(d, open(p,'w'), indent=2)
-    open(p,'a').write('\n')
-" "$live" "$name" 2>/dev/null || true
-        fi
-        return 0
-    fi
-    applied="custom:${name}"
-    if [ -f "$live" ]; then
-        python3 -c "
-import json, sys
-p, t = sys.argv[1], sys.argv[2]
-try:
-    d = json.load(open(p))
-except Exception:
-    d = {}
-if d.get('theme') != t:
-    d['theme'] = t
-    json.dump(d, open(p,'w'), indent=2)
-    open(p,'a').write('\n')
-" "$live" "$applied" 2>/dev/null || true
-    fi
-}
-
 render() {
     DOTFILES_THEME_SWAP=1 MISE_HISTORY_ENABLED=false mise dot apply -y \
         "$HOME/.config/ghostty/theme" \
         "$HOME/.config/git/delta.inc" \
         "$HOME/.config/zellij/config.kdl" \
         "$HOME/.config/helix/themes/active.toml" \
-        "$HOME/.config/mitos/themes/active.toml" || return
-    apply_claude_theme "$1"
+        "$HOME/.config/mitos/themes/active.toml" \
+        "$HOME/.claude/themes/active.json" || return
     # Zellij reloads its config on change; the editors and Ghostty need a nudge.
     # pkill exits 1 when nothing runs, which is fine.
     uid=$(id -u)
@@ -190,14 +134,14 @@ set_scheme() {
     has_editor_theme "$1" || die "Helix and Mitos have no theme for $1"
     if [ -f "$state" ]; then cp "$state" "$state.prev"; else rm -f "$state.prev"; fi
     write_state "$1"
-    render "$1" || rollback "$1"
+    render || rollback "$1"
 }
 
 # A failed render puts the previous scheme back, so the state never names one
 # the files do not show.
 rollback() {
     if [ -f "$state.prev" ]; then mv "$state.prev" "$state"; else rm -f "$state"; fi
-    render "$1" || true
+    render || true
     die "rendering $1 failed; kept the previous scheme"
 }
 

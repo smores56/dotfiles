@@ -45,8 +45,7 @@ exclude = ["__pycache__", ".config/sops/**", ".agents/**"]
 # the editors highlight the source as the file it renders.
 "~/.config/helix/themes/active.toml" = { source = ".config/helix/themes/active.toml", mode = "template" }
 "~/.config/mitos/themes/active.toml" = { source = ".config/mitos/themes/active.toml", mode = "template" }
-
-"~/.claude/themes/rose-pine-moon.json" = {}
+"~/.claude/themes/active.json" = { source = ".claude/themes/active.json", mode = "template" }
 
 # Personal machines (smortress and the laptop): the personal git identity, the
 # smortress SSH routes and the ~/Repos helpers.

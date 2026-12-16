@@ -104,6 +104,7 @@ EOF
     assert_output --partial "$HOME/.config/helix/themes/active.toml"
     assert_output --partial "$HOME/.config/zellij/config.kdl"
     assert_output --partial "$HOME/.config/git/delta.inc"
+    assert_output --partial "$HOME/.claude/themes/active.json"
 }
 
 @test "current names the default until a scheme is set" {

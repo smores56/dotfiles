@@ -259,6 +259,12 @@ setup_file() {
         run grep -qx 'theme = "active"' "$h/.config/$editor/config.toml"
         assert_success
     done
+    # Claude's theme and delta take the same palette and diff tints.
+    run python3 -c 'import json,sys; o=json.load(open(sys.argv[1]))["overrides"]; print(o["error"], o["diffAdded"])' \
+        "$h/.claude/themes/active.json"
+    assert_output '#eb6f92 #273248'
+    run grep -qxF '    plus-style = syntax "#273248"' "$h/.config/git/delta.inc"
+    assert_success
 }
 
 @test "base leaves the files other environments own alone" {
