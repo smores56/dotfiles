@@ -196,7 +196,7 @@ assert not missing, missing
     # Built-in ansi carries no terminal_colors, so the window needs this table.
     run grep -qF 'black "{{ vars.base00 }}"' "$dotfiles_root/common/.config/zellij/config.kdl.tera"
     assert_success
-    run grep -qF 'bright_white "{{ vars.base07 }}"' "$dotfiles_root/common/.config/zellij/config.kdl.tera"
+    run grep -qF 'bright_white "{{ vars.base06 }}"' "$dotfiles_root/common/.config/zellij/config.kdl.tera"
     assert_success
 }
 

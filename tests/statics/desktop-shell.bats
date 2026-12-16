@@ -78,7 +78,7 @@ load ../helpers
     assert_success
     # The slots match Zellij's terminal block.
     for line in 'background = {{ vars.base00 }}' 'palette = 0={{ vars.base00 }}' \
-        'palette = 15={{ vars.base07 }}'; do
+        'palette = 15={{ vars.base06 }}'; do
         run grep -qxF "$line" "$dotfiles_root/common/.config/ghostty/theme.tera" || break
     done
     assert_success

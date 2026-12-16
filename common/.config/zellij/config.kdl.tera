@@ -70,7 +70,7 @@ terminal {
         bright_blue "{{ vars.base0D }}"
         bright_magenta "{{ vars.base0E }}"
         bright_cyan "{{ vars.base0C }}"
-        bright_white "{{ vars.base07 }}"
+        bright_white "{{ vars.base06 }}"
     }
 }
 
@@ -112,6 +112,6 @@ web_client {
         bright_blue "{{ vars.base0D }}"
         bright_magenta "{{ vars.base0E }}"
         bright_cyan "{{ vars.base0C }}"
-        bright_white "{{ vars.base07 }}"
+        bright_white "{{ vars.base06 }}"
     }
 }
