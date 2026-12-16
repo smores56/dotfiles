@@ -38,8 +38,13 @@ digest() {
     assert_success
     run grep -qE 'pane size=[2-9][^0-9]' "$layout"
     assert_failure
-    run grep -qF 'pane split_direction="vertical"' "$layout"
+    # The split sits on the fixed-height pane itself so both strips inherit a
+    # fixed 1-row height; a percent-sized wrapper lets relayout shrink the bar
+    # to zero rows ("Ran out of room for spans") when a pane closes.
+    run grep -qF 'pane size=1 split_direction="vertical" {' "$layout"
     assert_success
+    run grep -qF 'size="100%"' "$layout"
+    assert_failure
 }
 
 @test "the left bookend is the title and the right bookend is tab icons then mode" {
