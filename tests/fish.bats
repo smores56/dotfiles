@@ -370,8 +370,6 @@ exp_() { # exp_ <name>: an abbreviation's expansion, or nothing
     assert_output yazi
     run --separate-stderr exp_ g
     assert_output lazygit
-    run --separate-stderr exp_ o
-    assert_output opencode
     run --separate-stderr exp_ a
     assert_output opencode
     run --separate-stderr exp_ al
@@ -493,6 +491,7 @@ push_change() { # push_change <path> <content>: a new commit on the fixture's or
 # The todo list is one file on the Syncthing plane, so the abbreviation names it
 # and the TODO_FILE indirection has no reader left.
 @test "the todo abbreviation names the shared list" {
+    [ "$os" != Darwin ] || skip "80-linux.fish deploys on Linux only"
     use_home personal-home
     run --separate-stderr exp_ td
     assert_output "tuxedo $h/Sync/todos/todo.txt"

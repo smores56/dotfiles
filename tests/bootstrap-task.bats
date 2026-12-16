@@ -194,7 +194,9 @@ setup_file() {
     run test -f "$h/.agents/skills/sdlc/SKILL.md"
     assert_success
     if [ "$os" = Darwin ]; then
-        run links_into_repo "$h/Library/Application Support/lazygit/config.yml"
+        run grep -qx 'gui:' "$h/Library/Application Support/lazygit/config.yml"
+        assert_success
+        run test ! -L "$h/Library/Application Support/lazygit/config.yml"
         assert_success
         run test -e "$h/.config/sops/sops.yaml"
         assert_failure
