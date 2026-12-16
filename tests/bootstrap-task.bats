@@ -790,7 +790,13 @@ print(json.dumps(d))' "$h/.claude/settings.json" "$1"
     }
     use_home work-home
     run settings_key permissions.deny
-    assert_output --partial '"mcp__claude_ai_Slack__slack_send_message"'
+    assert_output --partial '"mcp__claude_ai_Slack__slack_schedule_message"'
+    # A deny would hide the send tool from the hook that gates it.
+    refute_output --partial '"mcp__claude_ai_Slack__slack_send_message"'
+    run settings_key permissions.allow
+    assert_output --partial '"mcp__claude_ai_Slack__slack_read_canvas"'
+    run grep -qF 'slack-write-allowlist.sh\" || exit 2' "$h/.claude/settings.json"
+    assert_success
     run settings_key attribution.commit
     assert_output '""'
     run settings_key autoMemoryEnabled
@@ -808,7 +814,7 @@ print(json.dumps(d))' "$h/.claude/settings.json" "$1"
 @test "work runs Claude on Grid from the shared ~/.claude with only its own settings" {
     use_home work-home
     for target in .local/bin/claude-grid .local/bin/claude-grid-bg .config/claude-grid/settings.json \
-        .claude/hooks/require-grid-bg.sh; do
+        .claude/hooks/require-grid-bg.sh .claude/hooks/slack-write-allowlist.sh; do
         run links_into_repo "$h/$target"
         assert_success
     done

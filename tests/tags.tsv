@@ -81,3 +81,4 @@ aerospace-layout	desktop-macos/.local/bin/aerospace-layout tests/aerospace-layou
 screenshot	desktop-macos/.local/bin/screenshot tests/screenshot.bats
 appimage-apps	tests/appimage-apps.bats desktop-linux/.local/bin/obsidian desktop-linux/.local/bin/gimp desktop-linux/.local/share/applications/obsidian.desktop desktop-linux/.local/share/applications/gimp.desktop desktop-linux/.local/share/icons/hicolor/*/apps/obsidian.png desktop-linux/.local/share/icons/hicolor/*/apps/gimp.png desktop-linux/.config/mimeapps.list
 claude-memory-consolidate	work/.local/bin/claude-memory-consolidate global/mise.work.toml
+slack-write-allowlist	work/.claude/hooks/slack-write-allowlist.sh

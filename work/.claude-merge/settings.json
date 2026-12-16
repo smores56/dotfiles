@@ -49,10 +49,10 @@
       "mcp__claude_ai_Slack__slack_read_thread",
       "mcp__claude_ai_Slack__slack_read_user_profile",
       "mcp__claude_ai_Slack__slack_list_user_channels",
-      "mcp__claude_ai_Slack__slack_send_message_draft"
+      "mcp__claude_ai_Slack__slack_send_message_draft",
+      "mcp__claude_ai_Slack__slack_read_canvas"
     ],
     "deny": [
-      "mcp__claude_ai_Slack__slack_send_message",
       "mcp__claude_ai_Slack__slack_schedule_message"
     ]
   },
@@ -64,6 +64,15 @@
           {
             "type": "command",
             "command": "$HOME/.claude/hooks/require-grid-bg.sh"
+          }
+        ]
+      },
+      {
+        "matcher": "^mcp__claude_ai_Slack__slack_(send_message|update_canvas)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$HOME/.claude/hooks/slack-write-allowlist.sh\" || exit 2"
           }
         ]
       }
