@@ -2,9 +2,10 @@
 # desktop is mise.desktop-macos.toml.
 
 [tools]
-# Claude Code's status line. npm installs it and the nvm node runs it, so no
-# mise node shadows nvm's.
-"npm:ccstatusline" = "2.2.34"
+# Claude Code's status line — Rust, ~8ms (was ccstatusline/Node at ~209ms).
+# The npm package self-installs the binary to ~/.claude/ccline/ccline;
+# mise only verifies the version, npm globals provide the install.
+"npm:@cometix/ccline" = { version = "2.0.1", allow_low_downloads = true }
 # Stacked PRs. A GitHub binary with no execute bit, so mise installs it and
 # work/.local/share/gh/extensions names it a gh extension.
 "github:github/gh-stack" = { version = "0.3.0", os = ["macos"] }

@@ -27,9 +27,8 @@
   },
   "statusLine": {
     "type": "command",
-    "command": "ccstatusline",
-    "padding": 0,
-    "refreshInterval": 10
+    "command": "~/.claude/ccline/ccline",
+    "padding": 0
   },
   "env": {
     "CLAUDE_CODE_SUBAGENT_MODEL": "sonnet"
