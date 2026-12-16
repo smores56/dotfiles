@@ -757,7 +757,7 @@ print(json.dumps(d))' "$h/.claude/settings.json" "$1"
     run settings_key autoMemoryEnabled
     assert_output 'true'
     run settings_key statusLine.command
-    assert_output '"ccstatusline"'
+    assert_output '"~/.claude/ccline/ccline"'
     run settings_key prefersReducedMotion
     assert_failure
     run settings_key theme

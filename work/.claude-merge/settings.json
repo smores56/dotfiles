@@ -21,7 +21,6 @@
   "switchModelsOnFlag": false,
   "remoteControlAtStartup": true,
   "inputNeededNotifEnabled": true,
-  "theme": "custom:rose-pine-moon",
   "voice": {
     "enabled": true,
     "mode": "tap"
