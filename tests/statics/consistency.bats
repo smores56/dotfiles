@@ -142,8 +142,10 @@ assert not missing, missing
     assert_success
 }
 
-@test "the work profile's a abbreviation runs opencode" {
-    run grep -qxF 'abbr -a a opencode' "$dotfiles_root/work/.config/fish/conf.d/90-work.fish"
+@test "the work profile's a abbreviation runs claude agents" {
+    run grep -qxF "abbr -a a 'claude agents'" "$dotfiles_root/work/.config/fish/conf.d/90-work.fish"
+    assert_success
+    run grep -qxF "abbr -a ag 'claude-grid agents'" "$dotfiles_root/work/.config/fish/conf.d/90-work.fish"
     assert_success
 }
 
