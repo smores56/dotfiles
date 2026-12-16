@@ -39,11 +39,11 @@ EOF
 }
 
 # scheme <slug> <base00> <base08>: an upstream file, nested palette and all.
+# Most upstream files carry no slug: the file name is the slug.
 scheme() {
     cat >"$schemes/$1.yaml" <<EOF
 system: "base16"
 name: "$1"
-slug: "$1"
 variant: "dark"
 palette:
   base00: "$2" # base
@@ -97,6 +97,8 @@ EOF
     assert_line 'diff_add_emph: "#2c4861"'
     assert_line 'diff_del: "#412d44"'
     assert_line 'diff_del_emph: "#693c56"'
+    run grep -c '^slug: ' "$XDG_STATE_HOME/theme/scheme.yaml"
+    assert_output 1
 }
 
 @test "set re-renders only the themed files, without history or hooks" {

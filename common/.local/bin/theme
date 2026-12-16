@@ -64,7 +64,8 @@ list() {
 }
 
 # The file mise reads must be flat: drop the palette key and its indent, and
-# name the editor theme the templates inherit. A layout this does not flatten
+# name the editor theme the templates inherit. The file name is the slug: most
+# upstream files carry none. A layout this does not flatten
 # fails here instead of rendering half a palette.
 write_state() {
     require_schemes
@@ -72,8 +73,8 @@ write_state() {
     [ -f "$file" ] || die "unknown scheme: $1"
     mkdir -p "${state%/*}"
     {
-        printf 'editor: %s\n' "$(editor_theme "$1")"
-        sed -e '/^palette:/d' -e 's/^  //' "$file"
+        printf 'editor: %s\nslug: "%s"\n' "$(editor_theme "$1")" "$1"
+        sed -e '/^palette:/d' -e '/^slug:/d' -e 's/^  //' "$file"
     } >"$state.tmp"
     grep -q '^base0F: ' "$state.tmp" || {
         rm -f "$state.tmp"
