@@ -37,8 +37,10 @@ case $1 in
         if [ -n "${FAKE_REFRESH_WINDOWS:-}" ] &&
             grep -q 'workspace-set-layout' "$CALLS" 2>/dev/null; then
             printf '%s\n' "$FAKE_REFRESH_WINDOWS"
+        # The launches run in the background, so their own log lines can land
+        # after this snapshot; any snapshot after the first sees the apps.
         elif [ -n "${FAKE_AFTER_WINDOWS:-}" ] &&
-            grep -qE '^(xdg-open|zellij-terminal|opencode-dev)' "$CALLS" 2>/dev/null; then
+            [ "$(grep -c '^umbriel windows' "$CALLS")" -gt 1 ]; then
             printf '%s\n' "$FAKE_AFTER_WINDOWS"
         else
             printf '%s\n' "${FAKE_WINDOWS:-[]}"
@@ -118,6 +120,11 @@ EOF
     export FAKE_WINDOWS='[]'
     run "$helper"
     assert_success
+    # The helper backgrounds the launches and does not wait for them.
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+        [ "$(grep -cE '^(xdg-open|zellij-terminal|opencode-dev)' "$CALLS")" -eq 3 ] && break
+        sleep 0.2
+    done
     run cat "$CALLS"
     assert_line 'xdg-open about:blank'
     assert_line 'zellij-terminal main'

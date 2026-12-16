@@ -23,9 +23,6 @@ link() {
     assert_output "$checkout/skills/sdlc"
     run test -f "$home/.agents/skills/sdlc/SKILL.md"
     assert_success
-    # The browser skill is personal-profile state, not an ai-sdlc skill.
-    run readlink "$home/.agents/skills/browser"
-    assert_output "$dotfiles_root/personal/.agents/skills/browser"
 }
 
 @test "only the work environment links ~/.claude/skills" {
@@ -49,11 +46,11 @@ link() {
 }
 
 @test "a missing checkout still links the dotfiles skills" {
-    run env HOME="$home" SDLC_CHECKOUT="$BATS_TEST_TMPDIR/missing" MISE_ENV=personal \
+    run env HOME="$home" SDLC_CHECKOUT="$BATS_TEST_TMPDIR/missing" MISE_ENV=desktop-macos,work \
         sh "$dotfiles_root/scripts/link-sdlc-skills.sh"
     assert_success
     assert_output --partial "is missing"
-    run test -L "$home/.agents/skills/browser"
+    run test -L "$home/.agents/skills/claude-bg"
     assert_success
     run test -e "$home/.agents/skills/sdlc"
     assert_failure

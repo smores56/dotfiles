@@ -97,7 +97,8 @@ assert entries[sys.argv[4]]["http"]["password"] == "assistant-pw", entries
 assert doc["layout"]["home"]["selection"]["server"] == sys.argv[2], doc
 PY
     assert_success
-    run stat -c '%a' "$data" "$data/opencode.global.dat"
+    run python3 -c 'import os,sys; [print(oct(os.stat(p).st_mode & 0o777)[2:]) for p in sys.argv[1:]]' \
+        "$data" "$data/opencode.global.dat"
     assert_output "700
 600"
 }
