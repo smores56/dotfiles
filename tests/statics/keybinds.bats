@@ -350,6 +350,18 @@ PY
     assert_success
 }
 
+# B, E and C open the default web, mail and calendar handlers, the same
+# lookup aerospace-layout places, so a chord and the layout name one app.
+@test "cmd-ctrl-b, -e and -c open the default https, mailto and webcal handlers" {
+    for pair in b:https e:mailto c:webcal; do
+        bind="cmd-ctrl-${pair%%:*} = 'exec-and-forget /usr/bin/open -b \"\$(\"\$HOME/.local/bin/default-app\" ${pair#*:})\"'"
+        run grep -qxF "$bind" "$aero"
+        assert_success
+    done
+    run test -x "$dotfiles_root/desktop-macos/.local/bin/default-app"
+    assert_success
+}
+
 @test "Calendar is Mod+C on Umbriel; column-center moved to the Mod+Ctrl layer" {
     run grep -qxF '"Mod+C" = "spawn thunderbird -calendar"' "$umbriel"
     assert_success

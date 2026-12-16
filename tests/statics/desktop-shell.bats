@@ -171,6 +171,26 @@ PY
     assert_success
 }
 
+# On macOS Mail is the mailto handler and Zellij the Shell handler for
+# scripts. Zellij's runs after the hook that installs Zellij.app, so a fresh
+# machine never names an app Launch Services has not registered.
+@test "macOS defaults mailto to Mail and shell scripts to Zellij" {
+    command -v python3 >/dev/null || skip "python3 missing"
+    run python3 - "$dotfiles_root/global/mise.desktop-macos.toml" <<'PY'
+import sys, tomllib
+hooks = tomllib.load(open(sys.argv[1], "rb"))["bootstrap"]["hooks"]
+mail = '"$HOME/.local/bin/default-app" set com.apple.mail mailto'
+assert mail in hooks["post-defaults"]["run"].splitlines(), hooks["post-defaults"]
+tools = hooks["post-tools"]["run"].splitlines()
+shell = ('"$HOME/.local/bin/default-app" set-shell dev.zellij.Zellij '
+         'com.apple.terminal.shell-script public.unix-executable')
+setup = '"$bin" setup --install-desktop-entry'
+assert setup in tools and shell in tools, tools
+assert tools.index(setup) < tools.index(shell), tools
+PY
+    assert_success
+}
+
 @test "1Password Quick Access floats centered and opens on Mod+Shift+Space" {
     command -v python3 >/dev/null || skip "python3 missing"
     run python3 - "$dotfiles_root/desktop-linux/.config/umbriel/config.toml.tera" <<'PY'

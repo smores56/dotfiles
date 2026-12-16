@@ -77,7 +77,7 @@ check-agent-boundary	scripts/check-agent-boundary.sh tests/check-agent-boundary.
 install-agent-account	scripts/install-agent-account.sh tests/install-agent-account.bats
 zellij-default-cwd	common/.config/zellij/* tests/zellij-default-cwd.bats
 zellij-bar	common/.config/zellij/config.kdl.tera common/.config/zellij/layouts/minimal.kdl zellij-bar-controller/* scripts/install-zellij-bar-controller.sh global/conf.d/bootstrap.toml tests/zellij-bar.bats .github/workflows/bar-controller.yml
-aerospace-layout	desktop-macos/.local/bin/aerospace-layout tests/aerospace-layout.bats
+aerospace-layout	desktop-macos/.local/bin/aerospace-layout desktop-macos/.local/bin/default-app tests/aerospace-layout.bats
 screenshot	desktop-macos/.local/bin/screenshot tests/screenshot.bats
 appimage-apps	tests/appimage-apps.bats desktop-linux/.local/bin/obsidian desktop-linux/.local/bin/gimp desktop-linux/.local/share/applications/obsidian.desktop desktop-linux/.local/share/applications/gimp.desktop desktop-linux/.local/share/icons/hicolor/*/apps/obsidian.png desktop-linux/.local/share/icons/hicolor/*/apps/gimp.png desktop-linux/.config/mimeapps.list
 claude-memory-consolidate	work/.local/bin/claude-memory-consolidate global/mise.work.toml

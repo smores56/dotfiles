@@ -92,7 +92,8 @@ one.
 `Mod+B` opens the current https handler, the native Waterfox the image installs
 by default; when a browser window is already open it focuses that window
 instead of opening another. The same profile and 1Password extension carry over
-from the old Flatpak. `cmd-ctrl-b` opens Firefox Developer Edition.
+from the old Flatpak. On macOS `cmd-ctrl-b`, `cmd-ctrl-e` and `cmd-ctrl-c` open
+the default https, mailto and webcal handlers through `default-app`.
 `Mod+A`, `Mod+B` and `Mod+O` go through `umbriel-run-or-raise`: focus the
 app's first window through Umbriel, or launch its XDG handler when none is
 open. A follows `x-scheme-handler/opencode`, B the current https handler, and
@@ -143,8 +144,9 @@ focused session.
 
 `cmd-alt-l` runs `aerospace-layout`, which launches whichever of those apps has
 no window, then rebuilds the standing layout from each app's first window:
-Zellij left of Firefox Developer Edition on `primary`, and Mail over Calendar
-left of Slack on `secondary`. Other windows stay, to the right.
+Zellij left of the default browser on `primary`, and the default mail app over
+the default calendar left of Slack on `secondary`. The three handlers come from
+the same `default-app` lookup as their chords. Other windows stay, to the right.
 
 ## Linux-only
 
