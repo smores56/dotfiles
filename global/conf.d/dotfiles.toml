@@ -37,6 +37,7 @@ exclude = ["__pycache__", ".config/sops/**", ".agents/**"]
 # palette and opacity, and the same per-machine font size.
 "~/.config/ghostty/config" = { mode = "template" }
 "~/.config/ghostty/theme" = { mode = "template" }
+"~/.config/git/delta.inc" = { mode = "template" }
 # Noctalia's eza template wrote this, and eza reads it unasked; eza now uses
 # the terminal's ANSI colors.
 "~/.config/eza/theme.yml" = { mode = "absent", variants = [{ os = "linux" }] }

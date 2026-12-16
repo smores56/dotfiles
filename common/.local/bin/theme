@@ -95,7 +95,28 @@ write_state() {
         rm -f "$state.tmp"
         die "$file is not a flat base16 palette under palette:"
     }
+    diff_tints "$state.tmp" >>"$state.tmp"
     mv "$state.tmp" "$state"
+}
+
+# Diff backgrounds are the scheme's green and red washed into its background,
+# which a template cannot compute.
+diff_tints() {
+    awk '
+        function hex(s, i) { return index("0123456789abcdef", substr(s, i, 1)) - 1 }
+        function mix(f, b, a,   out, i, x) {
+            out = "#"
+            for (i = 2; i <= 6; i += 2) {
+                x = (hex(f, i) * 16 + hex(f, i + 1)) * a + (hex(b, i) * 16 + hex(b, i + 1)) * (1 - a)
+                out = out sprintf("%02x", int(x + 0.5))
+            }
+            return out
+        }
+        /^base0[08B]: / { gsub(/"/, "", $2); c[substr($1, 1, 6)] = tolower($2) }
+        END {
+            printf "diff_add: \"%s\"\ndiff_add_emph: \"%s\"\n", mix(c["base0B"], c["base00"], .15), mix(c["base0B"], c["base00"], .35)
+            printf "diff_del: \"%s\"\ndiff_del_emph: \"%s\"\n", mix(c["base08"], c["base00"], .15), mix(c["base08"], c["base00"], .35)
+        }' "$1"
 }
 
 # Only the themed files: the swap flag tells the bootstrap hooks to stand down,
@@ -143,6 +164,7 @@ if d.get('theme') != t:
 render() {
     DOTFILES_THEME_SWAP=1 MISE_HISTORY_ENABLED=false mise dot apply -y \
         "$HOME/.config/ghostty/theme" \
+        "$HOME/.config/git/delta.inc" \
         "$HOME/.config/zellij/config.kdl" \
         "$HOME/.config/helix/themes/active.toml" \
         "$HOME/.config/mitos/themes/active.toml" || return

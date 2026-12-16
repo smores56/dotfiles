@@ -81,6 +81,21 @@ EOF
     refute_line --partial 'palette'
 }
 
+@test "set derives the diff tints from the scheme's green, red and background" {
+    # The full upstream palette, so the tints match the shipped default.
+    {
+        printf 'system: "base16"\nslug: "rose-pine-moon"\npalette:\n'
+        grep '^base0' "$dotfiles_root/global/theme-default.yaml" | sed 's/^/  /'
+    } >"$schemes/rose-pine-moon.yaml"
+    run "$helper" set rose-pine-moon
+    assert_success
+    run cat "$XDG_STATE_HOME/theme/scheme.yaml"
+    # The shipped default must match what set writes for the same scheme.
+    for key in diff_add diff_add_emph diff_del diff_del_emph; do
+        assert_line "$(grep "^$key: " "$dotfiles_root/global/theme-default.yaml")"
+    done
+}
+
 @test "set re-renders only the themed files, without history or hooks" {
     run "$helper" set rose-pine-moon
     assert_success
@@ -88,6 +103,7 @@ EOF
     assert_output --partial 'swap=1 history=false dot apply -y'
     assert_output --partial "$HOME/.config/helix/themes/active.toml"
     assert_output --partial "$HOME/.config/zellij/config.kdl"
+    assert_output --partial "$HOME/.config/git/delta.inc"
 }
 
 @test "current names the default until a scheme is set" {
