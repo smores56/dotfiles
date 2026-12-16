@@ -105,6 +105,16 @@ EOF
     assert_output --partial "$HOME/.config/zellij/config.kdl"
     assert_output --partial "$HOME/.config/git/delta.inc"
     assert_output --partial "$HOME/.claude/themes/active.json"
+    refute_output --partial 'ccline'
+}
+
+@test "set re-renders the ccline palette only where ccline is deployed" {
+    mkdir -p "$HOME/.claude/ccline"
+    : >"$HOME/.claude/ccline/config.toml"
+    run "$helper" set rose-pine-moon
+    assert_success
+    run cat "$CALLS"
+    assert_output --partial "$HOME/.claude/ccline/palettes/active.toml"
 }
 
 @test "current names the default until a scheme is set" {

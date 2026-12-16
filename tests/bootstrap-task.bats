@@ -238,6 +238,9 @@ setup_file() {
         run links_into_repo "$h/$target"
         assert_success
     done
+    # ccline's palette renders from the scheme like the terminal's.
+    run grep -qxF 'crit = "#eb6f92"' "$h/.claude/ccline/palettes/active.toml"
+    assert_success
     for skill in "$sdlc_checkout"/skills/*/; do
         name=$(basename "$skill")
         run test -f "$h/.claude/skills/$name/SKILL.md"

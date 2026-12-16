@@ -78,6 +78,7 @@ exclude = [".agents/**"]
 "~/.local/bin/tailscaled" = { mode = "absent", variants = [{ os = "macos" }] }
 "~/.local/bin/ssh-agent-smortress" = { mode = "absent", variants = [{ os = "macos" }] }
 "~/.config/git/machine.inc" = { mode = "template" }
+"~/.claude/ccline/palettes/active.toml" = { source = ".claude/ccline/palettes/active.toml", mode = "template" }
 # Claude Code rewrites settings.json, so only the keys this repo owns merge in;
 # its own approvals in the permission arrays are replaced on every apply.
 "~/.claude/settings.json/work" = { source = ".claude-merge/settings.json", merge = true }
