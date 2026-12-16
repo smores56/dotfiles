@@ -99,7 +99,7 @@ open. A follows `x-scheme-handler/opencode`, B the current https handler, and
 O `inode/directory`. `Mod+E` still names Thunderbird because the default
 mailto handler is Matcha; `Mod+C` runs native Thunderbird with `-calendar`,
 which opens or switches to its Calendar tab; `cmd-ctrl-c` opens Calendar.app.
-`Mod+A` opens OpenCode Rune from its AppImage in `~/Applications`.
+`Mod+A` opens OpenCode Dev from its AppImage in `~/Applications`.
 `cmd-ctrl-a` opens the Claude desktop app.
 `Mod+O` opens Thunar, themed by Noctalia's GTK 3 template and its Thunar
 extension. `Mod+T` keeps the named Zellij session; the XDG terminal handler is
@@ -154,7 +154,7 @@ hotkey cheatsheet, `Escape` keyboard inhibit, `Comma`/`Period` expel/consume
 with the neighbour.
 
 `Mod+Alt+L` runs `umbriel-layout`: it follows the machine's https handler to the
-current browser, launches the browser, Zellij and OpenCode Rune if needed, puts
+current browser, launches the browser, Zellij and OpenCode Dev if needed, puts
 the browser on the left half, and tabs Zellij in front of OpenCode on the right
 half of the workspace it was invoked from.
 

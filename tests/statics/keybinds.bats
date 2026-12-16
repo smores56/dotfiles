@@ -357,10 +357,10 @@ PY
     assert_success
 }
 
-# The A chord carries the platform's own AI client: OpenCode Rune on Linux,
+# The A chord carries the platform's own AI client: OpenCode Dev on Linux,
 # Claude's desktop app on the work Mac. O keeps the file browser. The app
 # chords raise an open window before launching a duplicate.
-@test "Mod+A opens OpenCode Rune, cmd-ctrl-a opens Claude, and Mod+O stays files" {
+@test "Mod+A opens OpenCode Dev, cmd-ctrl-a opens Claude, and Mod+O stays files" {
     for bind in \
         '"Mod+A" = { action = "spawn umbriel-run-or-raise --mime x-scheme-handler/opencode", repeat = false }' \
         '"Mod+B" = { action = "spawn umbriel-run-or-raise", repeat = false }' \
@@ -378,7 +378,7 @@ PY
     assert_success
     run grep -qxF '| files | `Mod+O` | `cmd-ctrl-o` |' "$page"
     assert_success
-    run grep -qF '`Mod+A` opens OpenCode Rune from its AppImage in `~/Applications`' "$page"
+    run grep -qF '`Mod+A` opens OpenCode Dev from its AppImage in `~/Applications`' "$page"
     assert_success
     run grep -qF '`cmd-ctrl-a` opens the Claude desktop app' "$page"
     assert_success

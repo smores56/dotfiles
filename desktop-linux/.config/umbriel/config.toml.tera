@@ -96,10 +96,10 @@ default_scrolling_column_order = 10
 default_column_display = "tabbed"
 blur = true
 
-# OpenCode Rune's Wayland app id varies by build; the restorer matches the same
-# set and tabs it manually when none of these is the id in use.
+# OpenCode Dev's Wayland app id is its packaged desktop id; the restorer
+# matches the same id and tabs it with Zellij.
 [[window_rule]]
-match.app_id = ["^opencode-rune$", "^dev[.]opencode[.]rune$", "^ai[.]opencode[.]rune$"]
+match.app_id = "^ai[.]opencode[.]desktop[.]dev$"
 default_scrolling_column = "work"
 default_scrolling_column_order = 20
 default_column_display = "tabbed"
@@ -235,7 +235,7 @@ lid_open = "umbriel msg output-enable eDP-1"
 # an open app does not get a duplicate. E names Thunderbird because the default
 # mailto handler is Matcha.
 "Mod+T" = { action = "spawn zellij-terminal main", repeat = false }
-# The machine's AI client: OpenCode Rune here, Claude on macOS.
+# The machine's AI client: OpenCode Dev here, Claude on macOS.
 "Mod+A" = { action = "spawn umbriel-run-or-raise --mime x-scheme-handler/opencode", repeat = false }
 "Mod+B" = { action = "spawn umbriel-run-or-raise", repeat = false }
 # Up/Down stay native stack movement. Mod+Left/Right are the only tab step:

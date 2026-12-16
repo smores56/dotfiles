@@ -111,7 +111,7 @@ sources = [
     ("common", "common/.config/opencode", "0644", None),
     ("personal", "personal/.local/bin", "0755", "opencode"),
     ("desktop-linux", "desktop-linux/.local/bin", "0755", "opencode"),
-    ("desktop-linux", "desktop-linux/.local/share/applications", "0644", "dev.opencode.rune.desktop"),
+    ("desktop-linux", "desktop-linux/.local/share/applications", "0644", "ai.opencode.desktop.dev.desktop"),
 ]
 missing = []
 for group, prefix, mode, pattern in sources:

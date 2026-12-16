@@ -18,11 +18,14 @@
 description = "check the dotfile groups, install the user dirs, drop dotfile state from another checkout path, unlink the old fish config"
 run = '''
 checkout="{{ mise_config_dir | canonicalize | dirname }}"
-# The dotfiles step removes the retired Electron client. Do not take away the
-# last GUI: a host whose Rune AppImage is not installed keeps it.
-if [ ! -x "$HOME/Applications/OpenCode-Rune.AppImage" ] &&
-    [ -e "$HOME/.local/share/applications/ai.opencode.desktop" ]; then
-    printf 'bootstrap: install OpenCode-Rune.AppImage before the apply removes the Electron client\n' >&2
+# The dotfiles step removes the retired Rune client. Do not take away the
+# last GUI: a host whose OpenCode Dev AppImage is not installed keeps it.
+if [ ! -x "$HOME/Applications/OpenCode-Dev.AppImage" ] &&
+    [ ! -x "$HOME/Applications/opencode-desktop-linux-x86_64.AppImage" ] &&
+    [ ! -x "$HOME/Applications/opencode-desktop-linux-arm64.AppImage" ] &&
+    { [ -e "$HOME/.local/share/applications/dev.opencode.rune.desktop" ] ||
+      [ -e "$HOME/.local/share/applications/ai.opencode.desktop" ]; }; then
+    printf 'bootstrap: install OpenCode-Dev.AppImage before the apply removes OpenCode Rune\n' >&2
     exit 1
 fi
 # The repo's fish startup moved to conf.d; unlink the old link before mise shell

@@ -61,7 +61,7 @@ matcha-pass	desktop-linux/.local/bin/matcha-pass desktop-linux/.config/matcha/* 
 zellij-remote	personal/.local/bin/zellij-remote
 opencode-remote	personal/.local/bin/opencode personal/.local/bin/opencode-local personal/.local/bin/opencode-assistant
 prune-opencode-projects	scripts/prune-opencode-projects.sh scripts/opencode-projects.py tests/prune-opencode-projects.bats
-opencode-rune	tests/opencode-rune.bats desktop-linux/.local/bin/opencode-rune desktop-linux/.local/bin/opencode-rune-seed desktop-linux/.local/share/applications/dev.opencode.rune.desktop desktop-linux/.local/share/icons/hicolor/*/apps/ai.opencode.png desktop-linux/.config/mimeapps.list
+opencode-dev	tests/opencode-dev.bats desktop-linux/.local/bin/opencode-dev desktop-linux/.local/bin/opencode-dev-seed desktop-linux/.local/share/applications/ai.opencode.desktop.dev.desktop desktop-linux/.local/share/icons/hicolor/*/apps/opencode-dev.png desktop-linux/.config/mimeapps.list
 zellij-terminal	common/.local/bin/zellij-terminal desktop-linux/.local/share/applications/dev.zellij.Zellij.desktop.tera tests/zellij-terminal.bats
 wallpapers	desktop-linux/.local/bin/wallpapers desktop-linux/.config/noctalia/config.toml tests/wallpapers.bats
 umbriel-layout	desktop-linux/.local/bin/umbriel-layout tests/umbriel-layout.bats desktop-linux/.config/umbriel/config.toml.tera

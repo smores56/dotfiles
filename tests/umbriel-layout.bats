@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
 # umbriel-layout restores the laptop's coding layout: the default browser on the
-# left half, and a tabbed right half with Zellij in front of OpenCode Rune.
+# left half, and a tabbed right half with Zellij in front of OpenCode Dev.
 load helpers
 
 setup() {
@@ -38,7 +38,7 @@ case $1 in
             grep -q 'workspace-set-layout' "$CALLS" 2>/dev/null; then
             printf '%s\n' "$FAKE_REFRESH_WINDOWS"
         elif [ -n "${FAKE_AFTER_WINDOWS:-}" ] &&
-            grep -qE '^(xdg-open|zellij-terminal|opencode-rune)' "$CALLS" 2>/dev/null; then
+            grep -qE '^(xdg-open|zellij-terminal|opencode-dev)' "$CALLS" 2>/dev/null; then
             printf '%s\n' "$FAKE_AFTER_WINDOWS"
         else
             printf '%s\n' "${FAKE_WINDOWS:-[]}"
@@ -70,11 +70,11 @@ printf 'zellij-terminal %s\n' "$*" >>"$CALLS"
 EOF
     chmod +x "$fake/zellij-terminal"
 
-    cat >"$fake/opencode-rune" <<'EOF'
+    cat >"$fake/opencode-dev" <<'EOF'
 #!/bin/sh
-printf 'opencode-rune\n' >>"$CALLS"
+printf 'opencode-dev\n' >>"$CALLS"
 EOF
-    chmod +x "$fake/opencode-rune"
+    chmod +x "$fake/opencode-dev"
 
     export PATH=$fake:/usr/bin:/bin
 }
@@ -86,7 +86,7 @@ layout_windows() {
 [
     {"id":"browser","app_id":"waterfox","title":"Waterfox","floating":false,"column":0,"tabbed":false,"workspace":"w","active":true},
     {"id":"term","app_id":"dev.zellij.Zellij","title":"main","floating":false,"column":1,"tabbed":true,"tab_index":0,"workspace":"w","active":false},
-    {"id":"rune","app_id":"opencode-rune","title":"OpenCode Rune","floating":false,"column":1,"tabbed":true,"tab_index":1,"workspace":"w","active":false}
+    {"id":"rune","app_id":"ai.opencode.desktop.dev","title":"OpenCode Dev","floating":false,"column":1,"tabbed":true,"tab_index":1,"workspace":"w","active":false}
 ]
 EOF
 }
@@ -104,7 +104,7 @@ EOF
     export FAKE_WINDOWS='[
         {"id":"browser","app_id":"firefox","title":"Firefox","floating":false,"column":0,"tabbed":false,"workspace":"w","active":false},
         {"id":"term","app_id":"dev.zellij.Zellij","title":"main","floating":false,"column":1,"tabbed":true,"workspace":"w","active":true},
-        {"id":"rune","app_id":"opencode-rune","title":"OpenCode Rune","floating":false,"column":1,"tabbed":true,"workspace":"w","active":false}
+        {"id":"rune","app_id":"ai.opencode.desktop.dev","title":"OpenCode Dev","floating":false,"column":1,"tabbed":true,"workspace":"w","active":false}
     ]'
     run "$helper"
     assert_success
@@ -121,7 +121,7 @@ EOF
     run cat "$CALLS"
     assert_line 'xdg-open about:blank'
     assert_line 'zellij-terminal main'
-    assert_line 'opencode-rune'
+    assert_line 'opencode-dev'
 }
 
 @test "a layout without widths replays the arrangement" {
@@ -145,20 +145,20 @@ EOF
 @test "OpenCode is found by title when its app id is unknown" {
     export FAKE_WINDOWS='[
         {"id":"browser","app_id":"waterfox","title":"Waterfox","floating":false,"column":0,"tabbed":false,"workspace":"w","active":true},
-        {"id":"rune","app_id":"OpenCode","title":"OpenCode Rune","floating":false,"column":1,"tabbed":false,"workspace":"w","active":false}
+        {"id":"dev","app_id":"OpenCode","title":"OpenCode Dev","floating":false,"column":1,"tabbed":false,"workspace":"w","active":false}
     ]'
     run "$helper"
     assert_success
     run cat "$CALLS"
-    assert_line 'umbriel msg window-focus rune'
-    refute_line --partial 'opencode-rune'
+    assert_line 'umbriel msg window-focus dev'
+    refute_line --partial 'opencode-dev'
 }
 
 @test "a stacked work column is tabbed without regrouping" {
     export FAKE_WINDOWS='[
         {"id":"browser","app_id":"waterfox","title":"Waterfox","floating":false,"column":0,"tabbed":false,"workspace":"w","active":true},
         {"id":"term","app_id":"dev.zellij.Zellij","title":"main","floating":false,"column":1,"tabbed":false,"workspace":"w","active":true},
-        {"id":"rune","app_id":"opencode-rune","title":"OpenCode Rune","floating":false,"column":1,"tabbed":false,"workspace":"w","active":false}
+        {"id":"rune","app_id":"ai.opencode.desktop.dev","title":"OpenCode Dev","floating":false,"column":1,"tabbed":false,"workspace":"w","active":false}
     ]'
     run "$helper"
     assert_success
@@ -171,7 +171,7 @@ EOF
     export FAKE_WINDOWS='[
         {"id":"browser","app_id":"waterfox","title":"Waterfox","floating":false,"column":0,"tabbed":false,"workspace":"w","active":false},
         {"id":"term","app_id":"dev.zellij.Zellij","title":"main","floating":false,"column":1,"tabbed":true,"workspace":"w","active":false},
-        {"id":"rune","app_id":"opencode-rune","title":"OpenCode Rune","floating":false,"column":1,"tabbed":true,"workspace":"w","active":false},
+        {"id":"rune","app_id":"ai.opencode.desktop.dev","title":"OpenCode Dev","floating":false,"column":1,"tabbed":true,"workspace":"w","active":false},
         {"id":"other","app_id":"other","title":"Other","floating":false,"column":2,"tabbed":false,"workspace":"w","active":true}
     ]'
     run "$helper"
@@ -188,7 +188,7 @@ EOF
     export FAKE_WINDOWS='[
         {"id":"browser","app_id":"waterfox","title":"Waterfox","floating":false,"column":0,"tabbed":false,"workspace":"o","active":false},
         {"id":"term","app_id":"dev.zellij.Zellij","title":"main","floating":false,"column":0,"tabbed":true,"workspace":"w","active":true},
-        {"id":"rune","app_id":"opencode-rune","title":"OpenCode Rune","floating":false,"column":0,"tabbed":true,"workspace":"w","active":false}
+        {"id":"rune","app_id":"ai.opencode.desktop.dev","title":"OpenCode Dev","floating":false,"column":0,"tabbed":true,"workspace":"w","active":false}
     ]'
     run "$helper"
     assert_success
@@ -205,7 +205,7 @@ EOF
     export FAKE_WINDOWS='[
         {"id":"browser","app_id":"waterfox","title":"Waterfox","floating":false,"column":-1,"tabbed":false,"workspace":"w","active":true},
         {"id":"term","app_id":"dev.zellij.Zellij","title":"main","floating":false,"column":-1,"tabbed":false,"workspace":"w","active":false},
-        {"id":"rune","app_id":"opencode-rune","title":"OpenCode Rune","floating":false,"column":-1,"tabbed":false,"workspace":"w","active":false}
+        {"id":"rune","app_id":"ai.opencode.desktop.dev","title":"OpenCode Dev","floating":false,"column":-1,"tabbed":false,"workspace":"w","active":false}
     ]'
     run "$helper"
     assert_success
@@ -240,7 +240,7 @@ EOF
     export FAKE_WINDOWS='[
         {"id":"browser","app_id":"waterfox","title":"Waterfox","floating":false,"column":0,"tabbed":false,"workspace":"o","output":"HDMI-1","active":true},
         {"id":"term","app_id":"dev.zellij.Zellij","title":"main","floating":false,"column":1,"tabbed":true,"workspace":"o","output":"HDMI-1","active":false},
-        {"id":"rune","app_id":"opencode-rune","title":"OpenCode Rune","floating":false,"column":1,"tabbed":true,"workspace":"o","output":"HDMI-1","active":false}
+        {"id":"rune","app_id":"ai.opencode.desktop.dev","title":"OpenCode Dev","floating":false,"column":1,"tabbed":true,"workspace":"o","output":"HDMI-1","active":false}
     ]'
     run "$helper"
     assert_success
@@ -256,7 +256,7 @@ EOF
     export FAKE_WINDOWS='[
         {"id":"browser","app_id":"waterfox","title":"Waterfox","floating":true,"column":-1,"tabbed":false,"workspace":"w","active":true},
         {"id":"term","app_id":"dev.zellij.Zellij","title":"main","floating":true,"column":-1,"tabbed":false,"workspace":"w","active":false},
-        {"id":"rune","app_id":"opencode-rune","title":"OpenCode Rune","floating":true,"column":-1,"tabbed":false,"workspace":"w","active":false}
+        {"id":"rune","app_id":"ai.opencode.desktop.dev","title":"OpenCode Dev","floating":true,"column":-1,"tabbed":false,"workspace":"w","active":false}
     ]'
     export FAKE_REFRESH_WINDOWS="$(layout_windows)"
     run "$helper"
@@ -272,7 +272,7 @@ EOF
     export FAKE_WINDOWS='[
         {"id":"browser","app_id":"waterfox","title":"Waterfox","floating":false,"column":0,"tabbed":true,"workspace":"w","w":1690,"active":false},
         {"id":"term","app_id":"dev.zellij.Zellij","title":"main","floating":false,"column":1,"tabbed":true,"workspace":"w","w":1689,"active":true},
-        {"id":"rune","app_id":"opencode-rune","title":"OpenCode Rune","floating":false,"column":1,"tabbed":true,"workspace":"w","w":1689,"active":false}
+        {"id":"rune","app_id":"ai.opencode.desktop.dev","title":"OpenCode Dev","floating":false,"column":1,"tabbed":true,"workspace":"w","w":1689,"active":false}
     ]'
     export FAKE_OUTPUTS='[{"name":"DP-1","usable_area":{"width":3413,"height":1920}}]'
     run "$helper"
@@ -287,7 +287,7 @@ EOF
     export FAKE_WINDOWS='[
         {"id":"browser","app_id":"waterfox","title":"Waterfox","floating":false,"column":0,"tabbed":true,"workspace":"w","w":1120,"active":false},
         {"id":"term","app_id":"dev.zellij.Zellij","title":"main","floating":false,"column":1,"tabbed":true,"workspace":"w","w":1120,"active":true},
-        {"id":"rune","app_id":"opencode-rune","title":"OpenCode Rune","floating":false,"column":1,"tabbed":true,"workspace":"w","w":1120,"active":false}
+        {"id":"rune","app_id":"ai.opencode.desktop.dev","title":"OpenCode Dev","floating":false,"column":1,"tabbed":true,"workspace":"w","w":1120,"active":false}
     ]'
     export FAKE_OUTPUTS='[{"name":"DP-1","usable_area":{"width":3413,"height":1920}}]'
     run "$helper"

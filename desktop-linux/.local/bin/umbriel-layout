@@ -1,6 +1,6 @@
 #!/bin/sh
 # Restore the laptop's coding layout in Umbriel: the current default browser on
-# the left half, and a tabbed right half with Zellij in front of OpenCode Rune.
+# the left half, and a tabbed right half with Zellij in front of OpenCode Dev.
 # Missing apps are launched first. Only each app's first window is moved, so
 # extra browser windows and remote Zellij sessions stay where they are.
 #
@@ -139,7 +139,7 @@ desktop_value() {
 }
 
 # facts_filter: one pass over the three snapshots. It returns, in order:
-# browser, Zellij and Rune ids; target workspace name and layout; whether the
+# browser, Zellij and OpenCode ids; target workspace name and layout; whether the
 # pointer workspace is the target; on-workspace and floating bits; the
 # arrangement facts the action planner needs; and which of the three windows
 # currently holds focus.
@@ -157,9 +157,9 @@ facts_filter() {
         | ( [ $views[] | select(((.app_id // "") | ascii_downcase) == ($class | ascii_downcase)) ] | .[0] // null ) as $browser
         | ( [ $views[] | select((.app_id // "") | test("^dev[.]zellij[.]Zellij$"; "i")) ] | .[0] // null ) as $zellij
         | ( ( [ $views[] | select(
-                  (.app_id // "") | test("^(opencode-rune|dev[.]opencode[.]rune|ai[.]opencode[.]rune)$"; "i")
+                  (.app_id // "") | test("^ai[.]opencode[.]desktop[.]dev$"; "i")
                 ) ] | .[0] )
-            // ( [ $views[] | select((.title // "") | test("^OpenCode( Rune)?$"; "i")) ] | .[0] )
+            // ( [ $views[] | select((.title // "") | test("^OpenCode( Dev)?$"; "i")) ] | .[0] )
             // null ) as $rune
         | ( [ $views[] | select(.active == true) ] | .[0] // null ) as $active
         | ( ( [ $workspaces[] | select($active != null and .output == $active.output and .active == true) ] | .[0] )
@@ -230,8 +230,8 @@ ids_present() {
         | [ .[] | select(((.title // "") | startswith(".zj-panel")) | not) ] as $views
         | (any($views[]; (((.app_id // "") | ascii_downcase) == ($class | ascii_downcase)))
            and any($views[]; ((.app_id // "") | test("^dev[.]zellij[.]Zellij$"; "i")))
-           and any($views[]; (((.app_id // "") | test("^(opencode-rune|dev[.]opencode[.]rune|ai[.]opencode[.]rune)$"; "i"))
-                             or ((.title // "") | test("^OpenCode( Rune)?$"; "i")))))
+           and any($views[]; (((.app_id // "") | test("^ai[.]opencode[.]desktop[.]dev$"; "i"))
+                             or ((.title // "") | test("^OpenCode( Dev)?$"; "i")))))
     ' >/dev/null 2>&1
 }
 
@@ -273,7 +273,7 @@ if [ -z "$z_id" ]; then
     zellij-terminal main >/dev/null 2>&1 &
 fi
 if [ -z "$r_id" ]; then
-    opencode-rune >/dev/null 2>&1 &
+    opencode-dev >/dev/null 2>&1 &
 fi
 
 # Launch all three at once, then take the final snapshot together. The poll
@@ -293,7 +293,7 @@ fi
 
 [ -n "$b_id" ] || printf 'umbriel-layout: no %s window\n' "$browser_class" >&2
 [ -n "$z_id" ] || printf 'umbriel-layout: no dev.zellij.Zellij window\n' >&2
-[ -n "$r_id" ] || printf 'umbriel-layout: no OpenCode Rune window\n' >&2
+[ -n "$r_id" ] || printf 'umbriel-layout: no OpenCode Dev window\n' >&2
 
 [ -n "$ws" ] || {
     printf 'umbriel-layout: no active workspace\n' >&2

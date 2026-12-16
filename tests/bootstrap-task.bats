@@ -1791,12 +1791,12 @@ EOF
     assert_output "desktop-linux,personal|1"
 }
 
-# The retired Electron client is removed by the dotfiles step. The last GUI must
-# not disappear before Rune is installed.
-@test "the pre-dotfiles hook keeps the Electron client until Rune is installed" {
-    run grep -qF 'install OpenCode-Rune.AppImage before the apply removes' \
+# The retired Rune client is removed by the dotfiles step. The last GUI must
+# not disappear before OpenCode Dev is installed.
+@test "the pre-dotfiles hook keeps the Rune client until OpenCode Dev is installed" {
+    run grep -qF 'install OpenCode-Dev.AppImage before the apply removes' \
         "$dotfiles_root/global/conf.d/bootstrap.toml"
     assert_success
-    run grep -qF 'OpenCode-Rune.AppImage' "$dotfiles_root/global/conf.d/bootstrap.toml"
+    run grep -qF 'OpenCode-Dev.AppImage' "$dotfiles_root/global/conf.d/bootstrap.toml"
     assert_success
 }

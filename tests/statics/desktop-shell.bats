@@ -121,8 +121,8 @@ def matches(rule, app_id):
     return app_id in (selector if isinstance(selector, list) else [selector])
 
 zellij = next(r for r in rules if matches(r, "^dev[.]zellij[.]Zellij$"))
-rune = next(r for r in rules if matches(r, "^opencode-rune$"))
-for rule, order in ((zellij, 10), (rune, 20)):
+dev = next(r for r in rules if matches(r, "^ai[.]opencode[.]desktop[.]dev$"))
+for rule, order in ((zellij, 10), (dev, 20)):
     assert rule["default_scrolling_column"] == "work", rule
     assert rule["default_scrolling_column_order"] == order, rule
     assert rule["default_column_display"] == "tabbed", rule
