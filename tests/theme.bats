@@ -1,0 +1,176 @@
+#!/usr/bin/env bats
+# theme offers the upstream base16 schemes both editors have a built-in theme
+# for, flattens the chosen one into the state file mise's [vars] read, and
+# re-renders only the themed files.
+load helpers
+
+setup() {
+    helper=$dotfiles_root/common/.local/bin/theme
+    export HOME=$BATS_TEST_TMPDIR/home
+    export XDG_STATE_HOME=$HOME/.local/state
+    schemes=$HOME/.local/share/tinted-theming/schemes/base16
+    mkdir -p "$schemes" "$HOME/.config/mise"
+    cp "$dotfiles_root/global/theme-default.yaml" "$HOME/.config/mise/"
+    scheme rose-pine-moon '#232136' '#eb6f92'
+    scheme tokyo-night-dark '#1a1b26' '#f7768e'
+    scheme no-editor-theme '#000000' '#ff0000'
+
+    fake=$BATS_TEST_TMPDIR/bin
+    mkdir -p "$fake"
+    for editor in hx ms; do
+        mkdir -p "$BATS_TEST_TMPDIR/$editor/runtime/themes"
+        : >"$BATS_TEST_TMPDIR/$editor/$editor"
+        : >"$BATS_TEST_TMPDIR/$editor/runtime/themes/rose_pine_moon.toml"
+        : >"$BATS_TEST_TMPDIR/$editor/runtime/themes/tokyonight.toml"
+    done
+    export FAKE=$BATS_TEST_TMPDIR CALLS=$BATS_TEST_TMPDIR/calls
+    : >"$CALLS"
+    cat >"$fake/mise" <<'EOF'
+#!/bin/sh
+case $1 in
+    which) printf '%s/%s/%s\n' "$FAKE" "$2" "$2" ;;
+    dot) printf 'swap=%s history=%s %s\n' "${DOTFILES_THEME_SWAP:-}" \
+        "${MISE_HISTORY_ENABLED:-}" "$*" >>"$CALLS"
+        [ -z "${RENDER_FAILS:-}" ] || exit 1 ;;
+esac
+EOF
+    printf '#!/bin/sh\nexit 1\n' >"$fake/pkill"
+    chmod +x "$fake/mise" "$fake/pkill"
+    export PATH=$fake:$PATH
+}
+
+# scheme <slug> <base00> <base08>: an upstream file, nested palette and all.
+scheme() {
+    cat >"$schemes/$1.yaml" <<EOF
+system: "base16"
+name: "$1"
+slug: "$1"
+variant: "dark"
+palette:
+  base00: "$2" # base
+  base08: "$3"
+  base0F: "#a0a0a0"
+EOF
+}
+
+@test "only schemes with a built-in theme in both editors are listed" {
+    run --separate-stderr "$helper" list
+    assert_success
+    assert_output $'rose-pine-moon\ntokyo-night-dark'
+}
+
+@test "a scheme the editors lack is refused and the state is left alone" {
+    run --separate-stderr "$helper" set no-editor-theme
+    assert_failure
+    run test -e "$XDG_STATE_HOME/theme/scheme.yaml"
+    assert_failure
+}
+
+@test "an unknown scheme is refused" {
+    run --separate-stderr "$helper" set nope
+    assert_failure
+}
+
+@test "set flattens the scheme and names the editor theme" {
+    run "$helper" set tokyo-night-dark
+    assert_success
+    run cat "$XDG_STATE_HOME/theme/scheme.yaml"
+    assert_line 'editor: tokyonight'
+    assert_line 'slug: "tokyo-night-dark"'
+    assert_line 'base08: "#f7768e"'
+    refute_line --partial 'palette'
+}
+
+@test "set re-renders only the themed files, without history or hooks" {
+    run "$helper" set rose-pine-moon
+    assert_success
+    run cat "$CALLS"
+    assert_output --partial 'swap=1 history=false dot apply -y'
+    assert_output --partial "$HOME/.config/helix/themes/active.toml"
+    assert_output --partial "$HOME/.config/zellij/config.kdl"
+}
+
+@test "current names the default until a scheme is set" {
+    run "$helper" current
+    assert_output rose-pine-moon
+    run "$helper" set tokyo-night-dark
+    assert_success
+    run "$helper" current
+    assert_output tokyo-night-dark
+}
+
+# fake_fzf <line> <exit>: focus <line>, running the picker's focus binding on it
+# the way fzf would, then pick it (exit 0) or abort (exit 130).
+fake_fzf() {
+    cat >"$fake/fzf" <<EOF
+#!/bin/sh
+cat >/dev/null
+printf '%s\n' "\$@" >"\$FAKE/fzf-args"
+for arg; do
+    case \$arg in
+        focus:execute-silent\\(*\\))
+            cmd=\${arg#focus:execute-silent(}
+            cmd=\${cmd%)}
+            sh -c "\$(printf '%s' "\$cmd" | sed "s/{}/'$1'/")" ;;
+    esac
+done
+[ "$2" = 0 ] && echo $1
+exit $2
+EOF
+    chmod +x "$fake/fzf"
+}
+
+@test "the picker previews the focused scheme and keeps the one picked" {
+    fake_fzf tokyo-night-dark 0
+    run "$helper"
+    assert_success
+    run "$helper" current
+    assert_output tokyo-night-dark
+}
+
+@test "aborting the picker restores the scheme it started on" {
+    "$helper" set rose-pine-moon
+    fake_fzf tokyo-night-dark 130
+    run "$helper"
+    assert_success
+    run "$helper" current
+    assert_output rose-pine-moon
+    run grep -c 'dot apply' "$CALLS"
+    assert_output 3
+}
+
+@test "the picker opens on the current scheme, or the top when it is not offered" {
+    "$helper" set tokyo-night-dark
+    fake_fzf tokyo-night-dark 0
+    "$helper"
+    run grep -x 'load:pos(2)' "$FAKE/fzf-args"
+    assert_success
+    sed 's/tokyo-night-dark/gone/' "$XDG_STATE_HOME/theme/scheme.yaml" >"$BATS_TEST_TMPDIR/s"
+    mv "$BATS_TEST_TMPDIR/s" "$XDG_STATE_HOME/theme/scheme.yaml"
+    "$helper"
+    run grep -x 'load:pos(1)' "$FAKE/fzf-args"
+    assert_success
+}
+
+@test "a failed render keeps the previous scheme" {
+    "$helper" set rose-pine-moon
+    RENDER_FAILS=1 run --separate-stderr "$helper" set tokyo-night-dark
+    assert_failure
+    run "$helper" current
+    assert_output rose-pine-moon
+}
+
+@test "a state file with no slug is refused" {
+    mkdir -p "$XDG_STATE_HOME/theme"
+    echo 'base00: "#000000"' >"$XDG_STATE_HOME/theme/scheme.yaml"
+    run --separate-stderr "$helper" current
+    assert_failure
+}
+
+@test "a scheme that does not flatten is refused" {
+    printf 'slug: "rose-pine-moon"\nbase00: "#232136"\n' >"$schemes/rose-pine-moon.yaml"
+    run --separate-stderr "$helper" set rose-pine-moon
+    assert_failure
+    run test -e "$XDG_STATE_HOME/theme/scheme.yaml"
+    assert_failure
+}

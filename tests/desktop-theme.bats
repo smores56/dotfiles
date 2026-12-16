@@ -28,11 +28,13 @@ setup_file() {
     done
 }
 
-@test "Noctalia owns GTK and enables the Thunar extension" {
-    run grep -qx 'builtin_ids = \["btop", "ghostty", "umbriel", "gtk3", "gtk4"\]' \
-        "$dotfiles_root/desktop-linux/.config/noctalia/config.toml"
+# Noctalia themes only the desktop's own apps; the terminal apps follow the
+# scheme `theme` picked, through the terminal's ANSI colors.
+@test "Noctalia owns GTK and the desktop apps, not the terminal ones" {
+    cfg=$dotfiles_root/desktop-linux/.config/noctalia/config.toml
+    run grep -qx 'builtin_ids = \["btop", "umbriel", "gtk3", "gtk4"\]' "$cfg"
     assert_success
-    run grep -q '"thunar"' "$dotfiles_root/desktop-linux/.config/noctalia/config.toml"
+    run grep -qx 'community_ids = \["zen-browser", "discord", "obsidian", "steam", "thunar"\]' "$cfg"
     assert_success
 }
 

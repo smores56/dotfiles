@@ -35,8 +35,9 @@ ui {
 }
 
 // The standalone `zellij terminal` window. The built-in ansi theme has no
-// terminal_colors table, so the Rose Pine Moon palette lives here; in another
-// terminal the sixteen come from that terminal's own palette.
+// terminal_colors table, so the scheme `theme` picked lives here, in the slots
+// ~/.config/ghostty/theme uses; in another terminal the sixteen come from that
+// terminal's own palette.
 terminal {
     // A command another program opens in Zellij (the app menu's -e, a file
     // manager) lands as a tab in the focused session instead of a new one.
@@ -45,7 +46,7 @@ terminal {
     // Upstream's terminal has no font_fallback key; the Nerd Font build carries
     // the icons, and Zellij's bundled Symbols face draws the private-use ones.
     // The focused terminal tab shows the desktop through it; 0.9 keeps the
-    // Rose Pine text readable over the wallpaper with macOS blur.
+    // text readable over the wallpaper with macOS blur.
     opacity 0.9
     blur true
     macos_option_as_alt "both"
@@ -53,23 +54,23 @@ terminal {
     font_size {{ vars.zellij_terminal_font_size }}
 {%- endif %}
     theme {
-        background "#232136"
-        black "#393552"
-        red "#eb6f92"
-        green "#3e8fb0"
-        yellow "#f6c177"
-        blue "#9ccfd8"
-        magenta "#c4a7e7"
-        cyan "#ea9a97"
-        white "#e0def4"
-        bright_black "#6e6a86"
-        bright_red "#eb6f92"
-        bright_green "#3e8fb0"
-        bright_yellow "#f6c177"
-        bright_blue "#9ccfd8"
-        bright_magenta "#c4a7e7"
-        bright_cyan "#ea9a97"
-        bright_white "#e0def4"
+        background "{{ vars.base00 }}"
+        black "{{ vars.base00 }}"
+        red "{{ vars.base08 }}"
+        green "{{ vars.base0B }}"
+        yellow "{{ vars.base0A }}"
+        blue "{{ vars.base0D }}"
+        magenta "{{ vars.base0E }}"
+        cyan "{{ vars.base0C }}"
+        white "{{ vars.base05 }}"
+        bright_black "{{ vars.base03 }}"
+        bright_red "{{ vars.base08 }}"
+        bright_green "{{ vars.base0B }}"
+        bright_yellow "{{ vars.base0A }}"
+        bright_blue "{{ vars.base0D }}"
+        bright_magenta "{{ vars.base0E }}"
+        bright_cyan "{{ vars.base0C }}"
+        bright_white "{{ vars.base07 }}"
     }
 }
 
@@ -86,31 +87,31 @@ keybinds {
 }
 explicit_theme_hue "dark"
 // The browser paints ANSI slots from this block alone: it never reads the
-// built-in theme's ANSI table, so these spell the Rose Pine Moon palette.
+// built-in theme's ANSI table, so these spell the scheme's palette.
 web_client {
     font_size 15
     theme {
-        foreground "#e0def4"
-        background "#232136"
-        cursor "#e0def4"
-        cursor_accent "#232136"
-        selection_foreground "#e0def4"
-        selection_background "#44415a"
-        black "#393552"
-        red "#eb6f92"
-        green "#3e8fb0"
-        yellow "#f6c177"
-        blue "#9ccfd8"
-        magenta "#c4a7e7"
-        cyan "#ea9a97"
-        white "#e0def4"
-        bright_black "#6e6a86"
-        bright_red "#eb6f92"
-        bright_green "#3e8fb0"
-        bright_yellow "#f6c177"
-        bright_blue "#9ccfd8"
-        bright_magenta "#c4a7e7"
-        bright_cyan "#ea9a97"
-        bright_white "#e0def4"
+        foreground "{{ vars.base05 }}"
+        background "{{ vars.base00 }}"
+        cursor "{{ vars.base05 }}"
+        cursor_accent "{{ vars.base00 }}"
+        selection_foreground "{{ vars.base02 }}"
+        selection_background "{{ vars.base05 }}"
+        black "{{ vars.base00 }}"
+        red "{{ vars.base08 }}"
+        green "{{ vars.base0B }}"
+        yellow "{{ vars.base0A }}"
+        blue "{{ vars.base0D }}"
+        magenta "{{ vars.base0E }}"
+        cyan "{{ vars.base0C }}"
+        white "{{ vars.base05 }}"
+        bright_black "{{ vars.base03 }}"
+        bright_red "{{ vars.base08 }}"
+        bright_green "{{ vars.base0B }}"
+        bright_yellow "{{ vars.base0A }}"
+        bright_blue "{{ vars.base0D }}"
+        bright_magenta "{{ vars.base0E }}"
+        bright_cyan "{{ vars.base0C }}"
+        bright_white "{{ vars.base07 }}"
     }
 }

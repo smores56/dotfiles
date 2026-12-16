@@ -27,9 +27,7 @@ exclude = ["__pycache__", ".config/sops/**", ".agents/**"]
 # the plugin tree stays linked.
 "~/.config/opencode/plugins/session-bridge/index.ts" = { mode = "copy", permissions = "0644" }
 # lazygit on macOS reads ~/Library/Application Support unless XDG_CONFIG_HOME is set.
-# config.yml is a template: Noctalia's lazygit template rewrites the theme block
-# in place, and the template pulls that palette in from themes/ instead.
-"~/.config/lazygit/config.yml" = { source = ".config/lazygit/config.yml.tera", mode = "template", variants = [
+"~/.config/lazygit/config.yml" = { variants = [
   { os = "macos", target = "~/Library/Application Support/lazygit/config.yml" },
   { default = true },
 ] }
@@ -38,6 +36,16 @@ exclude = ["__pycache__", ".config/sops/**", ".agents/**"]
 # The backup terminal, rendered to match Zellij's terminal block: same font,
 # palette and opacity, and the same per-machine font size.
 "~/.config/ghostty/config" = { mode = "template" }
+"~/.config/ghostty/theme" = { mode = "template" }
+# Noctalia's eza template wrote this, and eza reads it unasked; eza now uses
+# the terminal's ANSI colors.
+"~/.config/eza/theme.yml" = { mode = "absent", variants = [{ os = "linux" }] }
+# Templates keep their real name where the templating sits only in values, so
+# the editors highlight the source as the file it renders.
+"~/.config/helix/themes/active.toml" = { source = ".config/helix/themes/active.toml", mode = "template" }
+"~/.config/mitos/themes/active.toml" = { source = ".config/mitos/themes/active.toml", mode = "template" }
+
+~/.claude/themes/rose-pine-moon.json = {}
 
 # Personal machines (smortress and the laptop): the personal git identity, the
 # smortress SSH routes and the ~/Repos helpers.

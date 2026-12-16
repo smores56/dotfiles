@@ -29,7 +29,8 @@ rp_iris = "196,167,231"
 
 [bootstrap.hooks.post-dotfiles]
 description = "refresh the font cache and wire Thunderbird's profile"
-run = '''if [ "$(uname -s)" = Linux ] && [ -d "$HOME/.local/share/fonts" ] \
+run = '''[ -z "${DOTFILES_THEME_SWAP:-}" ] || exit 0
+if [ "$(uname -s)" = Linux ] && [ -d "$HOME/.local/share/fonts" ] \
         && command -v fc-cache >/dev/null 2>&1; then
     fc-cache -f >/dev/null 2>&1 || true
 fi

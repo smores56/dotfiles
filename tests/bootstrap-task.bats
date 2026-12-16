@@ -194,18 +194,12 @@ setup_file() {
     run test -f "$h/.agents/skills/sdlc/SKILL.md"
     assert_success
     if [ "$os" = Darwin ]; then
-        run grep -qx 'gui:' "$h/Library/Application Support/lazygit/config.yml"
-        assert_success
-        run test ! -L "$h/Library/Application Support/lazygit/config.yml"
+        run links_into_repo "$h/Library/Application Support/lazygit/config.yml"
         assert_success
         run test -e "$h/.config/sops/sops.yaml"
         assert_failure
     else
-        # Noctalia rewrites the live config's theme block, so mise renders it
-        # from the template instead of linking it into the checkout.
-        run grep -qx 'gui:' "$h/.config/lazygit/config.yml"
-        assert_success
-        run test ! -L "$h/.config/lazygit/config.yml"
+        run links_into_repo "$h/.config/lazygit/config.yml"
         assert_success
         # The hourly fetch is a bootstrap unit now, not a linked file.
         run test -e "$h/.config/systemd/user/git-fetch.timer"
@@ -247,6 +241,22 @@ setup_file() {
     for skill in "$sdlc_checkout"/skills/*/; do
         name=$(basename "$skill")
         run test -f "$h/.claude/skills/$name/SKILL.md"
+        assert_success
+    done
+}
+
+# Until `theme set` picks a scheme, the themed files render from the default.
+@test "the base apply renders the default scheme into the terminals" {
+    use_home base-home
+    run grep -qxF 'palette = 1=#eb6f92' "$h/.config/ghostty/theme"
+    assert_success
+    run grep -qF 'red "#eb6f92"' "$h/.config/zellij/config.kdl"
+    assert_success
+    # The editors inherit the scheme's own built-in theme, background cleared.
+    for editor in helix mitos; do
+        run grep -qx 'inherits = "rose_pine_moon"' "$h/.config/$editor/themes/active.toml"
+        assert_success
+        run grep -qx 'theme = "active"' "$h/.config/$editor/config.toml"
         assert_success
     done
 }

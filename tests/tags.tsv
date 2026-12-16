@@ -24,8 +24,8 @@ none	common/.config/helix/config.toml
 none	common/.config/mitos/config.toml
 # common/.config/mitos/languages.toml: parsed by syntax.bats, servers checked by mitos.bats
 none	common/.config/mitos/languages.toml
-# common/.config/lazygit/config.yml.tera: lazygit config, checked by the statics
-none	common/.config/lazygit/config.yml.tera
+# common/.config/lazygit/config.yml: lazygit config, checked by the statics
+none	common/.config/lazygit/config.yml
 # common/.config/user-dirs.conf: user dirs update toggle, read by the suite below
 none	common/.config/user-dirs.conf
 # common/.config/user-dirs.dirs: the dir list install-user-dirs.sh creates
@@ -62,6 +62,7 @@ zellij-remote	personal/.local/bin/zellij-remote
 opencode-remote	personal/.local/bin/opencode personal/.local/bin/opencode-local personal/.local/bin/opencode-assistant
 prune-opencode-projects	scripts/prune-opencode-projects.sh scripts/opencode-projects.py tests/prune-opencode-projects.bats
 opencode-dev	tests/opencode-dev.bats desktop-linux/.local/bin/opencode-dev desktop-linux/.local/bin/opencode-dev-seed desktop-linux/.local/share/applications/ai.opencode.desktop.dev.desktop desktop-linux/.local/share/icons/hicolor/*/apps/opencode-dev.png desktop-linux/.config/mimeapps.list
+theme	common/.local/bin/theme tests/theme.bats
 zellij-terminal	common/.local/bin/zellij-terminal desktop-linux/.local/share/applications/dev.zellij.Zellij.desktop.tera tests/zellij-terminal.bats
 wallpapers	desktop-linux/.local/bin/wallpapers desktop-linux/.config/noctalia/config.toml tests/wallpapers.bats
 umbriel-layout	desktop-linux/.local/bin/umbriel-layout tests/umbriel-layout.bats desktop-linux/.config/umbriel/config.toml.tera

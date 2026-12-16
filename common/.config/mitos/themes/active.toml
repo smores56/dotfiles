@@ -1,0 +1,4 @@
+# A mise template: the built-in theme the current scheme names, with the
+# terminal's own background showing through.
+inherits = "{{ vars.editor }}"
+"ui.background" = {}

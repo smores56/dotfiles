@@ -72,9 +72,14 @@ load ../helpers
 @test "the fallback terminal is Ghostty with Zellij's palette" {
     cfg=$dotfiles_root/common/.config/ghostty/config.tera
     for line in 'font-family = GoogleSansCode Nerd Font Mono' \
-        'background-opacity = 0.9' 'background-blur = macos-glass-regular' 'background = #232136' \
-        'palette = 0=#393552' 'palette = 15=#e0def4'; do
+        'background-opacity = 0.9' 'background-blur = macos-glass-regular' 'config-file = theme'; do
         run grep -qxF "$line" "$cfg" || break
+    done
+    assert_success
+    # The slots match Zellij's terminal block.
+    for line in 'background = {{ vars.base00 }}' 'palette = 0={{ vars.base00 }}' \
+        'palette = 15={{ vars.base07 }}'; do
+        run grep -qxF "$line" "$dotfiles_root/common/.config/ghostty/theme.tera" || break
     done
     assert_success
     run grep -qx 'application/x-terminal-emulator=com.mitchellh.ghostty.desktop' \
@@ -84,6 +89,9 @@ load ../helpers
         "$dotfiles_root/desktop-linux/.config/mimeapps.list"
     assert_success
     run grep -qF '"~/.config/ghostty/config" = { mode = "template" }' \
+        "$dotfiles_root/global/conf.d/dotfiles.toml"
+    assert_success
+    run grep -qF '"~/.config/ghostty/theme" = { mode = "template" }' \
         "$dotfiles_root/global/conf.d/dotfiles.toml"
     assert_success
 }

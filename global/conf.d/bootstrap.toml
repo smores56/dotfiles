@@ -7,6 +7,8 @@
 "~/.local/share/fish-plugins/pure" = { url = "https://github.com/pure-fish/pure.git", ref = "1e1d7624325a54f09bafcabea1a3d129a4f1c17f" }
 "~/.local/share/fish-plugins/async-prompt" = { url = "https://github.com/acomagu/fish-async-prompt.git", ref = "b90e8a8c6d1634d8f04f1532b164b99530445159" }
 "~/.local/share/fish-plugins/done" = { url = "https://github.com/franciscolourenco/done.git", ref = "998ad4f5fc9cee36c09840a7e635b56428e554f9" }
+# The base16 schemes `theme` offers, at a pinned commit of their spec-0.11 branch.
+"~/.local/share/tinted-theming/schemes" = { url = "https://github.com/tinted-theming/schemes.git", ref = "6f92e2d42f1ecff784a7a7b2e1dc9da00a97b8b6" }
 
 # mise applies every declared group when none is selected, and a stale list
 # deploys the wrong ones: the list scripts/detect-envs.sh --save writes for the
@@ -17,6 +19,8 @@
 [bootstrap.hooks.pre-dotfiles]
 description = "check the dotfile groups, install the user dirs, drop dotfile state from another checkout path, unlink the old fish config"
 run = '''
+# `theme` re-renders only its own files and needs none of this.
+[ -z "${DOTFILES_THEME_SWAP:-}" ] || exit 0
 checkout="{{ mise_config_dir | canonicalize | dirname }}"
 # The dotfiles step removes the retired Rune client. Do not take away the
 # last GUI: a host whose OpenCode Dev AppImage is not installed keeps it.
@@ -54,6 +58,7 @@ sh "$checkout/scripts/prune-dotfile-state.sh"
 [bootstrap.hooks.post-dotfiles]
 description = "clear the failed unattended apply marker, link the agent skills, reload AeroSpace"
 run = '''
+[ -z "${DOTFILES_THEME_SWAP:-}" ] || exit 0
 rm -f "${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles-apply.failed"
 sh "{{ mise_config_dir | canonicalize | dirname }}/scripts/link-sdlc-skills.sh"
 # Each OpenCode server carries one project: its owner's home. Name it after the
