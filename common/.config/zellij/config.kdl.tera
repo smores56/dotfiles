@@ -53,6 +53,7 @@ terminal {
 {%- if vars.zellij_terminal_font_size is defined %}
     font_size {{ vars.zellij_terminal_font_size }}
 {%- endif %}
+{%- if vars.base00 is defined %}
     theme {
         background "{{ vars.base00 }}"
         black "{{ vars.base00 }}"
@@ -72,6 +73,7 @@ terminal {
         bright_cyan "{{ vars.base0C }}"
         bright_white "{{ vars.base06 }}"
     }
+{%- endif %}
 }
 
 keybinds {
@@ -90,6 +92,7 @@ explicit_theme_hue "dark"
 // built-in theme's ANSI table, so these spell the scheme's palette.
 web_client {
     font_size 15
+{%- if vars.base00 is defined %}
     theme {
         foreground "{{ vars.base05 }}"
         background "{{ vars.base00 }}"
@@ -114,4 +117,5 @@ web_client {
         bright_cyan "{{ vars.base0C }}"
         bright_white "{{ vars.base06 }}"
     }
+{%- endif %}
 }

@@ -238,9 +238,10 @@ setup_file() {
         run links_into_repo "$h/$target"
         assert_success
     done
-    # ccline's palette renders from the scheme like the terminal's.
-    run grep -qxF 'crit = "#eb6f92"' "$h/.claude/ccline/palettes/active.toml"
-    assert_success
+    # ccline's palette renders from the scheme like the terminal's; with none
+    # saved yet it carries no colors.
+    run grep -q 'crit' "$h/.claude/ccline/palettes/active.toml"
+    assert_failure
     for skill in "$sdlc_checkout"/skills/*/; do
         name=$(basename "$skill")
         run test -f "$h/.claude/skills/$name/SKILL.md"
@@ -248,25 +249,54 @@ setup_file() {
     done
 }
 
-# Until `theme set` picks a scheme, the themed files render from the default.
-@test "the base apply renders the default scheme into the terminals" {
+# A first bootstrap renders before the schemes are cloned: no scheme is saved,
+# so every themed file renders its app's own look until the final hook sets one.
+@test "with no scheme saved the base apply leaves the themed files unthemed" {
     use_home base-home
-    run grep -qxF 'palette = 1=#eb6f92' "$h/.config/ghostty/theme"
-    assert_success
-    run grep -qF 'red "#eb6f92"' "$h/.config/zellij/config.kdl"
-    assert_success
-    # The editors inherit the scheme's own built-in theme, background cleared.
+    run grep -q 'palette' "$h/.config/ghostty/theme"
+    assert_failure
+    run sh -c "awk '/^terminal \\{/,/^\\}/' '$h/.config/zellij/config.kdl' | grep -q 'theme {'"
+    assert_failure
     for editor in helix mitos; do
-        run grep -qx 'inherits = "rose_pine_moon"' "$h/.config/$editor/themes/active.toml"
+        run grep -qx 'inherits = "base16_default_dark"' "$h/.config/$editor/themes/active.toml"
         assert_success
         run grep -qx 'theme = "active"' "$h/.config/$editor/config.toml"
         assert_success
     done
-    # Claude's theme and delta take the same palette and diff tints.
+    run python3 -c 'import json,sys; t=json.load(open(sys.argv[1])); print(t["base"], len(t["overrides"]))' \
+        "$h/.claude/themes/active.json"
+    assert_output 'dark 0'
+    run grep -q 'plus-style' "$h/.config/git/delta.inc"
+    assert_failure
+}
+
+@test "a saved scheme renders into every themed file" {
+    use_home work-home
+    mkdir -p "$h/.local/state/theme"
+    {
+        printf 'editor: tokyonight\nname: "Tokyo Night Dark"\nslug: "tokyo-night-dark"\nvariant: "dark"\n'
+        for slot in 00 01 02 03 04 05 06 07 08 09 0A 0B 0C 0D 0E 0F; do
+            printf 'base%s: "#0000%s"\n' "$slot" "$slot"
+        done
+        printf 'diff_add: "#00aa00"\ndiff_add_emph: "#00bb00"\n'
+        printf 'diff_del: "#aa0000"\ndiff_del_emph: "#bb0000"\n'
+    } >"$h/.local/state/theme/scheme.yaml"
+    run run_mise "$h" desktop-macos,work dot apply
+    assert_success
+    run grep -qxF 'palette = 1=#000008' "$h/.config/ghostty/theme"
+    assert_success
+    run grep -qF 'red "#000008"' "$h/.config/zellij/config.kdl"
+    assert_success
+    for editor in helix mitos; do
+        run grep -qx 'inherits = "tokyonight"' "$h/.config/$editor/themes/active.toml"
+        assert_success
+    done
     run python3 -c 'import json,sys; o=json.load(open(sys.argv[1]))["overrides"]; print(o["error"], o["diffAdded"])' \
         "$h/.claude/themes/active.json"
-    assert_output '#eb6f92 #273248'
-    run grep -qxF '    plus-style = syntax "#273248"' "$h/.config/git/delta.inc"
+    assert_output '#000008 #00aa00'
+    run grep -qxF '    plus-style = syntax "#00aa00"' "$h/.config/git/delta.inc"
+    assert_success
+    run grep -qxF 'crit = "#000008"' "$h/.claude/ccline/palettes/active.toml"
     assert_success
 }
 

@@ -1,6 +1,8 @@
-# {{ vars.name }}, the scheme `theme` picked, in the slots upstream's Ghostty
-# template uses. The main config includes this file; Zellij's terminal block
-# spells the same slots.
+# The scheme `theme` picked, in the slots upstream's Ghostty template uses. The
+# main config includes this file; Zellij's terminal block spells the same
+# slots. Until a scheme is saved, Ghostty keeps its own colors.
+{%- if vars.base00 is defined %}
+# {{ vars.name }}
 background = {{ vars.base00 }}
 foreground = {{ vars.base05 }}
 cursor-color = {{ vars.base05 }}
@@ -23,3 +25,4 @@ palette = 13={{ vars.base0E }}
 palette = 14={{ vars.base0C }}
 # Bright white takes base06: some schemes (Rosé Pine) make base07 a dark accent.
 palette = 15={{ vars.base06 }}
+{%- endif %}

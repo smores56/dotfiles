@@ -5,10 +5,10 @@
 # colors follow the terminal; the templates own the rest.
 set -eu
 
-usage='usage: theme [list | current | set <slug>], or no argument to pick'
+usage='usage: theme [list | current | set <slug> | ensure], or no argument to pick'
 schemes=$HOME/.local/share/tinted-theming/schemes/base16
 state=${XDG_STATE_HOME:-$HOME/.local/state}/theme/scheme.yaml
-default=$HOME/.config/mise/theme-default.yaml
+default=rose-pine-moon
 
 die() {
     printf 'theme: %s\n' "$*" >&2
@@ -121,10 +121,12 @@ render() {
 }
 
 current() {
-    file=$state
-    [ -f "$file" ] || file=$default
-    slug=$(sed -n 's/^slug: *"\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' "$file")
-    [ -n "$slug" ] || die "$file names no slug"
+    [ -f "$state" ] || {
+        printf '%s\n' "$default"
+        return
+    }
+    slug=$(sed -n 's/^slug: *"\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' "$state")
+    [ -n "$slug" ] || die "$state names no slug"
     printf '%s\n' "$slug"
 }
 
@@ -163,5 +165,7 @@ case ${1:-} in
     list) list ;;
     current) current ;;
     set) set_scheme "${2:?$usage}" ;;
+    # The bootstrap's last step: a first scheme, never a change to a chosen one.
+    ensure) [ -f "$state" ] || set_scheme "$default" ;;
     *) die "$usage" ;;
 esac

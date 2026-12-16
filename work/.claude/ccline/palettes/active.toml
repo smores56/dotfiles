@@ -1,7 +1,9 @@
-# Rendered from the scheme `theme` picked, in the same slots as the terminal.
-light = {% if vars.variant == "light" %}true{% else %}false{% endif %}
+# Rendered from the scheme `theme` picked, in the same slots as the terminal;
+# no colors until a scheme is saved.
+light = {% if vars.variant | default(value="dark") == "light" %}true{% else %}false{% endif %}
 
 [colors]
+{%- if vars.base00 is defined %}
 ok = "{{ vars.base0B }}"
 warn = "{{ vars.base09 }}"
 crit = "{{ vars.base08 }}"
@@ -20,3 +22,4 @@ cache = "{{ vars.base0C }}"
 session = "{{ vars.base0A }}"
 timing = "{{ vars.base0D }}"
 activity = "{{ vars.base08 }}"
+{%- endif %}

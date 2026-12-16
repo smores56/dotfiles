@@ -26,13 +26,12 @@ locked_verify_provenance = true
 # and a moved checkout needs no edit here. canonicalize resolves the link.
 dotfiles.root = "{{ mise_config_dir | canonicalize | dirname }}"
 
-# The color scheme the themed dotfiles render from: the checked-in default,
-# overridden by the one `theme set` flattened into the state dir. A missing
-# state file is skipped, which a first bootstrap needs: it renders every
-# template before any hook could write one.
+# The color scheme the themed dotfiles render from: the one `theme set`
+# flattened into the state dir. A missing file is skipped, which a first
+# bootstrap needs: it renders every template before the schemes are cloned,
+# and the final hook sets the default.
 [vars]
 _.file = [
-  "{{ mise_config_dir }}/theme-default.yaml",
   "{{ env.XDG_STATE_HOME | default(value=env.HOME ~ '/.local/state') }}/theme/scheme.yaml",
 ]
 

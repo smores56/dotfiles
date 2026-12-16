@@ -72,7 +72,7 @@ if command -v aerospace >/dev/null 2>&1; then aerospace reload-config || printf 
 # Runs only at the end of a full bootstrap (`--only` skips it, `--skip` of other
 # parts does not), which is what delivers what the fetch job flagged.
 [bootstrap.hooks.final]
-description = "retire the old unit and agent files, rebind the sudo agent, clear the bootstrap-needed marker"
+description = "retire the old unit and agent files, rebind the sudo agent, set a first color scheme, clear the bootstrap-needed marker"
 run = '''
 checkout="{{ mise_config_dir | canonicalize | dirname }}"
 sh "$checkout/scripts/retire-old-units.sh" apply "$checkout"
@@ -92,6 +92,9 @@ if command -v systemctl >/dev/null 2>&1 &&
     fi
     systemctl --user restart dev.mise.ssh-agent.service
 fi
+# A first bootstrap rendered the themed files unthemed; the schemes clone exists
+# now, unless --only skipped it.
+[ ! -d "$HOME/.local/share/tinted-theming/schemes" ] || "$HOME/.local/bin/theme" ensure
 rm -f "${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles-bootstrap.needed"
 '''
 

@@ -9,8 +9,7 @@ setup() {
     export HOME=$BATS_TEST_TMPDIR/home
     export XDG_STATE_HOME=$HOME/.local/state
     schemes=$HOME/.local/share/tinted-theming/schemes/base16
-    mkdir -p "$schemes" "$HOME/.config/mise"
-    cp "$dotfiles_root/global/theme-default.yaml" "$HOME/.config/mise/"
+    mkdir -p "$schemes"
     scheme rose-pine-moon '#232136' '#eb6f92'
     scheme tokyo-night-dark '#1a1b26' '#f7768e'
     scheme no-editor-theme '#000000' '#ff0000'
@@ -82,18 +81,22 @@ EOF
 }
 
 @test "set derives the diff tints from the scheme's green, red and background" {
-    # The full upstream palette, so the tints match the shipped default.
+    # Upstream's rose-pine-moon palette at the pinned commit.
     {
         printf 'system: "base16"\nslug: "rose-pine-moon"\npalette:\n'
-        grep '^base0' "$dotfiles_root/global/theme-default.yaml" | sed 's/^/  /'
+        for pair in 00:232136 01:2a273f 02:393552 03:6e6a86 04:908caa 05:e0def4 \
+            06:e0def4 07:56526e 08:eb6f92 09:f6c177 0A:ea9a97 0B:3e8fb0 \
+            0C:9ccfd8 0D:c4a7e7 0E:f6c177 0F:56526e; do
+            printf '  base%s: "#%s"\n' "${pair%%:*}" "${pair#*:}"
+        done
     } >"$schemes/rose-pine-moon.yaml"
     run "$helper" set rose-pine-moon
     assert_success
     run cat "$XDG_STATE_HOME/theme/scheme.yaml"
-    # The shipped default must match what set writes for the same scheme.
-    for key in diff_add diff_add_emph diff_del diff_del_emph; do
-        assert_line "$(grep "^$key: " "$dotfiles_root/global/theme-default.yaml")"
-    done
+    assert_line 'diff_add: "#273248"'
+    assert_line 'diff_add_emph: "#2c4861"'
+    assert_line 'diff_del: "#412d44"'
+    assert_line 'diff_del_emph: "#693c56"'
 }
 
 @test "set re-renders only the themed files, without history or hooks" {
@@ -200,4 +203,21 @@ EOF
     assert_failure
     run test -e "$XDG_STATE_HOME/theme/scheme.yaml"
     assert_failure
+}
+
+@test "ensure sets the default scheme only when none is saved" {
+    run "$helper" ensure
+    assert_success
+    run "$helper" current
+    assert_output rose-pine-moon
+    run test -f "$XDG_STATE_HOME/theme/scheme.yaml"
+    assert_success
+    "$helper" set tokyo-night-dark
+    : >"$CALLS"
+    run "$helper" ensure
+    assert_success
+    run "$helper" current
+    assert_output tokyo-night-dark
+    run cat "$CALLS"
+    assert_output ''
 }

@@ -1,3 +1,4 @@
+{%- if vars.base00 is defined %}
 {
   "name": "{{ vars.name }}",
   "base": "{{ vars.variant }}",
@@ -67,3 +68,10 @@
     "pink_FOR_SUBAGENTS_ONLY": "{{ vars.base0A }}"
   }
 }
+{%- else %}
+{
+  "name": "Default",
+  "base": "dark",
+  "overrides": {}
+}
+{%- endif %}
