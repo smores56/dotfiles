@@ -6,7 +6,7 @@
 layout {
     default_tab_template {
         children
-        pane size=1 borderless=true {
+        pane size=1 {
             pane split_direction="vertical" {
                 // Left bookend: only the active tab's name, used as the current
                 // title. Inactive tab formats are empty, so the title never rides
