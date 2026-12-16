@@ -147,18 +147,43 @@ rollback() {
     die "rendering $1 failed; kept the previous scheme"
 }
 
-# Every focus change applies the scheme under the cursor, so the terminal is the
-# preview; an abort puts back the scheme the picker opened on.
+# The picker's previews: focus only records the scheme under the cursor, and
+# this worker renders the latest one, so fast scrolling skips the ones between.
+# A failed preview is left for the final set to report.
+preview_worker() {
+    shown=$1
+    until [ -e "$dir/stop" ]; do
+        next=$(cat "$dir/want" 2>/dev/null) || next=$shown
+        if [ "$next" = "$shown" ]; then
+            sleep 0.05
+            continue
+        fi
+        (set_scheme "$next") || true
+        shown=$next
+    done
+}
+
+# The terminal is the preview. Enter keeps the scheme under the cursor and an
+# abort puts back the one the picker opened on; either way the worker stops
+# first and one final set renders it, so no late preview can land after.
 pick() {
     before=$(current)
     schemes_list=$(list)
     start=$(printf '%s\n' "$schemes_list" | awk -v s="$before" '$0 == s { print NR; exit }')
+    dir=$(mktemp -d)
+    trap 'rm -rf "$dir"' EXIT
+    preview_worker "$before" &
+    worker=$!
     if chosen=$(printf '%s\n' "$schemes_list" | fzf --prompt 'theme> ' \
-        --bind "load:pos(${start:-1})" --bind "focus:execute-silent('$0' set {})"); then
-        [ "$chosen" = "$(current)" ] || set_scheme "$chosen"
+        --bind "load:pos(${start:-1})" \
+        --bind "focus:execute-silent(printf '%s\\n' {} >'$dir/want')"); then
+        final=$chosen
     else
-        set_scheme "$before"
+        final=$before
     fi
+    : >"$dir/stop"
+    wait "$worker" || true
+    set_scheme "$final"
 }
 
 case ${1:-} in

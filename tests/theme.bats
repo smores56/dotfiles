@@ -30,7 +30,8 @@ case $1 in
     which) printf '%s/%s/%s\n' "$FAKE" "$2" "$2" ;;
     dot) printf 'swap=%s history=%s %s\n' "${DOTFILES_THEME_SWAP:-}" \
         "${MISE_HISTORY_ENABLED:-}" "$*" >>"$CALLS"
-        [ -z "${RENDER_FAILS:-}" ] || exit 1 ;;
+        [ -z "${RENDER_FAILS:-}" ] || exit 1
+        [ -z "${SLOW_RENDER:-}" ] || sleep 3 ;;
 esac
 EOF
     printf '#!/bin/sh\nexit 1\n' >"$fake/pkill"
@@ -131,8 +132,9 @@ EOF
     assert_output tokyo-night-dark
 }
 
-# fake_fzf <line> <exit>: focus <line>, running the picker's focus binding on it
-# the way fzf would, then pick it (exit 0) or abort (exit 130).
+# fake_fzf <line> <exit> [wait]: focus <line>, running the picker's focus
+# binding on it the way fzf would and timing it, then pick it (exit 0) or abort
+# (exit 130). With wait, it first waits for the preview to render.
 fake_fzf() {
     cat >"$fake/fzf" <<EOF
 #!/bin/sh
@@ -143,9 +145,20 @@ for arg; do
         focus:execute-silent\\(*\\))
             cmd=\${arg#focus:execute-silent(}
             cmd=\${cmd%)}
-            sh -c "\$(printf '%s' "\$cmd" | sed "s/{}/'$1'/")" ;;
+            calls=\$(grep -c 'dot apply' "\$CALLS")
+            begin=\$(date +%s)
+            sh -c "\$(printf '%s' "\$cmd" | sed "s/{}/'$1'/")"
+            echo \$((\$(date +%s) - begin)) >"\$FAKE/binding-secs" ;;
     esac
 done
+if [ "${3:-}" = wait ]; then
+    i=0
+    until [ "\$(grep -c 'dot apply' "\$CALLS")" -gt "\$calls" ] || [ \$i -ge 100 ]; do
+        sleep 0.05
+        i=\$((i + 1))
+    done
+    cp "\$XDG_STATE_HOME/theme/scheme.yaml" "\$FAKE/previewed"
+fi
 [ "$2" = 0 ] && echo $1
 exit $2
 EOF
@@ -162,13 +175,25 @@ EOF
 
 @test "aborting the picker restores the scheme it started on" {
     "$helper" set rose-pine-moon
-    fake_fzf tokyo-night-dark 130
+    fake_fzf tokyo-night-dark 130 wait
     run "$helper"
+    assert_success
+    run grep -x 'slug: "tokyo-night-dark"' "$FAKE/previewed"
     assert_success
     run "$helper" current
     assert_output rose-pine-moon
-    run grep -c 'dot apply' "$CALLS"
-    assert_output 3
+}
+
+# A render takes a few hundred ms; the cursor must not wait for it.
+@test "the focus binding returns before the preview renders" {
+    "$helper" set rose-pine-moon
+    fake_fzf tokyo-night-dark 0
+    SLOW_RENDER=1 run "$helper"
+    assert_success
+    run cat "$FAKE/binding-secs"
+    assert_output 0
+    run "$helper" current
+    assert_output tokyo-night-dark
 }
 
 @test "the picker opens on the current scheme, or the top when it is not offered" {
