@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
 # zellij-tab-name: renames the caller's tab only when zellij still shows its
-# default name, and only once that tab holds a second tiled pane.
+# default name, whether the tab holds one pane or several.
 load helpers
 
 setup() {
@@ -64,16 +64,28 @@ other='~/elsewhere'
     assert_equal "$made" "$listed|action|rename-tab|--tab-id|0|--|$folder"
 }
 
-@test "a lone pane keeps following its own title" {
+@test "a lone pane names its tab" {
     panes '100:true:false:0:Tab #1' '7:false:false:0:Tab #1' >"$doc"
     run_ 7 "$folder"
-    assert_equal "$made" "$listed"
+    assert_equal "$made" "$listed|action|rename-tab|--tab-id|0|--|$folder"
 }
 
-@test "a floating pane is not a split" {
+@test "a floating pane does not stop the rename" {
     panes '100:true:false:0:Tab #1' '7:false:false:0:Tab #1' '8:false:true:0:Tab #1' >"$doc"
     run_ 7 "$folder"
-    assert_equal "$made" "$listed"
+    assert_equal "$made" "$listed|action|rename-tab|--tab-id|0|--|$folder"
+}
+
+@test "a tab carrying the previous auto-name follows the folder" {
+    panes '100:true:false:0:~/dotfiles' '7:false:false:0:~/dotfiles' >"$doc"
+    run_ 7 "$other" "$folder"
+    assert_equal "$made" "$listed|action|rename-tab|--tab-id|0|--|$other"
+}
+
+@test "a stale zellij tab name is replaced" {
+    panes '100:true:false:0:zellij' '7:false:false:0:zellij' >"$doc"
+    run_ 7 "$folder"
+    assert_equal "$made" "$listed|action|rename-tab|--tab-id|0|--|$folder"
 }
 
 @test "a tab the person named is left alone" {
@@ -83,17 +95,22 @@ other='~/elsewhere'
     assert_equal "$made" "$listed"
 }
 
+@test "a tab the person named is left alone even when the folder changes" {
+    panes '100:true:false:0:/home/x/dotfiles' '7:false:false:0:/home/x/dotfiles' >"$doc"
+    run_ 7 "$other" "$folder"
+    assert_equal "$made" "$listed"
+}
+
 @test "a spaced name the person chose is left alone" {
     panes '100:true:false:0:my own tab' '7:false:false:0:my own tab' '8:false:false:0:my own tab' >"$doc"
     run_ 7 "$folder"
     assert_equal "$made" "$listed"
 }
 
-# One tiled pane here and one in the next tab: this tab still holds a lone pane.
-@test "panes in another tab do not count" {
+@test "panes in another tab do not disturb this tab" {
     panes '100:true:false:0:Tab #1' '7:false:false:0:Tab #1' '9:false:false:1:Tab #2' >"$doc"
     run_ 7 "$folder"
-    assert_equal "$made" "$listed"
+    assert_equal "$made" "$listed|action|rename-tab|--tab-id|0|--|$folder"
 }
 
 # zellij names an unrenamed tab after its id, not its position.

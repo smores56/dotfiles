@@ -1,8 +1,8 @@
 #!/usr/bin/env bats
-# The bar is a real pane, not a stock Zellij compact-bar or a bespoke
-# controller. These hold the layout, the plugin release, the config that loads
-# it, and the installer together so a URL or digest change cannot strand the
-# running config.
+# The bar is a one-row status pane from zjstatus, not a stock Zellij bar or a
+# bespoke controller. These hold the layout, the plugin release, the config that
+# loads it, and the installer together so a URL or digest change cannot strand
+# the running config.
 load helpers
 
 config=$dotfiles_root/common/.config/zellij/config.kdl.tera
@@ -18,50 +18,105 @@ digest() {
     fi
 }
 
-@test "the layout uses zjstatus, not the stock compact bar" {
-    run grep -qF 'plugin location="file:zjstatus"' "$layout"
-    assert_success
-    run grep -qF 'compact-bar' "$layout"
-    assert_failure
-    run grep -qF 'file:bar-controller' "$layout"
-    assert_failure
-    run grep -qF '"https://' "$layout"
-    assert_failure
+@test "the layout uses zjstatus, not a stock Zellij bar" {
+    run grep -cF 'plugin location="file:zjstatus"' "$layout"
+    assert_output 2
+    for bar in compact-bar tab-bar status-bar file:bar-controller '"https://'; do
+        run grep -qF "$bar" "$layout"
+        assert_failure
+    done
 }
 
-@test "the layout shows mode, tab indicators, and current title" {
-    run grep -qF 'format_left' "$layout"
+@test "the bar is one row tall at the bottom edge" {
+    # The terminal pane comes first, so the size=1 bar row sits at the bottom.
+    term=$(grep -n '^    pane$' "$layout" | head -n1 | cut -d: -f1)
+    bar=$(grep -n '^    pane size=1 {$' "$layout" | head -n1 | cut -d: -f1)
+    run test -n "$term"
     assert_success
-    run grep -qF '{mode}' "$layout"
+    run test -n "$bar"
     assert_success
-    run grep -qF '{tabs}' "$layout"
+    run test "$term" -lt "$bar"
     assert_success
-    # One dot per tab; active dot is the title carrier.
-    run grep -qF 'tab_normal' "$layout"
-    assert_success
-    run grep -qF 'tab_active' "$layout"
-    assert_success
-    run grep -qF '{name}' "$layout"
+    run grep -qE '^    pane size=[2-9]' "$layout"
+    assert_failure
+    run grep -qF 'pane split_direction="vertical" size="100%" {' "$layout"
     assert_success
 }
 
-@test "the layout leaves gaps transparent (no background fill)" {
+@test "the left bookend is the title and the right bookend is tab icons then mode" {
+    run grep -qF 'format_left "{tabs}"' "$layout"
+    assert_success
+    run grep -qF 'format_right "#[fg=#2a273f]#[bg=#2a273f] {tabs}{mode}"' "$layout"
+    assert_success
+    # One {name}: only the fixed left title carries it; the right tab icons
+    # never draw a tab name.
+    run grep -cF '{name}' "$layout"
+    assert_output 1
+    run grep -qF 'tab_normal ""' "$layout"
+    assert_success
+    run grep -qF 'tab_active "#[fg=#2a273f]#[fg=#e0def4,bg=#2a273f,bold] {name} #[fg=#2a273f]"' "$layout"
+    assert_success
+    run grep -qF 'tab_normal "#[fg=#908caa,bg=#2a273f]  ○  "' "$layout"
+    assert_success
+    run grep -qF 'tab_active "#[fg=#c4a7e7,bg=#2a273f]#[fg=#232136,bg=#c4a7e7,bold] ● #[fg=#2a273f,bg=#c4a7e7]"' "$layout"
+    assert_success
+}
+
+@test "the bookends paint backgrounds and the middle stays transparent" {
     run grep -qF 'format_space ""' "$layout"
     assert_success
-    # Neither the space nor the tab formats paint a full-row background that
-    # would opaque a transparent terminal's wallpaper. Only the mode chip may
-    # carry a bg.
     run grep -qE 'format_space[[:space:]]+"#\[bg=' "$layout"
     assert_failure
-    run grep -qE 'tab_normal[[:space:]]+"#\[.*bg=' "$layout"
+    # Both bookends carry the surface background; the active tab highlights
+    # with the iris pill, and every mode has a shaped chip on the right.
+    for line in \
+        'tab_active "#[fg=#2a273f]#[fg=#e0def4,bg=#2a273f,bold] {name} #[fg=#2a273f]"' \
+        'tab_normal "#[fg=#908caa,bg=#2a273f]  ○  "' \
+        'tab_active "#[fg=#c4a7e7,bg=#2a273f]#[fg=#232136,bg=#c4a7e7,bold] ● #[fg=#2a273f,bg=#c4a7e7]"' \
+        'mode_normal "#[fg=#393552,bg=#2a273f]#[fg=#e0def4,bg=#393552,bold] NORMAL #[fg=#393552]"'; do
+        run grep -qF "$line" "$layout"
+        assert_success
+    done
+}
+
+@test "segments use shaped transitions and every mode and tab slot has a fixed width" {
+    for glyph in '' '' ''; do
+        run grep -qF "$glyph" "$layout"
+        assert_success
+    done
+    run grep -qF '' "$layout"
     assert_failure
+    command -v python3 >/dev/null || skip "python3 missing"
+    run python3 - "$layout" <<'PY'
+import re, sys
+
+text = open(sys.argv[1], encoding="utf-8").read()
+
+
+def visible(line):
+    return "".join(part.split("]", 1)[1] if "]" in part else part
+                   for part in line.split("#[")[1:]).split('"')[0]
+
+
+modes = re.findall(r'^\s*mode_[a-z_]+ "#[^\n]+', text, re.M)
+widths = {len(visible(line)) for line in modes}
+assert widths == {10}, widths
+
+normal = next(line for line in text.splitlines()
+              if line.strip().startswith('tab_normal "#[fg=#908caa'))
+active = next(line for line in text.splitlines()
+              if line.strip().startswith('tab_active "#[fg=#c4a7e7'))
+assert len(visible(normal)) == len(visible(active)) == 5, (
+    visible(normal), visible(active))
+PY
+    assert_success
 }
 
 @test "the layout does not add border chrome" {
-    run grep -qF 'border_enabled "false"' "$layout"
-    assert_success
-    run grep -qF 'hide_frame_for_single_pane "false"' "$layout"
-    assert_success
+    run grep -cF 'border_enabled "false"' "$layout"
+    assert_output 2
+    run grep -cF 'hide_frame_for_single_pane "false"' "$layout"
+    assert_output 2
 }
 
 @test "the config no longer loads the bar controller" {
@@ -102,11 +157,11 @@ digest() {
     cache=$BATS_TEST_TMPDIR/permissions.kdl
     mkdir -p "$home" "$release"
     printf 'wasm bytes\n' >"$release/zjstatus.wasm"
-    cat >"$cache" <<'EOF'
+    cat >"$cache" <<'CACHE'
 other-plugin {
     ReadApplicationState
 }
-EOF
+CACHE
     sha=$(digest "$release/zjstatus.wasm")
     run env HOME="$home" XDG_DATA_HOME="$home/.local/share" \
         XDG_STATE_HOME="$home/.local/state" \
@@ -122,6 +177,8 @@ EOF
     assert_success
     run grep -qxF '    ReadApplicationState' "$cache"
     assert_success
+    run grep -qxF '    RunCommands' "$cache"
+    assert_success
     run grep -qxF 'other-plugin {' "$cache"
     assert_success
     # A matching install and stamp skip the network, but still restore the grant.
@@ -134,6 +191,8 @@ EOF
         ZJSTATUS_SHA256="$sha" sh "$install"
     assert_success
     run grep -qxF 'zjstatus {' "$cache"
+    assert_success
+    run grep -qxF '    RunCommands' "$cache"
     assert_success
 }
 
@@ -156,12 +215,12 @@ EOF
     [ ! -e "$cache" ]
 }
 
-@test "fish keeps the macOS window decoration static inside Zellij" {
+@test "fish leaves the outer window title empty inside Zellij" {
     run grep -qF 'set -q ZELLIJ' "$fish_title"
     assert_success
     run grep -qF 'echo -n "zellij"' "$fish_title"
-    assert_success
-    # Tab names are computed directly, not via the now-static fish_title.
-    run grep -qF 'zellij-tab-name $name' "$fish_title"
+    assert_failure
+    # Tab names are computed directly, not via fish_title.
+    run grep -qF 'zellij-tab-name "$name" "$previous"' "$fish_title"
     assert_success
 }

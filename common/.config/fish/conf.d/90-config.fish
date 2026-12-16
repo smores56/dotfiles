@@ -30,34 +30,52 @@ end
 # abbreviated path (pure's window-title shortening) whenever the pane is idle.
 set -g pure_shorten_window_title_current_directory_length 1
 
-function fish_title
-    # The outer macOS window decoration's title is the only title the window
-    # manager sees, and it churns when fish updates it per-command. Keep a
-    # static "zellij" there; the in-pane and zjstatus titles still vary.
-    if set -q ZELLIJ
-        echo -n "zellij"
-        return
-    end
+# The title text without touching the outer terminal: the running command
+# while one runs, otherwise the abbreviated directory.
+function __zellij_title
     if set -q argv[1]
-        echo -- (string shorten -m 30 -- $argv[1])
+        string shorten -m 30 -- $argv[1]
         return
     end
     fish_prompt_pwd_dir_length=$pure_shorten_window_title_current_directory_length prompt_pwd
 end
 
-# Zellij borrows a tab's name from the title of its lone tiled pane, then falls
-# back to "Tab #2" as soon as the tab holds a second one. Name the tab after this
-# pane's folder at its first prompt, so splitting a tab keeps a name worth
-# reading. The title itself is built here so fish_title can stay static in
-# Zellij (clean macOS window decoration) without making every tab "zellij".
-function __zellij_name_tab --on-event fish_prompt
-    set -q ZELLIJ; or return
-    set -q __zellij_tab_named; and return
+function fish_title
+    # The status bar carries the current title, and the outer macOS window
+    # decoration must not repeat it (or churn per command). Leave its title
+    # empty inside Zellij.
+    if set -q ZELLIJ_PANE_ID; or set -q ZELLIJ_SESSION_NAME; or set -q ZELLIJ
+        return
+    end
+    __zellij_title $argv
+end
+
+# Keep the tab named after this pane's title: the command while one runs and
+# the folder at the prompt. With fish_title empty inside Zellij, the tab name is
+# what the status bar shows; the helper leaves a name the person chose alone
+# and replaces its own previous auto-name.
+function __zellij_set_tab_title
+    if not set -q ZELLIJ_PANE_ID; and not set -q ZELLIJ_SESSION_NAME; and not set -q ZELLIJ
+        return
+    end
     command -q zellij-tab-name; or return
-    set -g __zellij_tab_named 1
-    set -l name (fish_prompt_pwd_dir_length=$pure_shorten_window_title_current_directory_length prompt_pwd)
+    set -l name (__zellij_title $argv)
     test -n "$name"; or set name (prompt_pwd)
-    zellij-tab-name $name
+    if set -q __zellij_tab_name; and test "$__zellij_tab_name" = "$name"
+        return
+    end
+    set -l previous
+    set -q __zellij_tab_name; and set previous "$__zellij_tab_name"
+    set -g __zellij_tab_name "$name"
+    zellij-tab-name "$name" "$previous"
+end
+
+function __zellij_name_tab --on-event fish_prompt
+    __zellij_set_tab_title
+end
+
+function __zellij_title_tab --on-event fish_preexec
+    __zellij_set_tab_title $argv[1]
 end
 
 command -q zoxide; and zoxide init fish --cmd c | source

@@ -1,7 +1,7 @@
 #!/bin/sh
 # Installs the pinned zjstatus status-bar plugin into the Zellij plugin dir
-# and grants the permission it needs (ReadApplicationState +
-# ChangeApplicationState) so the bar renders on first use.
+# and grants the permissions it asks for (ReadApplicationState,
+# ChangeApplicationState and RunCommands) so the bar renders on first use.
 #
 # The wasm is a release asset, not a dotfile: mise installs the checkout and the
 # plugin sits beside Zellij's builtin wasm files. The digest below is the pin;
@@ -19,10 +19,15 @@ sha256=282ceab219e56e1908c9fac33907241fe6c3e1ef7d85faab3e5f438cef87b8fe
 base=${ZJSTATUS_BASE_URL:-https://github.com/dj95/zjstatus/releases/download/v$version}
 expected=${ZJSTATUS_SHA256:-$sha256}
 # Zellij's ProjectDirs: Linux follows XDG, macOS uses Application Support.
+# On macOS Zellij 0.46+ uses org.Zellij-Contributors.Zellij (the app bundle
+# identifier); older builds used Zellij. Install and grant permissions in both
+# locations so either build finds the plugin.
 case $(uname -s) in
     Darwin)
-        plugin_dir="$HOME/Library/Application Support/Zellij/plugins"
-        cache_file=$HOME/Library/Caches/Zellij/permissions.kdl
+        plugin_dir="$HOME/Library/Application Support/org.Zellij-Contributors.Zellij/plugins"
+        plugin_dir_legacy="$HOME/Library/Application Support/Zellij/plugins"
+        cache_file="$HOME/Library/Caches/org.Zellij-Contributors.Zellij/permissions.kdl"
+        cache_file_legacy="$HOME/Library/Caches/Zellij/permissions.kdl"
         ;;
     *)
         plugin_dir=${XDG_DATA_HOME:-$HOME/.local/share}/zellij/plugins
@@ -45,26 +50,34 @@ digest() {
 }
 
 grant_permissions() {
-    mkdir -p "$(dirname -- "$cache_file")"
-    cache_tmp=$(mktemp "${TMPDIR:-/tmp}/zjstatus-cache.XXXXXX")
-    if [ -f "$cache_file" ]; then
-        awk '
-            /^[[:space:]]*zjstatus[[:space:]]*\{/ { skip = 1; next }
-            skip && /^[[:space:]]*\}/ { skip = 0; next }
-            !skip { print }
-        ' "$cache_file" >"$cache_tmp"
-    fi
-    if [ -s "$cache_tmp" ]; then
-        printf '\n' >>"$cache_tmp"
-    fi
-    cat >>"$cache_tmp" <<'EOF'
+    for target in "$cache_file" ${cache_file_legacy:+$cache_file_legacy}; do
+        [ -n "$target" ] || continue
+        # Skip the legacy path when the test seam overrides the cache file.
+        if [ -n "${ZJSTATUS_CACHE_FILE-}" ] && [ "$target" = "$cache_file_legacy" ]; then
+            continue
+        fi
+        mkdir -p "$(dirname -- "$target")"
+        cache_tmp=$(mktemp "${TMPDIR:-/tmp}/zjstatus-cache.XXXXXX")
+        if [ -f "$target" ]; then
+            awk '
+                /^[[:space:]]*zjstatus[[:space:]]*\{/ { skip = 1; next }
+                skip && /^[[:space:]]*\}/ { skip = 0; next }
+                !skip { print }
+            ' "$target" >"$cache_tmp"
+        fi
+        if [ -s "$cache_tmp" ]; then
+            printf '\n' >>"$cache_tmp"
+        fi
+        cat >>"$cache_tmp" <<'EOF'
 zjstatus {
     ChangeApplicationState
     ReadApplicationState
+    RunCommands
 }
 EOF
-    install -m 0600 "$cache_tmp" "$cache_file"
-    rm -f "$cache_tmp"
+        install -m 0600 "$cache_tmp" "$target"
+        rm -f "$cache_tmp"
+    done
 }
 
 installed=
@@ -93,6 +106,11 @@ if [ "$matched" = false ]; then
     install -m 0644 "$tmp" "$dest"
     printf '%s\n' "$version $expected $got" >"$stamp"
     log "installed $dest"
+    # Mirror to the legacy macOS plugin dir when on Darwin and not overridden.
+    if [ -n "${plugin_dir_legacy-}" ] && [ -z "${ZJSTATUS_PLUGIN_DIR-}" ]; then
+        mkdir -p "$(dirname -- "$plugin_dir_legacy")"
+        install -m 0644 "$tmp" "$plugin_dir_legacy/zjstatus.wasm"
+    fi
 fi
 
 grant_permissions

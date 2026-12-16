@@ -12,7 +12,7 @@ session_serialization false
 web_sharing "on"
 show_startup_tips false
 
-// Minimal bar from zjstatus: mode + tab indicators + current title.
+// One zjstatus bar: current title at the left, tab icons and mode at the right.
 default_layout "minimal"
 
 theme "ansi"
@@ -21,8 +21,8 @@ theme "ansi"
 session_name "main"
 attach_to_session true
 
-// A tab left at its default name with one pane shows that pane's OSC title
-// (fish sets it to the foreground command and cwd) instead of "Tab #N".
+// A tab left at its default name with one pane shows that pane's title in its
+// frame instead of "Tab #N".
 pane_frame_style "titles"
 
 ui {

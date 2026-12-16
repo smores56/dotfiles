@@ -342,6 +342,13 @@ assert_no_fish_noise() {
 # into the checkout: writing a stand-in there would edit the repository.
 zellij_namer() { printf 'function zellij-tab-name; echo $argv[1] >>%s/tab-name; end' "$BATS_TEST_TMPDIR"; }
 
+@test "fish leaves the outer window title empty inside zellij" {
+    use_home personal-home
+    run --separate-stderr fi_ 'set -gx ZELLIJ 0; fish_title'
+    assert_output ""
+    assert_no_fish_noise
+}
+
 @test "a zellij pane names its tab once, and nothing is named outside zellij" {
     use_home personal-home
     : >"$BATS_TEST_TMPDIR/tab-name"
@@ -353,6 +360,29 @@ zellij_namer() { printf 'function zellij-tab-name; echo $argv[1] >>%s/tab-name; 
     run fi_ "$(zellij_namer); emit fish_prompt"
     run cat "$BATS_TEST_TMPDIR/tab-name"
     assert_output ""
+}
+
+@test "a zellij pane renames its tab again when the folder changes" {
+    use_home personal-home
+    mkdir -p "$h/proj"
+    : >"$BATS_TEST_TMPDIR/tab-name"
+    run fi_ "set -gx ZELLIJ 0; $(zellij_namer); emit fish_prompt; cd $h/proj; emit fish_prompt; emit fish_prompt"
+    run cat "$BATS_TEST_TMPDIR/tab-name"
+    assert_line --index 0 "~"
+    assert_line --index 1 "~/proj"
+    assert_equal "$(wc -l <"$BATS_TEST_TMPDIR/tab-name" | tr -d ' ')" 2
+    assert_no_fish_noise
+}
+
+@test "a zellij pane shows the running command in its title and restores the folder" {
+    use_home personal-home
+    : >"$BATS_TEST_TMPDIR/tab-name"
+    run fi_ "set -gx ZELLIJ 0; $(zellij_namer); emit fish_prompt; emit fish_preexec 'sleep 2'; emit fish_prompt"
+    run cat "$BATS_TEST_TMPDIR/tab-name"
+    assert_line --index 0 "~"
+    assert_line --index 1 "sleep 2"
+    assert_line --index 2 "~"
+    assert_no_fish_noise
 }
 
 # --- abbreviations ------------------------------------------------------------

@@ -1,15 +1,15 @@
 #!/bin/sh
-# Name the zellij tab that holds this pane. Zellij borrows a lone pane's OSC
-# title as the tab name while the tab holds exactly one selectable tiled pane,
-# then drops back to "Tab #N", so splitting a tab loses the folder it showed.
+# Name the zellij tab that holds this pane. Only a tab zellij still calls
+# default, or one still carrying the previous auto-name, is renamed: a name the
+# person chose stays. With fish_title empty in Zellij (the outer window
+# decoration stays blank), this names a lone-pane tab and updates it as the
+# folder changes, so the status bar title stays current.
 #
-# Only a tab zellij still calls default is renamed: a name the person chose
-# stays, and a tab with one tiled pane keeps following that pane's title.
-#
-# usage: zellij-tab-name <name>
+# usage: zellij-tab-name <name> [previous-auto-name]
 set -u
 
 name=${1-}
+previous=${2-}
 [ -n "$name" ] || exit 0
 [ -n "${ZELLIJ_PANE_ID-}" ] || exit 0
 
@@ -17,33 +17,27 @@ name=${1-}
 # spaces and anything deeper (a program's status report carries an "id" of its
 # own) is not a pane. Compact JSON matches nothing, which renames nothing.
 tab=$(
-    zellij action list-panes -t -j 2>/dev/null | awk -v pane="$ZELLIJ_PANE_ID" '
+    zellij action list-panes -t -j 2>/dev/null | awk -v pane="$ZELLIJ_PANE_ID" -v previous="$previous" '
         function flush() {
             if (id == "") return
             n++
             ids[n] = id; tabs[n] = tab_id; names[n] = tab_name
-            tiled[n] = (!plugin && !floating && !suppressed)
             id = ""; tab_id = ""; tab_name = ""
-            plugin = floating = suppressed = 0
         }
-        /^    "id": /          { flush(); id = $0; sub(/.*: */, "", id); sub(/,.*/, "", id) }
-        /^    "is_plugin": /   { plugin = ($0 ~ /true/) }
-        /^    "is_floating": / { floating = ($0 ~ /true/) }
-        /^    "is_suppressed":/ { suppressed = ($0 ~ /true/) }
-        /^    "tab_id": /      { tab_id = $0; sub(/.*: */, "", tab_id); sub(/,.*/, "", tab_id) }
-        /^    "tab_name": /    { tab_name = $0; sub(/.*: *"/, "", tab_name); sub(/".*/, "", tab_name) }
+        /^    "id": /       { flush(); id = $0; sub(/.*: */, "", id); sub(/,.*/, "", id) }
+        /^    "tab_id": /   { tab_id = $0; sub(/.*: */, "", tab_id); sub(/,.*/, "", tab_id) }
+        /^    "tab_name": / { tab_name = $0; sub(/.*: *"/, "", tab_name); sub(/".*/, "", tab_name) }
         END {
             flush()
             for (i = 1; i <= n; i++) if (ids[i] == pane) mine = tabs[i]
             if (mine == "") exit
             for (i = 1; i <= n; i++) {
-                if (tabs[i] != mine) continue
-                if (tiled[i]) panes++
-                if (title == "" && names[i] != "") title = names[i]
+                if (tabs[i] == mine && title == "") title = names[i]
             }
-            # Zellij names an unrenamed tab after its id, and borrows the pane
-            # title only while one tiled pane is left to borrow it from.
-            if (panes > 1 && title == "Tab #" (mine + 1)) print mine
+            # Zellij names an unrenamed tab after its id. Also replace the
+            # previous auto-name when the folder changes, but never a name the
+            # person typed themselves.
+            if (title == "Tab #" (mine + 1) || title == "zellij" || (previous != "" && title == previous)) print mine
         }'
 )
 [ -n "$tab" ] || exit 0
