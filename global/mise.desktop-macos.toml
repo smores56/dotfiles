@@ -1,7 +1,7 @@
 # The macOS desktop; its files are the desktop-macos dotfile group.
 
 [vars]
-zellij_terminal_font_size = 15
+zellij_terminal_font_size = 18
 
 # chsh prompts for the password: `mise bootstrap --only user`.
 [bootstrap.user]

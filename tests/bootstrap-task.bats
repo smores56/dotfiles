@@ -765,7 +765,7 @@ EOF
     assert_success
     run grep -q 'This is a work host' "$h/.claude/work.md"
     assert_success
-    run sh -c "awk '/^terminal \\{/,/^\\}/' '$h/.config/zellij/config.kdl' | grep -qx '    font_size 15'"
+    run sh -c "awk '/^terminal \\{/,/^\\}/' '$h/.config/zellij/config.kdl' | grep -qx '    font_size 18'"
     assert_success
     # The employer's own rc file is a real file the env must not replace.
     run test -L "$h/.zshrc"
@@ -1755,7 +1755,7 @@ push_dotfiles_files() {
     assert_output "$dotfiles_root"
 }
 
-# Google Sans Code Nerd Font carries no emoji, so the terminal falls back to
+# CaskaydiaCove Nerd Font carries no emoji, so the terminal falls back to
 # Noto's, which is too big for the repo: the task fetches it, and the pinned
 # digest -- not the download -- decides whether it lands.
 @test "a font download that does not match the pin is discarded" {

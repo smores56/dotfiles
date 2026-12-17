@@ -7,9 +7,10 @@ layout {
     default_tab_template {
         children
         pane size=1 split_direction="vertical" {
-            // Left bookend: only the active tab's name, used as the current
-            // title. Inactive tab formats are empty, so the title never rides
-            // along with the icon list and stays fixed at the far left.
+            // Left bookend: the active tab's focused pane title, the same text
+            // Zellij puts in the window title, so it follows whatever the
+            // program in that pane sets. Inactive tab formats are empty, so the
+            // title stays fixed at the far left.
             pane size="40%" borderless=true {
                 plugin location="file:zjstatus" {
                     format_left "{tabs}"
@@ -20,7 +21,7 @@ layout {
                     hide_frame_for_single_pane "false"
 
                     tab_normal ""
-                    tab_active "#[fg=#2a273f]#[fg=#e0def4,bg=#2a273f,bold] {name} #[fg=#2a273f]"
+                    tab_active "#[fg=#2a273f]#[fg=#e0def4,bg=#2a273f] {focused_pane_title} #[fg=#2a273f]"
                     tab_separator ""
                 }
             }
@@ -38,30 +39,29 @@ layout {
                     border_enabled "false"
                     hide_frame_for_single_pane "false"
 
-                    tab_normal "#[fg=#908caa,bg=#2a273f]  ○  "
+                    tab_normal "#[fg=#9ca0b8,bg=#2a273f]  ○  "
                     tab_active "#[fg=#c4a7e7,bg=#2a273f]#[fg=#232136,bg=#c4a7e7,bold] ● #[fg=#2a273f,bg=#c4a7e7]"
-                    // Inbox: bell = attention (gold), flashing = needs-you (love).
-                    // Codicons (cod-bell-dot 󰀪 U+F002A / cod-bell  U+EA42) are 1-cell
-                    // via bundled Symbols Nerd Font Mono; geometric fallback is ◎ U+25CE.
-                    tab_normal_bell "#[fg=#f6c177,bg=#2a273f,bold]  󰀪  "
-                    tab_normal_flashing_bell "#[fg=#eb6f92,bg=#2a273f,bold]  󰀪  "
+                    // Inbox: a bell (gold) marks a tab that rang; a ringing bell (love)
+                    // marks one still flashing. Material bell / bell-ring, one cell wide.
+                    tab_normal_bell "#[fg=#f6c177,bg=#2a273f,bold]  󰂚  "
+                    tab_normal_flashing_bell "#[fg=#eb6f92,bg=#2a273f,bold]  󰂞  "
                     tab_separator ""
 
                     // Each label is 8 cells wide; the arrow and rounded cap
                     // add two more, keeping every mode chip the same width.
                     mode_normal "#[fg=#393552,bg=#2a273f]#[fg=#e0def4,bg=#393552,bold] NORMAL #[fg=#393552]"
-                    mode_locked "#[fg=#f6c177,bg=#2a273f]#[fg=#232136,bg=#f6c177,bold] LOCKED #[fg=#f6c177]"
+                    mode_locked "#[fg=#eb6f92,bg=#2a273f]#[fg=#232136,bg=#eb6f92,bold] LOCKED #[fg=#eb6f92]"
                     mode_pane "#[fg=#9ccfd8,bg=#2a273f]#[fg=#232136,bg=#9ccfd8,bold]  PANE  #[fg=#9ccfd8]"
                     mode_tab "#[fg=#c4a7e7,bg=#2a273f]#[fg=#232136,bg=#c4a7e7,bold]  TAB   #[fg=#c4a7e7]"
-                    mode_resize "#[fg=#eb6f92,bg=#2a273f]#[fg=#232136,bg=#eb6f92,bold] RESIZE #[fg=#eb6f92]"
-                    mode_move "#[fg=#ea9a97,bg=#2a273f]#[fg=#232136,bg=#ea9a97,bold]  MOVE  #[fg=#ea9a97]"
+                    mode_resize "#[fg=#f6c177,bg=#2a273f]#[fg=#232136,bg=#f6c177,bold] RESIZE #[fg=#f6c177]"
+                    mode_move "#[fg=#f6c177,bg=#2a273f]#[fg=#232136,bg=#f6c177,bold]  MOVE  #[fg=#f6c177]"
                     mode_scroll "#[fg=#3e8fb0,bg=#2a273f]#[fg=#232136,bg=#3e8fb0,bold] SCROLL #[fg=#3e8fb0]"
                     mode_search "#[fg=#3e8fb0,bg=#2a273f]#[fg=#232136,bg=#3e8fb0,bold] SEARCH #[fg=#3e8fb0]"
                     mode_enter_search "#[fg=#3e8fb0,bg=#2a273f]#[fg=#232136,bg=#3e8fb0,bold] SEARCH #[fg=#3e8fb0]"
-                    mode_session "#[fg=#f6c177,bg=#2a273f]#[fg=#232136,bg=#f6c177,bold]SESSION #[fg=#f6c177]"
-                    mode_prompt "#[fg=#f6c177,bg=#2a273f]#[fg=#232136,bg=#f6c177,bold] PROMPT #[fg=#f6c177]"
+                    mode_session "#[fg=#ea9a97,bg=#2a273f]#[fg=#232136,bg=#ea9a97,bold]SESSION #[fg=#ea9a97]"
+                    mode_prompt "#[fg=#ea9a97,bg=#2a273f]#[fg=#232136,bg=#ea9a97,bold] PROMPT #[fg=#ea9a97]"
                     mode_tmux "#[fg=#c4a7e7,bg=#2a273f]#[fg=#232136,bg=#c4a7e7,bold]  TMUX  #[fg=#c4a7e7]"
-                    mode_rename_tab "#[fg=#ea9a97,bg=#2a273f]#[fg=#232136,bg=#ea9a97,bold] REN TAB#[fg=#ea9a97]"
+                    mode_rename_tab "#[fg=#c4a7e7,bg=#2a273f]#[fg=#232136,bg=#c4a7e7,bold] REN TAB#[fg=#c4a7e7]"
                     mode_rename_pane "#[fg=#9ccfd8,bg=#2a273f]#[fg=#232136,bg=#9ccfd8,bold]REN PANE#[fg=#9ccfd8]"
                     mode_default_to_mode "normal"
                 }

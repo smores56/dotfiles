@@ -51,7 +51,6 @@ sops-age-key-contract	personal/.local/bin/sops-age-key common/.config/sops/* sec
 sops-age-key	personal/.local/bin/sops-age-key common/.config/sops/*
 # OpenCode's configured shell is the wrapper the fish suite exercises.
 fish	common/.config/opencode/opencode.json common/.zshenv common/.config/shell/* common/.config/fish/* desktop-linux/.config/fish/* personal/.config/fish/* work/.config/shell/* work/.config/fish/*
-zellij-tab	common/.local/bin/zellij-tab-name
 add-sudo-credential	scripts/add-sudo-credential.sh
 check-sudo-pins	scripts/check-sudo-pins.sh
 check-yubikey-interfaces	scripts/check-yubikey-interfaces.sh

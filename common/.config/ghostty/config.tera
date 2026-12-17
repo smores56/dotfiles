@@ -1,11 +1,12 @@
 # The backup terminal. Zellij's `terminal` window is the primary; this window
 # mirrors the `terminal` block in ~/.config/zellij/config.kdl: the scheme
-# `theme` picked (in ./theme), the Nerd Font build of Google Sans Code, and the
+# `theme` picked (in ./theme), the Nerd Font build of Cascadia Code (SemiBold), and the
 # same opacity.
 # The font size follows the same per-machine variable Zellij uses (12 pt on
-# Linux, 15 pt on macOS).
-font-family = GoogleSansCode Nerd Font Mono
-font-family = GoogleSansCode NFM
+# Linux, 18 pt on macOS).
+font-family = CaskaydiaCove Nerd Font Mono
+font-family = CaskaydiaCove NFM
+font-style = SemiBold
 font-family = Apple Braille
 {% if vars.zellij_terminal_font_size is defined -%}
 font-size = {{ vars.zellij_terminal_font_size }}

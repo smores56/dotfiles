@@ -52,15 +52,17 @@ digest() {
     assert_success
     run grep -qF 'format_right "#[fg=#2a273f]#[bg=#2a273f] {tabs}{mode}"' "$layout"
     assert_success
-    # One {name}: only the fixed left title carries it; the right tab icons
-    # never draw a tab name.
-    run grep -cF '{name}' "$layout"
+    # The left title is the focused pane's title, the same text Zellij gives
+    # the window, so it follows what the program sets; no tab name is drawn.
+    run grep -cF '{focused_pane_title}' "$layout"
     assert_output 1
+    run grep -cF '{name}' "$layout"
+    assert_output 0
     run grep -qF 'tab_normal ""' "$layout"
     assert_success
-    run grep -qF 'tab_active "#[fg=#2a273f]#[fg=#e0def4,bg=#2a273f,bold] {name} #[fg=#2a273f]"' "$layout"
+    run grep -qF 'tab_active "#[fg=#2a273f]#[fg=#e0def4,bg=#2a273f] {focused_pane_title} #[fg=#2a273f]"' "$layout"
     assert_success
-    run grep -qF 'tab_normal "#[fg=#908caa,bg=#2a273f]  ○  "' "$layout"
+    run grep -qF 'tab_normal "#[fg=#9ca0b8,bg=#2a273f]  ○  "' "$layout"
     assert_success
     run grep -qF 'tab_active "#[fg=#c4a7e7,bg=#2a273f]#[fg=#232136,bg=#c4a7e7,bold] ● #[fg=#2a273f,bg=#c4a7e7]"' "$layout"
     assert_success
@@ -74,8 +76,8 @@ digest() {
     # Both bookends carry the surface background; the active tab highlights
     # with the iris pill, and every mode has a shaped chip on the right.
     for line in \
-        'tab_active "#[fg=#2a273f]#[fg=#e0def4,bg=#2a273f,bold] {name} #[fg=#2a273f]"' \
-        'tab_normal "#[fg=#908caa,bg=#2a273f]  ○  "' \
+        'tab_active "#[fg=#2a273f]#[fg=#e0def4,bg=#2a273f] {focused_pane_title} #[fg=#2a273f]"' \
+        'tab_normal "#[fg=#9ca0b8,bg=#2a273f]  ○  "' \
         'tab_active "#[fg=#c4a7e7,bg=#2a273f]#[fg=#232136,bg=#c4a7e7,bold] ● #[fg=#2a273f,bg=#c4a7e7]"' \
         'mode_normal "#[fg=#393552,bg=#2a273f]#[fg=#e0def4,bg=#393552,bold] NORMAL #[fg=#393552]"'; do
         run grep -qF "$line" "$layout"
@@ -107,13 +109,31 @@ widths = {len(visible(line)) for line in modes}
 assert widths == {10}, widths
 
 normal = next(line for line in text.splitlines()
-              if line.strip().startswith('tab_normal "#[fg=#908caa'))
+              if line.strip().startswith('tab_normal "#[fg=#9ca0b8'))
 active = next(line for line in text.splitlines()
               if line.strip().startswith('tab_active "#[fg=#c4a7e7'))
 assert len(visible(normal)) == len(visible(active)) == 5, (
     visible(normal), visible(active))
 PY
     assert_success
+}
+
+# Each mode family has its own hue, so LOCKED, SESSION and SCROLL never share a
+# colour; the bell icons are real bells (Material bell / bell-ring).
+@test "mode families have distinct hues and the inbox uses bell glyphs" {
+    hue() { grep -E "^ *mode_$1 " "$layout" | sed -E 's/.*bg=(#[0-9a-f]{6}),bold.*/\1/'; }
+    [ "$(hue locked)" = "#eb6f92" ]
+    [ "$(hue session)" = "#ea9a97" ]
+    [ "$(hue scroll)" = "#3e8fb0" ]
+    [ "$(hue resize)" = "$(hue move)" ]
+    [ "$(hue tab)" = "$(hue rename_tab)" ]
+    [ "$(hue pane)" = "$(hue rename_pane)" ]
+    run grep -qF 'tab_normal_bell "#[fg=#f6c177,bg=#2a273f,bold]  󰂚  "' "$layout"
+    assert_success
+    run grep -qF 'tab_normal_flashing_bell "#[fg=#eb6f92,bg=#2a273f,bold]  󰂞  "' "$layout"
+    assert_success
+    run grep -qF '󰀪' "$layout"
+    assert_failure
 }
 
 @test "the layout does not add border chrome" {
@@ -219,12 +239,11 @@ CACHE
     [ ! -e "$cache" ]
 }
 
-@test "fish leaves the outer window title empty inside Zellij" {
-    run grep -qF 'set -q ZELLIJ' "$fish_title"
-    assert_success
-    run grep -qF 'echo -n "zellij"' "$fish_title"
+@test "fish titles the pane and leaves tab names alone" {
+    # The bar reads the pane title, so fish no longer renames tabs.
+    run grep -qF 'zellij-tab-name' "$fish_title"
     assert_failure
-    # Tab names are computed directly, not via fish_title.
-    run grep -qF 'zellij-tab-name "$name" "$previous"' "$fish_title"
-    assert_success
+    run grep -qF 'rename-tab' "$fish_title"
+    assert_failure
+    [ ! -e "$dotfiles_root/common/.local/bin/zellij-tab-name" ]
 }
