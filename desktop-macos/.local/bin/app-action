@@ -54,16 +54,19 @@ function attr(el, name) {
 // Slack is Electron: its page joins the accessibility tree only once a client
 // asks. Focus inside a dialog means the switcher is up; focus in the page
 // outside one means Slack has loaded and the switcher is down.
+// The focus chain rides along so a skipped Cmd+T in the log says why.
 function slackSwitcherOpen(proc) {
     try { proc.attributes.byName('AXManualAccessibility').value = true; } catch (e) {}
     return waitFor(15, function () {
-        var inPage = false;
+        var inPage = false, open = false, chain = [];
         for (var el = attr(proc, 'AXFocusedUIElement'); el; el = attr(el, 'AXParent')) {
-            if (el.subrole() === 'AXApplicationDialog') return 'open';
-            if (el.role() === 'AXWebArea') inPage = true;
-            if (el.role() === 'AXWindow') break;
+            var role = el.role(), sub = el.subrole(), desc = el.description();
+            chain.push(role + '/' + sub + (desc ? ' "' + desc + '"' : ''));
+            if (sub === 'AXApplicationDialog') open = true;
+            if (role === 'AXWebArea') inPage = true;
+            if (role === 'AXWindow') break;
         }
-        return inPage && 'closed';
+        return inPage && { open: open, chain: chain.join(' < ') };
     });
 }
 
@@ -76,19 +79,21 @@ function run(argv) {
     if (!waitFor(3, function () { return ($.CGEventSourceFlagsState(1) & held) === 0; }))
         throw new Error('app-action: modifier keys never released');
     Application(bundle).activate();
+    // Only frontmost: counting windows walks the app's accessibility tree,
+    // which is slow in a browser mid-activation.
     var proc = waitFor(15, function () {
         var p = se.processes.whose({ bundleIdentifier: bundle })[0];
-        return p.frontmost() && p.windows.length > 0 && p;
+        return p.frontmost() && p;
     });
     if (!proc) throw new Error('app-action: ' + bundle + ' never came to the front');
     if (mode === 'slack') {
         var state = slackSwitcherOpen(proc);
         if (!state) throw new Error('app-action: cannot read Slack focus');
-        if (state === 'open') { console.log('app-action: Slack switcher already open'); return; }
+        if (state.open) { console.log('app-action: Slack switcher already open: ' + state.chain); return; }
     }
     se.keystroke('t', { using: 'command down' });
     if (text) {
-        delay(0.3);
+        delay(0.15);
         se.keystroke(text);
     }
 }
