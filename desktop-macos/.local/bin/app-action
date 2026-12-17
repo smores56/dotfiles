@@ -7,6 +7,19 @@
 # and Slack's focus check need.
 set -eu
 
+# The keybinds discard stderr, so off a terminal it and any failure go to a log.
+if [ ! -t 2 ]; then
+    log=${XDG_STATE_HOME:-$HOME/.local/state}/app-action.log
+    mkdir -p "${log%/*}"
+    exec 2>>"$log"
+    args=$*
+    log_failure() {
+        status=$?
+        [ "$status" -eq 0 ] || echo "$(date '+%F %T') app-action $args: exit $status" >&2
+    }
+    trap log_failure EXIT
+fi
+
 usage() {
     echo 'usage: app-action slack | app-action search <alias>' >&2
     exit 2
@@ -21,7 +34,7 @@ search:2)
 *) usage ;;
 esac
 
-exec osascript -l JavaScript - "$@" <<'JS'
+osascript -l JavaScript - "$@" <<'JS'
 var se = Application('System Events');
 
 // Poll f every 0.1s for up to `seconds`; return its first truthy result.

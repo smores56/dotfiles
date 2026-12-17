@@ -25,6 +25,7 @@ SH
     chmod +x "$fake"/*
     export PATH="$fake:$PATH"
     export DEFAULT_APP_BIN=$fake/default-app
+    export XDG_STATE_HOME=$BATS_TEST_TMPDIR/state
 }
 
 @test "slack drives Slack by bundle id" {
@@ -52,4 +53,14 @@ SH
         [ "$status" -eq 2 ]
     done
     [ ! -s "$CALLS" ]
+}
+
+# The keybinds discard stderr, so a failure off a terminal goes to a log.
+@test "a failure without a terminal is logged under XDG state" {
+    FAKE_UNRESOLVED=1 run sh -c '"$1" search jira 2>/dev/null </dev/null' _ "$helper"
+    [ "$status" -ne 0 ]
+    run "$helper" bogus </dev/null
+    [ "$status" -eq 2 ]
+    grep -q 'app-action search jira: exit 1' "$XDG_STATE_HOME/app-action.log"
+    grep -q '^usage: app-action' "$XDG_STATE_HOME/app-action.log"
 }
