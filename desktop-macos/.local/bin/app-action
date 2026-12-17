@@ -1,0 +1,75 @@
+#!/bin/sh
+# app-action slack: launch or focus Slack, then open its quick switcher (Cmd+T)
+# unless it is already up, since a second Cmd+T closes it.
+# app-action search <alias>: launch or focus the default browser and open a new
+# tab in its @<alias> search engine, ready for the query.
+# The keybinds run it from AeroSpace, whose Accessibility grant the keystrokes
+# and Slack's focus check need.
+set -eu
+
+usage() {
+    echo 'usage: app-action slack | app-action search <alias>' >&2
+    exit 2
+}
+
+case ${1:-}:$# in
+slack:1) set -- slack com.tinyspeck.slackmacgap ;;
+search:2)
+    browser=$("${DEFAULT_APP_BIN:-$HOME/.local/bin/default-app}" https)
+    set -- search "$browser" "@$2 "
+    ;;
+*) usage ;;
+esac
+
+exec osascript -l JavaScript - "$@" <<'JS'
+var se = Application('System Events');
+
+// Poll f every 0.1s for up to `seconds`; return its first truthy result.
+function waitFor(seconds, f) {
+    for (var i = 0; i < seconds * 10; i++) {
+        try { var v = f(); if (v) return v; } catch (e) {}
+        delay(0.1);
+    }
+    return null;
+}
+
+function attr(el, name) {
+    return el.attributes.byName(name).value();
+}
+
+// Slack is Electron: its page joins the accessibility tree only once a client
+// asks. Focus inside a dialog means the switcher is up; focus in the page
+// outside one means Slack has loaded and the switcher is down.
+function slackSwitcherOpen(proc) {
+    try { proc.attributes.byName('AXManualAccessibility').value = true; } catch (e) {}
+    return waitFor(15, function () {
+        var inPage = false;
+        for (var el = attr(proc, 'AXFocusedUIElement'); el; el = attr(el, 'AXParent')) {
+            if (el.subrole() === 'AXApplicationDialog') return 'open';
+            if (el.role() === 'AXWebArea') inPage = true;
+            if (el.role() === 'AXWindow') break;
+        }
+        return inPage && 'closed';
+    });
+}
+
+function run(argv) {
+    var mode = argv[0], bundle = argv[1], text = argv[2];
+    Application(bundle).activate();
+    var proc = waitFor(15, function () {
+        var p = se.processes.whose({ bundleIdentifier: bundle })[0];
+        return p.frontmost() && p.windows.length > 0 && p;
+    });
+    if (!proc) throw new Error('app-action: ' + bundle + ' never came to the front');
+    if (mode === 'slack') {
+        var state = slackSwitcherOpen(proc);
+        if (!state) throw new Error('app-action: cannot read Slack focus');
+        if (state === 'open') return;
+    }
+    se.keystroke('t', { using: 'command down' });
+    if (text) {
+        delay(0.3);
+        se.keystroke(text);
+    }
+}
+JS
